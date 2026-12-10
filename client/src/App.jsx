@@ -7,6 +7,7 @@ import RecordForm from "./RecordForm.jsx";
 import SecurityView from "./SecurityView.jsx";
 import SettingsView from "./SettingsView.jsx";
 import SyncView from "./SyncView.jsx";
+import ProjectWizard from "./ProjectWizard.jsx";
 import { fetchAll, applySync, syncConfigured, defaultSyncSettings, reportSummary } from "./sync.js";
 import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security.js";
 import { api as apiCall } from "./api.js";
@@ -190,7 +191,7 @@ export default function App() {
     { id: "sync", label: syncing ? "Syncing…" : "Sync", icon: "sync" },
     { id: "settings", label: "Settings", icon: "gear" },
   ];
-  const active = ["record", "edit"].includes(view.name) ? "list" : view.name;
+  const active = ["record", "edit", "wizard"].includes(view.name) ? "list" : view.name;
   const stat = (label, value, tone) => <div className={`kpi ${tone || ""}`}><span>{label}</span><b>{value}</b></div>;
   const activeFilters = Object.values(filters).filter(Boolean).length;
 
@@ -229,7 +230,7 @@ export default function App() {
         <main className="content">
           {view.name === "list" && (
             <>
-              <div className="page-head"><h1>Records</h1></div>
+              <div className="page-head"><h1>Records</h1><div className="spacer" /><button className="btn-ghost" onClick={() => go({ name: "wizard" })}><Icon name="plus" size={16} />New project</button></div>
               <div className="kpis">
                 {stat("Total", records.length)}
                 {stat("Live", records.filter((r) => r.status === "Live").length, "ok")}
@@ -300,6 +301,7 @@ export default function App() {
               onEdit={() => go({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord}
               onScan={() => runCheck([current.id])} checking={checking} />
           )}
+          {view.name === "wizard" && <ProjectWizard onCancel={() => go({ name: "list" })} onCreate={(rec) => saveRecord(rec)} />}
           {view.name === "edit" && <RecordForm initial={view.rec} onSave={saveRecord}
             onCancel={() => go(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}
           {view.name === "security" && <SecurityView book={book} setBook={setBook} persist={persist} notify={notify} onOpen={(id) => go({ name: "record", id })} runCheck={runCheck} checking={checking} checkLog={checkLog} />}

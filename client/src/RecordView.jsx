@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone } from "./ui.jsx";
+import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone, copyText } from "./ui.jsx";
+const fmtPct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
 import Icon from "./icons.jsx";
 import { sevRank } from "./schema.js";
 import { uploadFile, downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
@@ -120,7 +121,39 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         </section>
       </div>
 
-      {r.sync && (r.sync.vercel?.length || r.sync.railway?.length || r.sync.github || r.sync.cloudflare) && (
+      {r.tasks.length > 0 && (
+        <section className="card setup-card">
+          <h3>Setup <span className="count">{r.tasks.filter((t) => t.done).length}/{r.tasks.length}</span></h3>
+          <div className="meter"><div className="good" style={{ width: `${(100 * r.tasks.filter((t) => t.done).length) / r.tasks.length}%` }} /></div>
+          {r.tasks.map((t) => (
+            <label key={t.id} className={`task ${t.done ? "done" : ""}`}>
+              <input type="checkbox" checked={t.done} onChange={() => onUpdate({ ...r, tasks: r.tasks.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)), updatedAt: new Date().toISOString() })} />
+              <span>{t.label}</span>
+            </label>
+          ))}
+        </section>
+      )}
+
+      {r.sync?.play && (
+        <section className="card">
+          <h3>Google Play <span className="count">{r.android.packageId}</span></h3>
+          <div className="kpis mini">
+            <div className="kpi"><span>Crash rate (28d)</span><b className={r.sync.play.crash?.userPerceived > 0.0109 ? "bad-text" : ""}>{fmtPct(r.sync.play.crash?.userPerceived)}</b></div>
+            <div className="kpi"><span>ANR rate (28d)</span><b className={r.sync.play.anr?.userPerceived > 0.0047 ? "bad-text" : ""}>{fmtPct(r.sync.play.anr?.userPerceived)}</b></div>
+            <div className="kpi"><span>Daily users</span><b>{r.sync.play.crash?.users != null ? Math.round(r.sync.play.crash.users).toLocaleString() : "—"}</b></div>
+            <div className="kpi"><span>Rating (recent)</span><b>{r.sync.play.reviews?.avg ? `${r.sync.play.reviews.avg.toFixed(1)} ★` : "—"}</b></div>
+          </div>
+          {r.sync.play.tracks?.length > 0 && (
+            <table className="env"><thead><tr><th>Track</th><th>Release</th><th>Status</th><th>Version code</th></tr></thead><tbody>
+              {r.sync.play.tracks.flatMap((t) => (t.releases.length ? t.releases : [{ name: "—", status: "—", versionCodes: [] }]).map((x, i) => (
+                <tr key={t.track + i}><td>{t.track}</td><td>{x.name || "—"}</td><td><Badge tone={x.status === "completed" ? "ok" : x.status === "draft" ? "neutral" : "info"}>{x.status}</Badge></td><td>{x.versionCodes.join(", ") || "—"}</td></tr>
+              )))}
+            </tbody></table>
+          )}
+        </section>
+      )}
+
+      {r.sync && (r.sync.vercel?.length || r.sync.railway?.length || r.sync.github || r.sync.cloudflare || r.sync.pages?.length) && (
         <section className="card live-card">
           <h3>Live infrastructure <span className="count">{r.sync.lastSync ? `Synced ${new Date(r.sync.lastSync).toLocaleString()}` : ""}</span></h3>
           {r.sync.scan && <Row label="Last code scan">{new Date(r.sync.scan.at).toLocaleString()} · {r.sync.scan.files} files · {r.sync.scan.open} issue(s)</Row>}
@@ -134,9 +167,14 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             <Row key={v.serviceId} label={<>Railway · {r.name} – {roleOf(v, r)}<div className="muted tiny">Railway name: {v.service}</div></>}>{v.domains?.[0] ? <LinkValue url={`https://${v.domains[0]}`} notify={notify} /> : <span className="muted">no public domain</span>} <Badge tone={v.status === "SUCCESS" ? "ok" : /FAIL|CRASH/.test(v.status) ? "danger" : "neutral"}>{v.status || "—"}</Badge>
               <div className="muted tiny">Project {v.project} · {v.environment}{v.repo ? ` · ${v.repo}` : v.image ? ` · ${v.image}` : ""}{v.rootDirectory ? ` · root: ${v.rootDirectory}` : ""}</div></Row>
           ))}
+          {(r.sync.pages || []).map((p) => (
+            <Row key={p.name} label={`Cloudflare Pages · ${p.name}`}><LinkValue url={`https://${p.domains?.[0] || p.subdomain}`} notify={notify} /> <Badge tone={p.status === "success" ? "ok" : p.status === "failure" ? "danger" : "neutral"}>{p.status || "—"}</Badge></Row>
+          ))}
           {r.sync.cloudflare && <>
             <Row label="R2 buckets">{r.sync.cloudflare.buckets.map((b) => b.name).join(", ") || "—"}</Row>
-            <Row label="Domains (DNS)">{r.sync.cloudflare.zones.map((z) => `${z.name} (${z.status})`).join(", ") || "—"}</Row>
+            <Row label="Domains">{r.sync.cloudflare.zones.map((z) => z.name).join(", ") || "—"}</Row>
+            {r.sync.cloudflare.pages?.length > 0 && <Row label="Pages projects">{r.sync.cloudflare.pages.map((p) => p.name).join(", ")}</Row>}
+            {r.sync.cloudflare.workers?.length > 0 && <Row label="Workers">{r.sync.cloudflare.workers.map((w) => w.name).join(", ")}</Row>}
           </>}
         </section>
       )}
@@ -183,6 +221,9 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
 
       <section className="card">
         <h3>Environment variables <span className="count">{r.env.length}</span></h3>
+        {r.env.length > 0 && <div className="btnrow env-copy">{[...new Set(r.env.map((e) => e.where || "Other"))].map((w) => (
+          <button key={w} className="ghost sm" onClick={() => copyText(r.env.filter((e) => (e.where || "Other") === w && !e.stale).map((e) => `${e.key}=${/[\s#"'$]/.test(e.value) ? JSON.stringify(e.value) : e.value}`).join("\n"), notify, true)}><Icon name="copy" size={14} />{w}</button>
+        ))}</div>}
         {r.env.length ? (
           <table className="env">
             <thead><tr><th>Name</th><th>Value</th><th>Set on</th></tr></thead>

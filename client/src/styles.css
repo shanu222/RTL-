@@ -202,3 +202,18 @@ pre.script { background: var(--surface-2); border: 1px solid var(--line); border
   .filter-toggle { flex: 1; }
   .toolbar > select:last-of-type { display: block; flex: 1; }
 }
+
+.kpis.mini { grid-template-columns: repeat(4, 1fr); margin-bottom: 14px; } .kpis.mini .kpi { box-shadow: none; background: var(--surface-2); } .kpis.mini .kpi b { font-size: 19px; }
+.bad-text { color: var(--danger); }
+.env-copy { margin: -4px 0 12px; }
+@media (max-width: 640px) { .kpis.mini { grid-template-columns: repeat(2, 1fr); } }
+
+.wizard { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; margin-top: 16px; }
+.toggles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; }
+.plan dl { margin: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
+.plan dt { color: var(--muted); font-size: 12px; margin-top: 8px; } .plan dd { margin: 0; font-weight: 550; overflow-wrap: anywhere; font-size: 13.5px; }
+.setup-card { border-top: 3px solid var(--brand-600); } .setup-card .meter { margin: -4px 0 10px; }
+.task { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid #f0f3f7; cursor: pointer; color: var(--text-2); }
+.task:last-child { border: 0; } .task input { margin-top: 2px; } .task.done span { color: var(--faint); text-decoration: line-through; }
+@media (max-width: 960px) { .wizard { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .toggles { grid-template-columns: 1fr; } }

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Field, SecretInput } from "./ui.jsx";
+import Icon from "./icons.jsx";
 import { defaultSyncSettings, reportSummary } from "./sync.js";
 
 export default function SyncView({ book, setBook, persist, notify, runSync, syncing, syncLog, undoInfo, onUndo }) {
-  const [s, setS] = useState(() => ({ ...defaultSyncSettings(), ...(book.settings.sync || {}) }));
+  const [s, setS] = useState(() => { const d = defaultSyncSettings(), c = book.settings.sync || {}; return { ...d, ...c, google: { ...d.google, ...(c.google || {}) }, cloudflare: { ...d.cloudflare, ...(c.cloudflare || {}) } }; });
   const set = (path, v) => setS((p) => { const n = structuredClone(p); const k = path.split("."); let o = n; for (const x of k.slice(0, -1)) o = o[x]; o[k.at(-1)] = v; return n; });
   const rep = book.settings.sync?.lastReport;
+  const [editSa, setEditSa] = useState(false);
 
   async function save() {
     const next = { ...book, settings: { ...book.settings, sync: { ...s, lastRun: book.settings.sync?.lastRun || null, lastReport: rep || null } } };
@@ -39,10 +41,23 @@ export default function SyncView({ book, setBook, persist, notify, runSync, sync
       <section className="card">
         <h3>Cloudflare</h3>
         <div className="fields">
-          <Field label="API token (read-only)" hint="Read-only"><SecretInput value={s.cloudflare.token} onChange={(v) => set("cloudflare.token", v)} /></Field>
+          <Field label="API token (read-only)" hint="Read: R2, Pages, Workers, Zone"><SecretInput value={s.cloudflare.token} onChange={(v) => set("cloudflare.token", v)} /></Field>
           <Field label="Account ID"><input value={s.cloudflare.accountId} onChange={(e) => set("cloudflare.accountId", e.target.value.trim())} placeholder="df11a2675ea1cd1802e49eab8310b35d" /></Field>
         </div>
       </section>
+      <section className="card">
+        <h3>Google Play Console {(() => { try { return s.google.serviceAccountJson ? <span className="badge badge-ok">{JSON.parse(s.google.serviceAccountJson).client_email}</span> : null; } catch { return <span className="badge badge-danger">Invalid JSON</span>; } })()}</h3>
+        {s.google.serviceAccountJson && !editSa ? (
+          <div className="btnrow"><button className="ghost sm" onClick={() => setEditSa(true)}>Replace key</button><button className="ghost sm danger" onClick={() => set("google.serviceAccountJson", "")}>Remove</button></div>
+        ) : (
+          <Field label="Service account key (JSON)" hint="Stored encrypted. The private key never leaves this browser.">
+            <textarea rows={4} className="mono" placeholder='{ "type": "service_account", "client_email": "…", "private_key": "…" }' value=""
+              onChange={(e) => { set("google.serviceAccountJson", e.target.value.trim()); setEditSa(false); }} spellCheck={false} />
+          </Field>
+        )}
+        <label className="filebtn ghost sm" style={{ marginTop: 10 }}><Icon name="upload" size={14} />Upload JSON file<input type="file" accept=".json,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { set("google.serviceAccountJson", (await f.text()).trim()); setEditSa(false); } }} /></label>
+      </section>
+
       <section className="card">
         <h3>Options</h3>
         <label className="check"><input type="checkbox" checked={s.importValues} onChange={(e) => set("importValues", e.target.checked)} /> Import variable values</label>

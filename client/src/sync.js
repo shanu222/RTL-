@@ -10,6 +10,7 @@ export const defaultSyncSettings = () => ({
   vercel: { token: "" },
   railway: { token: "" },
   cloudflare: { token: "", accountId: "" },
+  google: { serviceAccountJson: "" },
   importValues: true,
   autoOnUnlock: true,
   createNew: true,
@@ -17,7 +18,7 @@ export const defaultSyncSettings = () => ({
   lastReport: null,
 });
 
-export const syncConfigured = (s) => Boolean(s && (s.github?.token || s.vercel?.token || s.railway?.token || s.cloudflare?.token));
+export const syncConfigured = (s) => Boolean(s && (s.github?.token || s.vercel?.token || s.railway?.token || s.cloudflare?.token || s.google?.serviceAccountJson));
 
 async function call(provider, token, path, extra = {}) {
   const r = await api("/api/sync/proxy", { method: "POST", body: { provider, token, path, ...extra } });
@@ -137,8 +138,75 @@ async function fetchCloudflare(cfg, log) {
   catch (e) { log(`Cloudflare R2: ${e.message}`); }
   try { zones = (await call("cloudflare", cfg.token, "/client/v4/zones?per_page=50")).result || []; }
   catch (e) { log(`Cloudflare zones: ${e.message}`); }
-  log(`Cloudflare: ${buckets.length} R2 buckets, ${zones.length} domains`);
-  return { accountId, buckets: buckets.map((b) => ({ name: b.name, created: b.creation_date })), zones: zones.map((z) => ({ name: z.name, status: z.status })) };
+  let pages = [], workers = [];
+  try { pages = (await call("cloudflare", cfg.token, `/client/v4/accounts/${accountId}/pages/projects?per_page=50`)).result || []; } catch (e) { log(`Cloudflare Pages: ${e.message}`); }
+  try { workers = (await call("cloudflare", cfg.token, `/client/v4/accounts/${accountId}/workers/scripts`)).result || []; } catch (e) { log(`Cloudflare Workers: ${e.message}`); }
+  log(`Cloudflare: ${buckets.length} R2 buckets, ${zones.length} domains, ${pages.length} Pages projects, ${workers.length} Workers`);
+  return { accountId, buckets: buckets.map((b) => ({ name: b.name, created: b.creation_date })), zones: zones.map((z) => ({ name: z.name, status: z.status })),
+    pages: pages.map((p) => ({ name: p.name, subdomain: p.subdomain, domains: p.domains || [], repo: p.source?.config ? `${p.source.config.owner}/${p.source.config.repo_name}` : "",
+      branch: p.source?.config?.production_branch || "", status: p.latest_deployment?.latest_stage?.status || "", deployedAt: p.latest_deployment?.created_on || "" })),
+    workers: workers.map((w) => ({ name: w.id, modified: w.modified_on })) };
+}
+
+// ---- Google Play (service account JSON stays in the vault; JWT signed here with WebCrypto) ----
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64urlStr = (str) => b64url(new TextEncoder().encode(str));
+async function googleToken(sa) {
+  const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64urlStr(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64urlStr(JSON.stringify({ iss: sa.client_email, scope: "https://www.googleapis.com/auth/androidpublisher https://www.googleapis.com/auth/playdeveloperreporting",
+    aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 }));
+  const sig = b64url(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${claims}`)));
+  const r = await api("/api/sync/google", { method: "POST", body: { op: "token", assertion: `${head}.${claims}.${sig}` } });
+  if (r.status !== 200 || !r.data?.access_token) throw new Error(`google: ${r.data?.error_description || r.data?.error || "service account rejected"}`);
+  return r.data.access_token;
+}
+const gcall = async (token, op, extra = {}) => {
+  const r = await api("/api/sync/google", { method: "POST", body: { op, token, ...extra } });
+  if (r.status === 401 || r.status === 403) throw new Error(`no permission (${r.data?.error?.message || r.status})`);
+  if (r.status >= 400) throw new Error(r.data?.error?.message || `HTTP ${r.status}`);
+  return r.data;
+};
+const day = (d) => d.toISOString().slice(0, 10);
+const avgMetric = (rows, metric) => {
+  const v = (rows || []).map((row) => Number(row.metrics?.find((m) => m.metric === metric)?.decimalValue?.value)).filter((x) => Number.isFinite(x));
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+async function fetchPlay(cfg, log) {
+  let sa;
+  try { sa = JSON.parse(cfg.serviceAccountJson); } catch { throw new Error("google: service account JSON is not valid JSON"); }
+  if (!sa.client_email || !sa.private_key) throw new Error("google: JSON must contain client_email and private_key");
+  const token = await googleToken(sa);
+  const apps = (await gcall(token, "apps")).apps || [];
+  const end = new Date(Date.now() - 3 * 86_400_000), start = new Date(end.getTime() - 27 * 86_400_000);
+  const out = [];
+  for (const a of apps) {
+    const pkg = a.packageName, app = { pkg, name: a.displayName || pkg, tracks: [], crash: null, anr: null, reviews: null };
+    try {
+      const c = await gcall(token, "crash", { pkg, start: day(start), end: day(end) });
+      app.crash = { rate: avgMetric(c.rows, "crashRate"), userPerceived: avgMetric(c.rows, "userPerceivedCrashRate"), users: avgMetric(c.rows, "distinctUsers") };
+      const n = await gcall(token, "anr", { pkg, start: day(start), end: day(end) });
+      app.anr = { rate: avgMetric(n.rows, "anrRate"), userPerceived: avgMetric(n.rows, "userPerceivedAnrRate") };
+    } catch (e) { app.vitalsError = e.message; }
+    try {
+      const edit = await gcall(token, "editInsert", { pkg });
+      try { app.tracks = ((await gcall(token, "tracks", { pkg, editId: edit.id })).tracks || []).map((t) => ({ track: t.track, releases: (t.releases || []).map((r) => ({ name: r.name || "", status: r.status, versionCodes: r.versionCodes || [], userFraction: r.userFraction })) })); }
+      finally { await gcall(token, "editDelete", { pkg, editId: edit.id }).catch(() => {}); }
+    } catch (e) { app.tracksError = e.message; }
+    try {
+      const rv = (await gcall(token, "reviews", { pkg })).reviews || [];
+      const stars = rv.map((r) => r.comments?.[0]?.userComment?.starRating).filter(Boolean);
+      app.reviews = { recent: rv.length, avg: stars.length ? stars.reduce((x, y) => x + y, 0) / stars.length : null };
+    } catch { /* needs "Reply to reviews" permission — optional */ }
+    out.push(app);
+  }
+  const missing = out.filter((x) => x.tracksError).length;
+  log(`Google Play: ${out.length} apps${missing ? ` (release tracks unavailable for ${missing} — grant "View app information")` : ""}`);
+  return out;
 }
 
 export async function fetchAll(settings, log = () => {}) {
@@ -148,10 +216,11 @@ export async function fetchAll(settings, log = () => {}) {
     ["vercel", () => fetchVercel(settings.vercel, settings.importValues, log)],
     ["railway", () => fetchRailway(settings.railway, log)],
     ["cloudflare", () => fetchCloudflare(settings.cloudflare, log)],
+    ["google", () => fetchPlay(settings.google, log)],
   ];
   await Promise.all(tasks.map(async ([k, fn]) => {
-    if (!settings[k]?.token) return;
-    try { data[k] = await fn(); } catch (e) { data.errors.push(e.message); log(`⚠ ${e.message}`); }
+    if (!settings[k]?.token && !settings[k]?.serviceAccountJson) return;
+    try { data[k === "google" ? "play" : k] = await fn(); } catch (e) { data.errors.push(e.message); log(`⚠ ${e.message}`); }
   }));
   return data;
 }
@@ -299,6 +368,40 @@ export function applySync(book, data, settings) {
     const before = JSON.stringify(r.sync?.cloudflare?.buckets?.map((b) => b.name));
     ensureSync(r).cloudflare = data.cloudflare;
     if (before !== JSON.stringify(data.cloudflare.buckets.map((b) => b.name))) touch(r, `R2 buckets: ${data.cloudflare.buckets.length}, domains: ${data.cloudflare.zones.length}`);
+  }
+
+  // Cloudflare Pages → records by repo
+  for (const p of data.cloudflare?.pages || []) {
+    const r = (p.repo && byRepo.get(p.repo.toLowerCase())) || next.records.find((x) => (x.sync?.pages || []).some((v) => v.name === p.name));
+    if (!r) continue;
+    const s = ensureSync(r); s.pages = (s.pages || []).filter((v) => v.name !== p.name); s.pages.push(p);
+    fill(r, "frontend.url", `https://${p.domains.find((d) => !d.endsWith(".pages.dev")) || p.subdomain}`, "Cloudflare Pages URL");
+  }
+
+  // Google Play → records by package name
+  const pct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
+  for (const a of data.play || []) {
+    let r = next.records.find((x) => x.android.packageId === a.pkg);
+    if (!r) {
+      if (!settings.createNew) continue;
+      r = create({ name: a.name, kind: "Android app", status: "Live", android: { packageId: a.pkg, playStatus: "", playUrl: "" }, frontend: { ...blankRecord().frontend, host: "Google Play" } }, "new Play Console app");
+    }
+    const prod = a.tracks.find((t) => t.track === "production");
+    const live = prod?.releases.find((x) => x.status === "completed" || x.status === "inProgress");
+    const status = live ? "Production" : a.tracks.some((t) => t.releases.some((x) => x.status === "completed")) ? `Testing (${a.tracks.filter((t) => t.releases.some((x) => x.status === "completed")).map((t) => t.track).join(", ")})` : a.tracks.some((t) => t.releases.some((x) => x.status === "draft")) ? "Draft" : r.android.playStatus;
+    if (a.tracks.length && status && r.android.playStatus !== status) { touch(r, `Play status → ${status}`); r.android.playStatus = status; }
+    if (live && !r.android.playUrl) { r.android.playUrl = `https://play.google.com/store/apps/details?id=${a.pkg}`; touch(r, "Play Store link"); }
+    const s = ensureSync(r);
+    s.play = { name: a.name, tracks: a.tracks, crash: a.crash, anr: a.anr, reviews: a.reviews, at: now };
+    // Google's "bad behaviour" thresholds: user-perceived crash 1.09%, ANR 0.47%
+    let f = r.findings.find((x) => x.autoId === "play:crash");
+    const bad = a.crash?.userPerceived != null && a.crash.userPerceived > 0.0109;
+    if (bad && !f) { r.findings.push({ id: uid(), autoId: "play:crash", severity: "High", status: "Open", title: `Crash rate ${pct(a.crash.userPerceived)} is above Google Play's 1.09% limit`, detail: "Play Console → Quality → Android vitals → Crashes. High crash rates reduce visibility on Google Play." }); touch(r, "crash rate above limit"); }
+    else if (f && !bad && f.status !== "Fixed" && a.crash) { f.status = "Fixed"; touch(r, "crash rate back under limit"); }
+    let g = r.findings.find((x) => x.autoId === "play:anr");
+    const badA = a.anr?.userPerceived != null && a.anr.userPerceived > 0.0047;
+    if (badA && !g) { r.findings.push({ id: uid(), autoId: "play:anr", severity: "High", status: "Open", title: `ANR rate ${pct(a.anr.userPerceived)} is above Google Play's 0.47% limit`, detail: "Play Console → Quality → Android vitals → ANRs." }); touch(r, "ANR rate above limit"); }
+    else if (g && !badA && g.status !== "Fixed" && a.anr) { g.status = "Fixed"; touch(r, "ANR rate back under limit"); }
   }
 
   for (const r of next.records) if (r.sync && Object.keys(r.sync).length) r.sync.lastSync = now;

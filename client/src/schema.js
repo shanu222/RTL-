@@ -24,6 +24,7 @@ export function blankRecord() {
     findings: [],
     socials: [],
     attachments: [],
+    tasks: [],
     notes: "",
     createdAt: now, updatedAt: now,
   };
@@ -45,6 +46,7 @@ export function normalize(r) {
     findings: (r.findings || []).map((f) => ({ id: uid(), severity: "Medium", title: "", detail: "", status: "Open", ...f })),
     socials: (r.socials || []).map((x) => ({ id: uid(), platform: "Instagram", handle: "", url: "", email: "", phone: "", password: "", twoFA: "", notes: "", ...x })),
     attachments: Array.isArray(r.attachments) ? r.attachments : [],
+    tasks: (r.tasks || []).map((t) => ({ id: uid(), label: "", done: false, ...t })),
   };
 }
 
