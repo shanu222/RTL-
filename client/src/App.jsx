@@ -8,12 +8,13 @@ import SecurityView from "./SecurityView.jsx";
 import SettingsView from "./SettingsView.jsx";
 import SyncView from "./SyncView.jsx";
 import ProjectWizard from "./ProjectWizard.jsx";
+import { syncMutedToServer } from "./security.js";
 import { fetchAll, applySync, syncConfigured, defaultSyncSettings, reportSummary } from "./sync.js";
 import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security.js";
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, blankRecord, matches, openFindings, worstSeverity, sevRank } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -143,15 +144,28 @@ export default function App() {
     if (await persist(next)) { bookRef.current = next; setBook(next); return true; }
     return false;
   }
+  // Accept / ignore / reopen a finding. Muted findings stay on the record but leave the counts and e-mails.
+  async function setFindingStatus(recId, findingId, status) {
+    const cur = bookRef.current, at = new Date().toISOString();
+    const next = { ...cur, records: cur.records.map((r) => (r.id !== recId ? r : { ...r, updatedAt: at,
+      findings: r.findings.map((f) => (f.id === findingId ? { ...f, status, decidedAt: status === "Open" ? undefined : at } : f)) })) };
+    if (await persist(next)) {
+      bookRef.current = next; setBook(next);
+      notify(status === "Open" ? "Issue reopened." : status === "Ignored" ? "Issue ignored." : "Risk accepted.");
+      syncMutedToServer(next);
+    }
+  }
   async function deleteRecord(rec) {
     if (!window.confirm(`Delete "${rec.name}" from the record book? (You can restore it from version history in Settings.)`)) return;
     const next = { ...book, records: book.records.filter((r) => r.id !== rec.id) };
-    if (await persist(next)) { setBook(next); setView({ name: "list" }); notify("Deleted."); }
+    if (await persist(next)) { setBook(next); setView({ name: isAccount(rec) ? "accounts" : "list" }); notify("Deleted."); }
   }
 
   const records = book?.records || [];
+  const inAccounts = view.name === "accounts";
+  const pool = useMemo(() => records.filter((r) => isAccount(r) === inAccounts), [records, inAccounts]);
   const shown = useMemo(() => {
-    const list = records.filter((r) =>
+    const list = pool.filter((r) =>
       matches(r, query, inclSecrets) &&
       (!filters.kind || r.kind === filters.kind) &&
       (!filters.status || r.status === filters.status) &&
@@ -165,14 +179,13 @@ export default function App() {
       risk: (a, b) => sevRank(worstSeverity(a) || "zz") - sevRank(worstSeverity(b) || "zz") || a.name.localeCompare(b.name),
     }[sort];
     return [...list].sort(by);
-  }, [records, query, inclSecrets, filters, sort]);
+  }, [pool, query, inclSecrets, filters, sort]);
 
   if (phase === "loading") return <div className="lock-wrap"><div className="loader" /></div>;
   if (phase === "offline") return <div className="lock-wrap"><div className="lock-card"><h2>Server unavailable</h2><button className="btn-primary w100" onClick={() => location.reload()}>Retry</button></div></div>;
   if (phase === "setup" || phase === "locked")
     return <LockScreen mode={phase} setupEnabled={setupEnabled} onOpen={(b) => {
       setBook(b); bookRef.current = b; setPhase("open");
-      if (b.settings?.sync?.autoOnUnlock && syncConfigured(b.settings.sync)) setTimeout(() => runSync(b), 300);
       importMonitorReport(b).then(async (res) => {
         if (!res) return;
         const cur = bookRef.current;
@@ -186,12 +199,14 @@ export default function App() {
   const setF = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
   const go = (v) => { setView(v); setNavOpen(false); window.scrollTo?.(0, 0); };
   const nav = [
-    { id: "list", label: "Records", icon: "grid", count: records.length },
+    { id: "list", label: "Records", icon: "grid", count: records.filter((r) => !isAccount(r)).length },
+    { id: "accounts", label: "Accounts", icon: "user", count: records.filter(isAccount).length },
     { id: "security", label: "Security", icon: "shield", count: totalOpen, alert: totalOpen > 0 },
     { id: "sync", label: syncing ? "Syncing…" : "Sync", icon: "sync" },
     { id: "settings", label: "Settings", icon: "gear" },
   ];
-  const active = ["record", "edit", "wizard"].includes(view.name) ? "list" : view.name;
+  const active = view.name === "record" && current && isAccount(current) ? "accounts" : ["record", "edit", "wizard"].includes(view.name) ? "list" : view.name;
+  const poolOpen = pool.reduce((n, r) => n + openFindings(r).length, 0);
   const stat = (label, value, tone) => <div className={`kpi ${tone || ""}`}><span>{label}</span><b>{value}</b></div>;
   const activeFilters = Object.values(filters).filter(Boolean).length;
 
@@ -220,24 +235,24 @@ export default function App() {
           <div className="searchbox">
             <Icon name="search" size={17} />
             <input ref={searchRef} value={query} placeholder="Search records" spellCheck={false}
-              onChange={(e) => { setQuery(e.target.value); if (view.name !== "list") setView({ name: "list" }); }} />
+              onChange={(e) => { setQuery(e.target.value); if (view.name !== "list" && view.name !== "accounts") setView({ name: "list" }); }} />
             <kbd className="hide-mobile">Ctrl K</kbd>
           </div>
           <label className="switch hide-mobile" title="Include passwords and secret values in search"><input type="checkbox" checked={inclSecrets} onChange={(e) => setInclSecrets(e.target.checked)} /><span /> Secrets</label>
         </header>
 
         <main className="content">
-          {view.name === "list" && (
+          {(view.name === "list" || inAccounts) && (
             <>
-              <div className="page-head"><div><h1>Records</h1><p className="sub-title">{shown.length === records.length ? `${records.length} apps, websites and services` : `${shown.length} of ${records.length} shown`}</p></div><div className="spacer" />
+              <div className="page-head"><div><h1>{inAccounts ? "Accounts" : "Records"}</h1><p className="sub-title">{shown.length === pool.length ? (inAccounts ? `${pool.length} platform, company and social accounts` : `${pool.length} repos, apps and websites`) : `${shown.length} of ${pool.length} shown`}</p></div><div className="spacer" />
                 <button className="btn-ghost" onClick={() => go({ name: "edit", rec: blankRecord() })}><Icon name="plus" size={16} /><span className="hide-mobile">Add record</span><span className="only-mobile-inline">Record</span></button>
                 <button className="btn-primary" onClick={() => go({ name: "wizard" })}><Icon name="plus" size={16} /><span className="hide-mobile">New project</span><span className="only-mobile-inline">Project</span></button></div>
-              <div className="kpis">
-                {stat("Total", records.length)}
-                {stat("Live", records.filter((r) => r.status === "Live").length, "ok")}
-                {stat("Open issues", totalOpen, totalOpen ? "bad" : "ok")}
-                {stat("Public repos", records.filter((r) => r.repo.visibility === "Public").length, records.some((r) => r.repo.visibility === "Public") ? "warn" : "ok")}
-              </div>
+              {!inAccounts && <div className="kpis">
+                {stat("Total", pool.length)}
+                {stat("Live", pool.filter((r) => r.status === "Live").length, "ok")}
+                {stat("Open issues", poolOpen, poolOpen ? "bad" : "ok")}
+                {stat("Public repos", pool.filter((r) => r.repo.visibility === "Public").length, pool.some((r) => r.repo.visibility === "Public") ? "warn" : "ok")}
+              </div>}
               <div className={`toolbar ${showFilters ? "open" : ""}`}>
                 <button className="btn-ghost only-mobile filter-toggle" onClick={() => setShowFilters(!showFilters)}><Icon name="filter" size={15} />Filters{activeFilters ? ` (${activeFilters})` : ""}</button>
                 <select value={filters.kind} onChange={(e) => setF("kind", e.target.value)}><option value="">All types</option>{KINDS.filter((k) => records.some((r) => r.kind === k)).map((k) => <option key={k}>{k}</option>)}</select>
@@ -255,7 +270,7 @@ export default function App() {
                 </div>
               </div>
 
-              {records.length === 0 ? (
+              {pool.length === 0 ? (
                 <div className="empty"><b>No records yet</b><span>Add a record or import from Settings.</span></div>
               ) : shown.length === 0 ? (
                 <div className="empty"><b>No matches</b><span>Try another search or clear filters.</span></div>
@@ -313,14 +328,14 @@ export default function App() {
             </>
           )}
           {view.name === "record" && current && (
-            <RecordView r={current} notify={notify} onBack={() => go({ name: "list" })}
+            <RecordView r={current} notify={notify} onBack={() => go({ name: isAccount(current) ? "accounts" : "list" })} backLabel={isAccount(current) ? "Accounts" : "Records"} onFindingStatus={(fid, st) => setFindingStatus(current.id, fid, st)}
               onEdit={() => go({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord}
               onScan={() => runCheck([current.id])} checking={checking} />
           )}
           {view.name === "wizard" && <ProjectWizard onCancel={() => go({ name: "list" })} onCreate={(rec) => saveRecord(rec)} />}
           {view.name === "edit" && <RecordForm initial={view.rec} onSave={saveRecord}
             onCancel={() => go(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}
-          {view.name === "security" && <SecurityView book={book} setBook={setBook} persist={persist} notify={notify} onOpen={(id) => go({ name: "record", id })} runCheck={runCheck} checking={checking} checkLog={checkLog} />}
+          {view.name === "security" && <SecurityView onFindingStatus={setFindingStatus} book={book} setBook={setBook} persist={persist} notify={notify} onOpen={(id) => go({ name: "record", id })} runCheck={runCheck} checking={checking} checkLog={checkLog} />}
           {view.name === "sync" && <SyncView book={book} setBook={setBook} persist={persist} notify={notify} runSync={runSync} syncing={syncing} syncLog={syncLog} undoInfo={undoInfo} onUndo={undoSync} />}
           {view.name === "settings" && <SettingsView book={book} setBook={setBook} persist={persist} notify={notify} />}
         </main>

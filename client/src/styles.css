@@ -288,3 +288,13 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
   .topbar .searchbox { max-width: none; }
 }
 @media (max-width: 640px) { .detail-title > .dot.lg { display: none; } .dt-main h1 { font-size: 21px; } }
+
+/* finding actions */
+.finding-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.fh-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.fh-actions, .fr-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.finding-row { cursor: pointer; }
+.fr-actions { opacity: .55; transition: opacity .12s; } .finding-row:hover .fr-actions, .finding-row:focus-within .fr-actions { opacity: 1; }
+.muted-f b, .muted-f .fr-title, .muted-f .fr-name { color: var(--muted); font-weight: 500; }
+.muted-f p { opacity: .8; }
+@media (max-width: 640px) { .finding-head { flex-direction: column; } .fr-actions { opacity: 1; width: 100%; justify-content: flex-end; } }

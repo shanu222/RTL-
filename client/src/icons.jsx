@@ -23,6 +23,7 @@ const P = {
   mail: "M4 4h16v16H4zM22 6l-10 7L2 6",
   eyeoff: "M17.9 17.9A10 10 0 0 1 12 20c-7 0-11-8-11-8a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22M14.1 14.1a3 3 0 1 1-4.2-4.2",
   chevron: "M9 18l6-6-6-6",
+  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
   filter: "M22 3H2l8 9.5V19l4 2v-8.5L22 3z",
 };
 export default function Icon({ name, size = 18, className = "" }) {

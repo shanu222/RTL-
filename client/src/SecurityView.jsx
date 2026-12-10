@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { Badge, sevTone, copyText } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { SEVERITIES, openFindings, sevRank } from "./schema.js";
+import { SEVERITIES, openFindings, mutedFindings, sevRank } from "./schema.js";
 import { downloadReport } from "./report.js";
 import { repoKey, openSecurityFindings, ensureMonitorKey } from "./security.js";
 import { storageStatus } from "./files.js";
 
-export default function SecurityView({ book, setBook, persist, notify, onOpen, runCheck, checking, checkLog }) {
+export default function SecurityView({ onFindingStatus, book, setBook, persist, notify, onOpen, runCheck, checking, checkLog }) {
   const records = book.records;
   const [mon, setMon] = useState(null);
   const [account, setAccount] = useState(null);
@@ -20,6 +20,7 @@ export default function SecurityView({ book, setBook, persist, notify, onOpen, r
   useEffect(refresh, []);
 
   const open = records.flatMap((r) => openFindings(r).map((f) => ({ r, f }))).sort((a, b) => sevRank(a.f.severity) - sevRank(b.f.severity));
+  const muted = records.flatMap((r) => mutedFindings(r).map((f) => ({ r, f }))).sort((a, b) => sevRank(a.f.severity) - sevRank(b.f.severity));
   const counts = Object.fromEntries(SEVERITIES.map((s) => [s, open.filter((x) => x.f.severity === s).length]));
   const publicRepos = records.filter((r) => r.repo.url && r.repo.visibility === "Public");
   const sync = book.settings.sync || {};
@@ -104,12 +105,32 @@ export default function SecurityView({ book, setBook, persist, notify, onOpen, r
       <section className="card">
         <h3>Open findings <span className="count">{open.length}</span></h3>
         {open.length ? open.map(({ r, f }) => (
-          <button key={f.id} className="finding-row" onClick={() => onOpen(r.id)}>
+          <div key={f.id} className="finding-row" role="button" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => e.key === "Enter" && onOpen(r.id)}>
             <Badge tone={sevTone(f.severity)}>{f.severity}</Badge><span className="fr-name">{r.name}</span><span className="fr-title">{f.title}</span>
             {f.autoId && <Badge>{f.autoId.startsWith("scan:") ? "Code" : f.autoId.startsWith("infra:") ? "Config" : "Auto"}</Badge>}
-          </button>
+            <span className="fr-actions" onClick={(e) => e.stopPropagation()}>
+              <button className="ghost sm" onClick={() => onFindingStatus(r.id, f.id, "Accepted risk")} title="Known and accepted — stop counting it">Accept</button>
+              <button className="ghost sm" onClick={() => onFindingStatus(r.id, f.id, "Ignored")} title="Not relevant — stop counting it">Ignore</button>
+            </span>
+          </div>
         )) : <p className="muted">No open findings.</p>}
       </section>
+
+      {muted.length > 0 && (
+        <section className="card">
+          <details>
+            <summary><b>Accepted and ignored</b> <span className="count">{muted.length}</span></summary>
+            <p className="muted small">Kept on record and still re-checked. Not counted in totals, badges or e-mails.</p>
+            {muted.map(({ r, f }) => (
+              <div key={f.id} className="finding-row muted-f" role="button" tabIndex={0} onClick={() => onOpen(r.id)}>
+                <Badge>{f.severity}</Badge><span className="fr-name">{r.name}</span><span className="fr-title">{f.title}</span>
+                <Badge>{f.status === "Accepted risk" ? "Accepted" : "Ignored"}</Badge>
+                <span className="fr-actions" onClick={(e) => e.stopPropagation()}><button className="ghost sm" onClick={() => onFindingStatus(r.id, f.id, "Open")}>Reopen</button></span>
+              </div>
+            ))}
+          </details>
+        </section>
+      )}
     </div>
   );
 }

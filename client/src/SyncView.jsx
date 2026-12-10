@@ -61,7 +61,6 @@ export default function SyncView({ book, setBook, persist, notify, runSync, sync
       <section className="card">
         <h3>Options</h3>
         <label className="check"><input type="checkbox" checked={s.importValues} onChange={(e) => set("importValues", e.target.checked)} /> Import variable values</label>
-        <label className="check"><input type="checkbox" checked={s.autoOnUnlock} onChange={(e) => set("autoOnUnlock", e.target.checked)} /> Sync on sign-in</label>
         <label className="check"><input type="checkbox" checked={s.createNew} onChange={(e) => set("createNew", e.target.checked)} /> Add new projects automatically</label>
         <div className="btnrow" style={{ marginTop: 14 }}>
           <button className="ghost" onClick={save}>Save settings</button>

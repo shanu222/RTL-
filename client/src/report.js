@@ -9,7 +9,7 @@ const row = (k, v) => (v ? `<tr><th>${esc(k)}</th><td>${v}</td></tr>` : "");
 const link = (u) => (u ? `<a href="${esc(u)}">${esc(u)}</a>` : "");
 
 function recordHtml(r, show) {
-  const open = r.findings.filter((f) => f.status !== "Fixed").sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
+  const open = r.findings.filter((f) => f.status === "Open" || f.status === "In progress").sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
   return `<section class="rec"><h2>${esc(r.name)} <small>${esc(r.kind)} · ${esc(r.status)} · ${esc(r.owner)}</small></h2>
   ${r.summary ? `<p>${esc(r.summary)}</p>` : ""}
   <table class="kv">
@@ -29,7 +29,7 @@ function recordHtml(r, show) {
 }
 
 export function buildReport(records, { title, includeSecrets = false } = {}) {
-  const open = records.flatMap((r) => r.findings.filter((f) => f.status !== "Fixed"));
+  const open = records.flatMap((r) => r.findings.filter((f) => f.status === "Open" || f.status === "In progress"));
   const c = (s) => open.filter((f) => f.severity === s).length;
   const pub = records.filter((r) => r.repo.url && r.repo.visibility === "Public").length;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>${esc(title)}</title><style>

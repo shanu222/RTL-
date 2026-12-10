@@ -94,6 +94,15 @@ test("monitoring: first run e-mails setup confirmation, stores encrypted report 
   // status endpoint never exposes the full e-mail or token
   const s = await api("/api/monitor/status");
   assert.ok(!JSON.stringify(s).includes("shanu1998end@gmail.com") && !JSON.stringify(s).includes("github_pat"));
+  // accepted / ignored findings are left out of the counts and e-mails, but stay on the record
+  for (const f of demo.findings) f.status = f.severity === "Critical" ? "Accepted risk" : "Ignored";
+  await security.syncMutedToServer(imp.book);
+  mails.length = 0;
+  const st2 = await monitor.runMonitor({ reason: "manual", fetchImpl: fakeFetch });
+  assert.equal(st2.counts.Critical + st2.counts.High + st2.counts.Medium, 0);
+  assert.match(mails[0].subject, /all good/);
+  const re = await security.importMonitorReport({ ...imp.book, settings: { ...imp.book.settings, monitor: { ...imp.book.settings.monitor, lastImported: "" } } });
+  assert.ok(re.book.records[0].findings.every((f) => f.status === "Accepted risk" || f.status === "Ignored"), "re-import keeps your decision");
 });
 
 test("config checks flag exposed/weak secrets and reuse; fixed issues close automatically", async () => {

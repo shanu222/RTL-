@@ -4,7 +4,7 @@ export const STATUSES = ["Live", "In review", "Draft", "Repo only", "Paused", "R
 export const OWNERS = ["RTL", "NDMA", "Client", "Personal"];
 export const VISIBILITY = ["Public", "Private", "Unknown"];
 export const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
-export const FINDING_STATUS = ["Open", "In progress", "Fixed", "Accepted risk"];
+export const FINDING_STATUS = ["Open", "In progress", "Fixed", "Accepted risk", "Ignored"];
 export const HOSTS = ["Vercel", "Railway", "Cloudflare", "Firebase", "Render", "Netlify", "Google Play", "Other", "None"];
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
@@ -52,6 +52,11 @@ export function normalize(r) {
 
 const SEV_RANK = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
 export const sevRank = (s) => SEV_RANK[s] ?? 9;
+export const isMuted = (f) => f.status === "Accepted risk" || f.status === "Ignored";
+export const mutedFindings = (r) => r.findings.filter(isMuted);
+const ACCOUNT_KINDS = ["Company / brand", "Social media", "Infrastructure"];
+/** Accounts (Cloudflare, Firebase, social profiles…) are kept apart from repos and apps. */
+export const isAccount = (r) => ACCOUNT_KINDS.includes(r.kind) || !(r.repo.url || r.frontend.url || r.backend.url || r.android.packageId);
 export const openFindings = (r) => r.findings.filter((f) => f.status === "Open" || f.status === "In progress");
 export function worstSeverity(r) {
   const open = openFindings(r);

@@ -65,13 +65,15 @@ function FilesCard({ r, notify, onUpdate }) {
 
 const roleOf = (s, r) => /postgres/i.test(`${s.image} ${s.service}`) ? "Database (Postgres)" : /redis/i.test(`${s.image} ${s.service}`) ? "Redis" : /mongo/i.test(`${s.image} ${s.service}`) ? "MongoDB" : /mysql/i.test(`${s.image} ${s.service}`) ? "MySQL" : /worker|cron|job/i.test(s.service) ? "Worker" : r.sync?.vercel?.length ? "API" : "Web + API";
 
-export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate, onScan, checking }) {
-  const findings = [...r.findings].sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
+export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate, onScan, checking, backLabel = "Records", onFindingStatus }) {
+  const grp = (f) => (f.status === "Open" || f.status === "In progress" ? 0 : f.status === "Fixed" ? 2 : 1);
+  const findings = [...r.findings].sort((a, b) => grp(a) - grp(b) || sevRank(a.severity) - sevRank(b.severity));
+  const nOpen = r.findings.filter((f) => grp(f) === 0).length, nMuted = r.findings.filter((f) => grp(f) === 1).length;
   const hasFront = !!(r.frontend.url || r.frontend.stack || r.frontend.project || r.domains);
   const empty = [!r.repo.url && "Repository", !hasFront && "Frontend", !r.backend.has && "Backend", !(r.android.packageId || r.android.playStatus) && /android|game/i.test(r.kind) && "Google Play", !r.admin.has && "Admin panel", !r.credentials.length && "Credentials", !r.env.length && "Variables"].filter(Boolean);
   return (
     <div className="detail">
-      <nav className="crumbs"><button onClick={onBack}>Records</button><Icon name="chevron" size={14} /><span>{r.name || "Untitled"}</span></nav>
+      <nav className="crumbs"><button onClick={onBack}>{backLabel}</button><Icon name="chevron" size={14} /><span>{r.name || "Untitled"}</span></nav>
       <div className="detail-title">
         <span className={`dot lg k-${r.kind.split(" ")[0].toLowerCase()}`}>{(r.name || "?").slice(0, 1)}</span>
         <div className="dt-main">
@@ -236,13 +238,24 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
       </section>}
 
       {findings.length > 0 && <section className="card">
-        <h3>Security findings <span className="count">{r.findings.filter((f) => f.status !== "Fixed").length} open</span></h3>
-        {findings.length ? findings.map((f) => (
-          <div key={f.id} className={`finding ${f.status === "Fixed" ? "fixed" : ""}`}>
-            <div><Badge tone={sevTone(f.severity)}>{f.severity}</Badge> <b>{f.title}</b> <Badge tone={f.status === "Fixed" ? "ok" : "neutral"}>{f.status}</Badge></div>
-            {f.detail && <p className="pre">{f.detail}</p>}
-          </div>
-        )) : null}
+        <h3>Security findings <span className="count">{nOpen} open{nMuted ? ` · ${nMuted} accepted or ignored` : ""}</span></h3>
+        {findings.map((f) => {
+          const g = grp(f);
+          return (
+            <div key={f.id} className={`finding ${g === 2 ? "fixed" : g === 1 ? "muted-f" : ""}`}>
+              <div className="finding-head">
+                <div className="fh-title"><Badge tone={g === 0 ? sevTone(f.severity) : "neutral"}>{f.severity}</Badge> <b>{f.title}</b> {f.status !== "Open" && <Badge tone={g === 2 ? "ok" : "neutral"}>{f.status === "Accepted risk" ? "Accepted" : f.status}</Badge>}</div>
+                {onFindingStatus && g !== 2 && <div className="fh-actions">
+                  {g === 0 ? <>
+                    <button className="ghost sm" onClick={() => onFindingStatus(f.id, "Accepted risk")} title="Known and accepted — stop counting it">Accept</button>
+                    <button className="ghost sm" onClick={() => onFindingStatus(f.id, "Ignored")} title="Not relevant — stop counting it">Ignore</button>
+                  </> : <button className="ghost sm" onClick={() => onFindingStatus(f.id, "Open")}>Reopen</button>}
+                </div>}
+              </div>
+              {f.detail && <p className="pre">{f.detail}</p>}
+            </div>
+          );
+        })}
       </section>}
 
       <FilesCard r={r} notify={notify} onUpdate={onUpdate} />

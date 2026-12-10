@@ -25,7 +25,7 @@ function upsert(r, autoId, f, seen) {
 }
 function closeMissing(r, prefix, seen) {
   let n = 0;
-  for (const x of r.findings) if (x.autoId?.startsWith(prefix) && !seen.has(x.autoId) && x.status !== "Fixed" && x.status !== "Accepted risk") { x.status = "Fixed"; x.fixedAt = new Date().toISOString(); n++; }
+  for (const x of r.findings) if (x.autoId?.startsWith(prefix) && !seen.has(x.autoId) && x.status !== "Fixed") { x.status = "Fixed"; x.fixedAt = new Date().toISOString(); n++; }
   return n;
 }
 const detailOf = (f) => [f.file ? `Where: ${f.file}${f.line ? `:${f.line}` : ""}` : "", f.hint ? `Hint: ${f.hint}` : "", f.fix ? `Fix: ${f.fix}` : ""].filter(Boolean).join("\n");
@@ -122,3 +122,18 @@ export async function importMonitorReport(book) {
 
 export const openSecurityFindings = (records) => records.flatMap((r) => r.findings.filter((f) => f.status === "Open" || f.status === "In progress").map((f) => ({ ...f, record: r.name, repo: repoKey(r.repo.url) || r.name })));
 export { toB64 };
+
+/** Fingerprints the server uses for findings, so muted (accepted / ignored) issues are left out of e-mails. */
+async function sha16(text) {
+  const h = await subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+}
+export async function syncMutedToServer(book) {
+  const ids = [];
+  for (const r of book.records) for (const f of r.findings) {
+    if (f.status !== "Accepted risk" && f.status !== "Ignored") continue;
+    if (f.autoId?.startsWith("scan:")) ids.push(f.autoId.slice(5));
+    else if (f.autoId === "dependabot") { const repo = r.sync?.github?.fullName || repoKey(r.repo.url); if (repo) ids.push(await sha16(`${repo}|dependabot`)); }
+  }
+  await api("/api/monitor/muted", { method: "POST", body: { ids } }).catch(() => {});
+}

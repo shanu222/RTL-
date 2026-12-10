@@ -12,7 +12,7 @@ export const defaultSyncSettings = () => ({
   cloudflare: { token: "", accountId: "" },
   google: { serviceAccountJson: "" },
   importValues: true,
-  autoOnUnlock: true,
+  autoOnUnlock: false,
   createNew: true,
   lastRun: null,
   lastReport: null,
@@ -305,7 +305,7 @@ export function applySync(book, data, settings) {
         const title = `Dependabot: ${total} open alert(s) — ${a.critical} critical, ${a.high} high, ${a.medium} medium, ${a.low} low`;
         if (!f) { r.findings.push({ id: uid(), autoId: "dependabot", severity: sev, title, status: "Open",
           detail: `Open the repo → Security → Dependabot. Merge the suggested pull requests or run npm audit fix, test, redeploy.` }); touch(r, title); }
-        else if (f.title !== title) { f.title = title; f.severity = sev; f.status = "Open"; touch(r, title); }
+        else if (f.title !== title) { f.title = title; f.severity = sev; if (f.status === "Fixed") f.status = "Open"; touch(r, title); }
       } else if (f && f.status !== "Fixed") { f.status = "Fixed"; touch(r, "Dependabot alerts cleared"); }
     }
   }

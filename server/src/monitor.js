@@ -76,7 +76,9 @@ export async function runMonitor({ reason = "scheduled", fetchImpl = globalThis.
         results.push(res);
       } catch (e) { errors.push(`${repo.full_name}: ${e.message}`); }
     }
-    const all = results.flatMap((r) => r.findings.map((f) => ({ ...f, repo: r.repo })));
+    // Findings you accepted or ignored in the record book (sent as fingerprints only) are left out of counts and e-mails.
+    const muted = new Set((await store.getMeta("monitor_muted")) || []);
+    const all = results.flatMap((r) => r.findings.filter((f) => !muted.has(f.id)).map((f) => ({ ...f, repo: r.repo })));
     const counts = Object.fromEntries(SEV.map((s) => [s, all.filter((f) => f.severity === s).length]));
     const prevSeen = new Set((await store.getMeta("monitor_seen")) || []);
     const firstRun = !(await store.getMeta("monitor_status"))?.lastOk;
@@ -148,6 +150,12 @@ export function monitorRouter(requireAuth, limiter, fetchImpl) {
     if (!jwk || jwk.kty !== "RSA" || jwk.d || !jwk.n || jwk.n.length < 500) return res.status(400).json({ error: "Invalid public key." });
     await store.setMeta("monitor_pubkey", { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RSA-OAEP-256", ext: true });
     res.json({ ok: true });
+  });
+  r.post("/muted", limiter, requireAuth, async (req, res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length > 5000 || !ids.every((x) => typeof x === "string" && /^[a-f0-9]{16}$/.test(x))) return res.status(400).json({ error: "Invalid list." });
+    await store.setMeta("monitor_muted", [...new Set(ids)]);
+    res.json({ ok: true, count: ids.length });
   });
   r.post("/run", limiter, requireAuth, (req, res) => {
     if (running) return res.json({ ok: true, already: true });
