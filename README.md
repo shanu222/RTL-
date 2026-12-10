@@ -14,6 +14,7 @@ Everything is encrypted **in your browser** before it leaves your device. The se
 | Brute force | Per-IP rate limit + account lockout (5 wrong tries → 30 min) + optional TOTP 2FA |
 | Sessions | Random token kept only in memory (not cookies/localStorage), 30-min idle and 8-hour max; auto-lock in the UI after 5 idle minutes |
 | Browser hardening | Strict CSP (no inline scripts, no third-party code), no-referrer, frame-deny, noindex |
+| Files (project zips, keystores, documents) | Encrypted in the browser with a per-file random AES-256-GCM key in 5 MiB chunks (each bound to file ID + position), stored in a private Cloudflare R2 bucket under random names. The key lives only inside the encrypted vault. |
 | Accidents | Last 30 encrypted versions kept for restore; encrypted backup download |
 
 If someone steals the database or the server, they get only ciphertext and a scrypt hash — useless without your master password. **The master password cannot be recovered.** Keep it written down offline, and keep an encrypted backup.
@@ -27,6 +28,7 @@ If someone steals the database or the server, they get only ciphertext and a scr
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
    - `SERVER_SECRET` = 64 random characters (`node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`)
    - `SETUP_TOKEN` = another random string (one-time)
+   - `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` = Cloudflare R2 bucket + token (Object Read & Write, that bucket only) for encrypted file uploads
 4. Deploy (uses `railway.json`: builds the frontend, serves it and the API from the same domain). Generate a domain under **Settings → Networking**.
 5. Open the URL → create the owner account with your username, master password and the `SETUP_TOKEN`.
 6. **Delete the `SETUP_TOKEN` variable** and redeploy. Nobody can create another account after that.

@@ -30,6 +30,12 @@ export const config = {
   maxFailedLogins: Number(env.MAX_FAILED_LOGINS || 5),
   lockoutMinutes: Number(env.LOCKOUT_MINUTES || 30),
   historyKeep: Number(env.HISTORY_KEEP || 30),
+  // Cloudflare R2 for encrypted file storage (private bucket, Object Read & Write token scoped to it)
+  r2AccountId: (env.R2_ACCOUNT_ID || "").trim(),
+  r2AccessKeyId: (env.R2_ACCESS_KEY_ID || "").trim(),
+  r2SecretAccessKey: (env.R2_SECRET_ACCESS_KEY || "").trim(),
+  r2Bucket: (env.R2_BUCKET || "").trim(),
+  filesDir: (env.FILES_DIR || "").trim(),
   serveClient: env.SERVE_CLIENT !== "false",
   trustProxy: Number(env.TRUST_PROXY || 1),
 };

@@ -69,6 +69,15 @@ export default function App() {
     const next = { ...book, records: exists ? book.records.map((r) => (r.id === rec.id ? rec : r)) : [...book.records, rec] };
     if (await persist(next)) { setBook(next); setView({ name: "record", id: rec.id }); notify("Saved and encrypted."); }
   }
+  // Used by the Files card: persist immediately, no navigation. Uses a ref so back-to-back uploads build on each other.
+  const bookRef = useRef(book);
+  bookRef.current = book;
+  async function updateRecord(rec) {
+    const cur = bookRef.current;
+    const next = { ...cur, records: cur.records.map((r) => (r.id === rec.id ? rec : r)) };
+    if (await persist(next)) { bookRef.current = next; setBook(next); return true; }
+    return false;
+  }
   async function deleteRecord(rec) {
     if (!window.confirm(`Delete "${rec.name}" from the record book? (You can restore it from version history in Settings.)`)) return;
     const next = { ...book, records: book.records.filter((r) => r.id !== rec.id) };
@@ -167,6 +176,8 @@ export default function App() {
                         {r.backend.has && <Badge tone="info">Backend</Badge>}
                         {r.admin.has && <Badge tone="info">Admin</Badge>}
                         {r.android.packageId && <Badge>Play</Badge>}
+                        {r.socials.length > 0 && <Badge tone="info">{r.socials.length} social</Badge>}
+                        {r.attachments.length > 0 && <Badge>📦 {r.attachments.length}</Badge>}
                         {r.repo.visibility === "Public" && <Badge tone={r.repo.shouldBePrivate ? "warn" : "neutral"}>Public repo</Badge>}
                       </div>
                       <div className="rc-links muted tiny">{[r.frontend.host !== "None" && r.frontend.url && r.frontend.host, r.backend.has && r.backend.host].filter(Boolean).join(" · ")}</div>
@@ -178,7 +189,7 @@ export default function App() {
           )}
           {view.name === "record" && current && (
             <RecordView r={current} notify={notify} onBack={() => setView({ name: "list" })}
-              onEdit={() => setView({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} />
+              onEdit={() => setView({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord} />
           )}
           {view.name === "edit" && <RecordForm initial={view.rec} onSave={saveRecord}
             onCancel={() => setView(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}

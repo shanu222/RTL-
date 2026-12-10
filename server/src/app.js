@@ -7,6 +7,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
+import { filesRouter } from "./files.js";
 import { store } from "./store.js";
 import {
   hashProof, verifyProof, sha256, randomToken, decoySalt, seal, unseal, newTotpSecret, verifyTotp,
@@ -63,7 +64,7 @@ export function createApp() {
   // Only the configured frontends may call the API from a browser. Same-origin (served by this server) always works.
   app.use("/api", cors({
     origin: (origin, cb) => cb(null, !origin || config.allowedOrigins.includes(origin)),
-    methods: ["GET", "POST", "PUT"],
+    methods: ["GET", "POST", "PUT", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Setup-Token"],
     maxAge: 600,
   }));
@@ -71,7 +72,9 @@ export function createApp() {
 
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: config.authRateLimit, standardHeaders: "draft-7", legacyHeaders: false,
     message: { error: "Too many attempts. Wait 15 minutes and try again." } });
-  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false });
+  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false,
+    skip: (req) => req.path.startsWith("/files/") });
+  const filesLimiter = rateLimit({ windowMs: 60 * 1000, limit: 900, standardHeaders: "draft-7", legacyHeaders: false });
   app.use("/api", apiLimiter);
   // Strict limit on endpoints that check a password or code (per IP), on top of the per-account lockout.
   for (const p of ["/api/auth/setup", "/api/auth/login", "/api/auth/change-password", "/api/2fa"]) app.use(p, authLimiter);
@@ -239,6 +242,8 @@ export function createApp() {
     if (!h) return bad(res, "Not found.", 404);
     res.json(h);
   }));
+
+  app.use("/api/files", filesRouter(requireAuth, filesLimiter));
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Field, SecretInput, Select } from "./ui.jsx";
-import { KINDS, STATUSES, OWNERS, VISIBILITY, SEVERITIES, FINDING_STATUS, HOSTS, uid } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, VISIBILITY, SEVERITIES, FINDING_STATUS, HOSTS, PLATFORMS, uid } from "./schema.js";
 import { generatePassword } from "./crypto.js";
 
 export default function RecordForm({ initial, onSave, onCancel }) {
@@ -22,7 +22,7 @@ export default function RecordForm({ initial, onSave, onCancel }) {
   function submit(e) {
     e.preventDefault();
     if (!r.name.trim()) return setErr("Give the product a name.");
-    for (const u of [r.repo.url, r.frontend.url, r.backend.url, r.admin.url, r.android.playUrl])
+    for (const u of [r.repo.url, r.frontend.url, r.backend.url, r.admin.url, r.android.playUrl, ...r.socials.map((x) => x.url)])
       if (u && !/^https?:\/\//i.test(u)) return setErr(`Links must start with https:// — check "${u}".`);
     onSave({ ...r, name: r.name.trim(), updatedAt: new Date().toISOString() });
   }
@@ -96,6 +96,25 @@ export default function RecordForm({ initial, onSave, onCancel }) {
           <Field label="Admin password"><SecretInput value={r.admin.password} onChange={(v) => set("admin.password", v)} onGenerate={() => set("admin.password", generatePassword())} /></Field>
           <Field label="Notes (2FA, recovery codes location, who has access…)" wide><textarea rows={2} {...t("admin.notes")} /></Field>
         </div>}
+      </section>
+
+      <section className="card"><h3>Social media accounts</h3>
+        {r.socials.map((x) => (
+          <div className="sub" key={x.id}>
+            <div className="fields">
+              <Field label="Platform"><Select value={x.platform} onChange={(v) => listSet("socials", x.id, "platform", v)} options={PLATFORMS} /></Field>
+              <Field label="Username / handle"><input value={x.handle} onChange={(e) => listSet("socials", x.id, "handle", e.target.value)} placeholder="@resilience_technologies_labs" /></Field>
+              <Field label="Profile link" wide><input value={x.url} onChange={(e) => listSet("socials", x.id, "url", e.target.value)} placeholder="https://instagram.com/…" /></Field>
+              <Field label="Login email"><input value={x.email} onChange={(e) => listSet("socials", x.id, "email", e.target.value)} autoComplete="off" /></Field>
+              <Field label="Login phone"><input value={x.phone} onChange={(e) => listSet("socials", x.id, "phone", e.target.value)} autoComplete="off" /></Field>
+              <Field label="Password"><SecretInput value={x.password} onChange={(v) => listSet("socials", x.id, "password", v)} onGenerate={() => listSet("socials", x.id, "password", generatePassword(20))} /></Field>
+              <Field label="2FA / backup codes / recovery email"><textarea rows={2} value={x.twoFA} onChange={(e) => listSet("socials", x.id, "twoFA", e.target.value)} /></Field>
+              <Field label="Notes (who manages it, Meta Business Suite, ads account…)" wide><input value={x.notes} onChange={(e) => listSet("socials", x.id, "notes", e.target.value)} /></Field>
+            </div>
+            <button type="button" className="ghost danger sm" onClick={() => listDel("socials", x.id)}>Remove</button>
+          </div>
+        ))}
+        <button type="button" className="ghost" onClick={() => listAdd("socials", { platform: "Instagram", handle: "", url: "", email: "", phone: "", password: "", twoFA: "", notes: "" })}>+ Add social account</button>
       </section>
 
       <section className="card"><h3>Accounts & credentials</h3>

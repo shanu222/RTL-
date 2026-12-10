@@ -1,7 +1,64 @@
+import { useEffect, useState } from "react";
 import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone } from "./ui.jsx";
 import { sevRank } from "./schema.js";
+import { uploadFile, downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
 
-export default function RecordView({ r, notify, onEdit, onDelete, onBack }) {
+function FilesCard({ r, notify, onUpdate }) {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(null); // { label, pct }
+  useEffect(() => { storageStatus().then(setStatus).catch(() => setStatus({ enabled: false })); }, []);
+
+  async function onPick(e) {
+    const files = [...(e.target.files || [])];
+    e.target.value = "";
+    let rec = r;
+    for (const f of files) {
+      try {
+        setBusy({ label: `Encrypting & uploading ${f.name}`, pct: 0 });
+        const meta = await uploadFile(f, (p) => setBusy({ label: `Encrypting & uploading ${f.name}`, pct: p }));
+        rec = { ...rec, attachments: [...rec.attachments, meta], updatedAt: new Date().toISOString() };
+        if (!(await onUpdate(rec))) { await deleteFile(meta).catch(() => {}); break; }
+        notify(`${f.name} uploaded (encrypted).`);
+      } catch (ex) { notify(ex.message); break; }
+    }
+    setBusy(null);
+  }
+  async function onDownload(a) {
+    try {
+      setBusy({ label: `Downloading & decrypting ${a.name}`, pct: 0 });
+      const blob = await downloadFile(a, (p) => setBusy({ label: `Downloading & decrypting ${a.name}`, pct: p }));
+      const url = URL.createObjectURL(blob);
+      Object.assign(document.createElement("a"), { href: url, download: a.name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (ex) { notify(ex.message); } finally { setBusy(null); }
+  }
+  async function onRemove(a) {
+    if (!window.confirm(`Delete ${a.name} permanently from storage?`)) return;
+    const rec = { ...r, attachments: r.attachments.filter((x) => x.id !== a.id), updatedAt: new Date().toISOString() };
+    if (await onUpdate(rec)) { await deleteFile(a).catch(() => {}); notify("File deleted."); }
+  }
+
+  return (
+    <section className="card">
+      <h3>Files <span className="count">{r.attachments.length} · encrypted in Cloudflare R2</span></h3>
+      {r.attachments.map((a) => (
+        <div key={a.id} className="hist">
+          <span>📦 <b>{a.name}</b></span><span className="muted">{formatSize(a.size)} · {new Date(a.uploadedAt).toLocaleDateString()}</span>
+          <div className="spacer" />
+          <button className="ghost sm" disabled={!!busy} onClick={() => onDownload(a)}>Download</button>
+          <button className="ghost sm danger" disabled={!!busy} onClick={() => onRemove(a)}>Delete</button>
+        </div>
+      ))}
+      {!r.attachments.length && <p className="muted small">Upload project zips, keystores, service-account JSON, documents. Encrypted in your browser before upload — Cloudflare only stores scrambled chunks.</p>}
+      {busy && <div className="progress"><span>{busy.label} — {Math.round(busy.pct * 100)}%</span><div className="meter"><div className="good" style={{ width: `${busy.pct * 100}%` }} /></div></div>}
+      {status?.enabled === false
+        ? <p className="error small">File storage is off: add the R2_* variables on Railway.</p>
+        : <label className={`ghost filebtn ${busy ? "disabled" : ""}`}>+ Upload files<input type="file" multiple hidden disabled={!!busy} onChange={onPick} /></label>}
+    </section>
+  );
+}
+
+export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate }) {
   const findings = [...r.findings].sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
   return (
     <div className="detail">
@@ -68,6 +125,23 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack }) {
         </>) : <p className="muted">This product has no admin panel.</p>}
       </section>
 
+      {r.socials.length > 0 && (
+        <section className="card">
+          <h3>Social media accounts <span className="count">{r.socials.length}</span></h3>
+          {r.socials.map((x) => (
+            <div className="cred" key={x.id}>
+              <b>{x.platform}</b> {x.handle && <code>{x.handle}</code>}
+              <Row label="Profile link"><LinkValue url={x.url} notify={notify} /></Row>
+              <Row label="Login email"><SecretValue value={x.email} notify={notify} /></Row>
+              {x.phone && <Row label="Login phone"><SecretValue value={x.phone} notify={notify} /></Row>}
+              <Row label="Password"><SecretValue value={x.password} notify={notify} /></Row>
+              <Row label="2FA / recovery">{x.twoFA ? <span className="pre">{x.twoFA}</span> : <span className="muted">not recorded</span>}</Row>
+              {x.notes && <Row label="Notes"><span className="pre">{x.notes}</span></Row>}
+            </div>
+          ))}
+        </section>
+      )}
+
       <section className="card">
         <h3>Accounts & credentials <span className="count">{r.credentials.length}</span></h3>
         {r.credentials.length ? r.credentials.map((c) => (
@@ -102,6 +176,8 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack }) {
           </div>
         )) : <p className="muted">No findings recorded.</p>}
       </section>
+
+      <FilesCard r={r} notify={notify} onUpdate={onUpdate} />
 
       {r.notes && <section className="card"><h3>Notes</h3><p className="pre">{r.notes}</p></section>}
       <p className="muted tiny">Created {new Date(r.createdAt).toLocaleString()} · Updated {new Date(r.updatedAt).toLocaleString()}</p>

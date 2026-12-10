@@ -1,4 +1,5 @@
-export const KINDS = ["Android app", "Web app", "Website", "Game", "Internal tool", "API / Backend", "Other"];
+export const KINDS = ["Android app", "Web app", "Website", "Game", "Internal tool", "API / Backend", "Company / brand", "Social media", "Infrastructure", "Other"];
+export const PLATFORMS = ["Facebook", "Instagram", "LinkedIn", "TikTok", "YouTube", "X (Twitter)", "Threads", "WhatsApp Business", "Pinterest", "Snapchat", "Google Business", "Fiverr", "Upwork", "Email account", "Other"];
 export const STATUSES = ["Live", "In review", "Draft", "Repo only", "Paused", "Retired"];
 export const OWNERS = ["RTL", "NDMA", "Client", "Personal"];
 export const VISIBILITY = ["Public", "Private", "Unknown"];
@@ -21,6 +22,8 @@ export function blankRecord() {
     credentials: [],
     env: [],
     findings: [],
+    socials: [],
+    attachments: [],
     notes: "",
     createdAt: now, updatedAt: now,
   };
@@ -40,6 +43,8 @@ export function normalize(r) {
     credentials: (r.credentials || []).map((c) => ({ id: uid(), label: "", url: "", username: "", password: "", notes: "", ...c })),
     env: (r.env || []).map((e) => ({ id: uid(), key: "", value: "", where: "", ...e })),
     findings: (r.findings || []).map((f) => ({ id: uid(), severity: "Medium", title: "", detail: "", status: "Open", ...f })),
+    socials: (r.socials || []).map((x) => ({ id: uid(), platform: "Instagram", handle: "", url: "", email: "", phone: "", password: "", twoFA: "", notes: "", ...x })),
+    attachments: Array.isArray(r.attachments) ? r.attachments : [],
   };
 }
 
@@ -64,8 +69,10 @@ export function searchText(r, includeSecrets) {
     ...r.credentials.map((c) => `${c.label} ${c.url} ${c.username} ${c.notes}`),
     ...r.env.map((e) => `${e.key} ${e.where}`),
     ...r.findings.map((f) => `${f.severity} ${f.title} ${f.detail} ${f.status}`),
+    ...r.socials.map((x) => `${x.platform} ${x.handle} ${x.url} ${x.email} ${x.phone} ${x.twoFA} ${x.notes}`),
+    ...r.attachments.map((a) => `file ${a.name}`),
   ];
-  if (includeSecrets) parts.push(r.admin.password, ...r.credentials.map((c) => c.password), ...r.env.map((e) => e.value));
+  if (includeSecrets) parts.push(r.admin.password, ...r.credentials.map((c) => c.password), ...r.env.map((e) => e.value), ...r.socials.map((x) => x.password));
   return parts.filter(Boolean).join(" \u0001 ").toLowerCase();
 }
 

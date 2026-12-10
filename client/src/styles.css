@@ -111,3 +111,7 @@ table.env { width: 100%; border-collapse: collapse; } .env th { text-align: left
   .top { flex-wrap: wrap; } .search { order: 3; min-width: 100%; } .main { padding: 14px; }
   .row { grid-template-columns: 1fr; gap: 2px; } .fr-name { min-width: 0; }
 }
+
+.progress { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.filebtn { display: inline-block; margin-top: 10px; } .filebtn.disabled { opacity: .5; pointer-events: none; }
+.hist .spacer { flex: 1; }

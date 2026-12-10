@@ -11,6 +11,7 @@ process.env.SETUP_TOKEN = "test-setup-token";
 process.env.SERVER_SECRET = "x".repeat(40);
 process.env.MAX_FAILED_LOGINS = "3";
 process.env.AUTH_RATE_LIMIT = "1000";
+process.env.FILES_DIR = path.join(dir, "files");
 
 let server, vault, totpFn, base;
 before(async () => {
@@ -99,4 +100,35 @@ test("lockout after repeated wrong passwords", async () => {
   await vault.lock();
   for (let i = 0; i < 3; i++) await assert.rejects(vault.unlock({ user: "shahnawaz", password: "wrong-" + i }));
   await assert.rejects(vault.unlock({ user: "shahnawaz", password: PW }), /locked/);
+});
+
+test("files: encrypted upload/download round-trip, tamper detection, delete", async () => {
+  // fresh owner session (previous test locked the account) — use a second data dir is overkill; unlock after lockout expiry isn't possible, so reuse the store directly
+  const { store } = await import("../src/store.js");
+  const u = await store.getUser("shahnawaz");
+  await store.updateUser(u.id, { lockedUntil: null, failedCount: 0, totpSealed: null });
+  await vault.unlock({ user: "shahnawaz", password: PW });
+  const files = await import("../../client/src/files.js");
+  const data = new Uint8Array(12 * 1024 * 1024 + 123);
+  for (let i = 0; i < data.length; i += 65536) crypto.getRandomValues(data.subarray(i, Math.min(i + 65536, data.length)));
+  data.set(new TextEncoder().encode("PLAINTEXT-MARKER-zip-content"), 1000);
+  const meta = await files.uploadFile(new File([data], "website.zip", { type: "application/zip" }));
+  assert.equal(meta.chunks, 3);
+  // nothing readable on disk
+  const dirFiles = fs.readdirSync(path.join(dir, "files", "rb", "1", meta.id));
+  assert.equal(dirFiles.length, 3);
+  for (const f of dirFiles) assert.ok(!fs.readFileSync(path.join(dir, "files", "rb", "1", meta.id, f)).includes("PLAINTEXT-MARKER"));
+  const back = new Uint8Array(await (await files.downloadFile(meta)).arrayBuffer());
+  assert.equal(back.length, data.length);
+  assert.ok(Buffer.from(back).equals(Buffer.from(data)));
+  // swapping chunks is detected
+  const p0 = path.join(dir, "files", "rb", "1", meta.id, "0"), p1 = path.join(dir, "files", "rb", "1", meta.id, "1");
+  const b0 = fs.readFileSync(p0); fs.writeFileSync(p0, fs.readFileSync(p1)); fs.writeFileSync(p1, b0);
+  await assert.rejects(files.downloadFile(meta), /integrity/);
+  await files.deleteFile(meta);
+  assert.equal(fs.readdirSync(path.join(dir, "files", "rb", "1", meta.id)).length, 0);
+  // no session → refused
+  await vault.lock();
+  const r = await fetch(`${base}/api/files/${meta.id}/0`);
+  assert.equal(r.status, 401);
 });

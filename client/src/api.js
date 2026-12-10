@@ -22,3 +22,18 @@ export async function api(path, { method = "GET", body, headers = {} } = {}) {
   if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
   return data;
 }
+
+/** Binary request (encrypted file chunks). Returns the Response. */
+export async function rawFetch(path, { method = "GET", body } = {}) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: { ...(body ? { "Content-Type": "application/octet-stream" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+  });
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try { msg = (await res.json()).error || msg; } catch { /* binary */ }
+    throw new ApiError(msg, res.status);
+  }
+  return res;
+}
