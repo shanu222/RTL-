@@ -115,6 +115,26 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         </section>
       </div>
 
+      {r.sync && (r.sync.vercel?.length || r.sync.railway?.length || r.sync.github || r.sync.cloudflare) && (
+        <section className="card live-card">
+          <h3>Live infrastructure <span className="count">auto-synced {r.sync.lastSync ? new Date(r.sync.lastSync).toLocaleString() : ""}</span></h3>
+          {r.sync.github && <Row label="GitHub">{r.sync.github.fullName} · {r.sync.github.private ? "private" : "public"}{r.sync.github.archived ? " · archived" : ""}{r.sync.github.language ? ` · ${r.sync.github.language}` : ""} · last push {new Date(r.sync.github.pushedAt).toLocaleDateString()}</Row>}
+          {(r.sync.vercel || []).map((v) => (
+            <Row key={v.id} label={`Vercel · ${v.name}`}><LinkValue url={v.url} notify={notify} /> <Badge tone={v.state === "READY" ? "ok" : v.state === "ERROR" ? "danger" : "neutral"}>{v.state || "no deploys"}</Badge>
+              {v.deployedAt && <span className="muted tiny"> deployed {new Date(v.deployedAt).toLocaleString()}</span>}
+              {v.domains?.length > 0 && <div className="muted tiny">Domains: {v.domains.join(", ")}{v.rootDirectory ? ` · root: ${v.rootDirectory}` : ""}</div>}</Row>
+          ))}
+          {(r.sync.railway || []).map((v) => (
+            <Row key={v.serviceId} label={`Railway · ${v.service}`}>{v.domains?.[0] ? <LinkValue url={`https://${v.domains[0]}`} notify={notify} /> : <span className="muted">no public domain</span>} <Badge tone={v.status === "SUCCESS" ? "ok" : /FAIL|CRASH/.test(v.status) ? "danger" : "neutral"}>{v.status || "—"}</Badge>
+              <div className="muted tiny">Project {v.project} · {v.environment}{v.repo ? ` · ${v.repo}` : v.image ? ` · ${v.image}` : ""}{v.rootDirectory ? ` · root: ${v.rootDirectory}` : ""}</div></Row>
+          ))}
+          {r.sync.cloudflare && <>
+            <Row label="R2 buckets">{r.sync.cloudflare.buckets.map((b) => b.name).join(", ") || "—"}</Row>
+            <Row label="Domains (DNS)">{r.sync.cloudflare.zones.map((z) => `${z.name} (${z.status})`).join(", ") || "—"}</Row>
+          </>}
+        </section>
+      )}
+
       <section className="card admin-card">
         <h3>Admin system</h3>
         {r.admin.has ? (<>
@@ -161,7 +181,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
           <table className="env">
             <thead><tr><th>Name</th><th>Value</th><th>Set on</th></tr></thead>
             <tbody>{r.env.map((e) => (
-              <tr key={e.id}><td><code>{e.key}</code></td><td>{e.value ? <SecretValue value={e.value} notify={notify} /> : <span className="muted">not recorded</span>}</td><td>{e.where}</td></tr>
+              <tr key={e.id} className={e.stale ? "stale" : ""}><td><code>{e.key}</code>{e.stale && <Badge tone="warn" title="No longer present on the platform">removed</Badge>}</td><td>{e.value ? <SecretValue value={e.value} notify={notify} /> : <span className="muted">{e.hidden ? "sensitive — not readable via API" : "not recorded"}</span>}</td><td>{e.where}</td></tr>
             ))}</tbody>
           </table>
         ) : <p className="muted">None recorded.</p>}

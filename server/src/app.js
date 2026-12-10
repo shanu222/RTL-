@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { filesRouter } from "./files.js";
+import { syncRouter } from "./sync.js";
 import { store } from "./store.js";
 import {
   hashProof, verifyProof, sha256, randomToken, decoySalt, seal, unseal, newTotpSecret, verifyTotp,
@@ -30,7 +31,7 @@ const validProof = (p) => typeof p === "string" && HEX64.test(p);
 const validWrapped = (w) => typeof w === "string" && w.length > 20 && w.length < 1000 && /^[A-Za-z0-9+/=.:_-]+$/.test(w);
 const validBlob = (d) => typeof d === "string" && d.length > 10 && d.length < 20_000_000 && /^[A-Za-z0-9+/=.:_-]+$/.test(d);
 
-export function createApp() {
+export function createApp(opts = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -73,7 +74,7 @@ export function createApp() {
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: config.authRateLimit, standardHeaders: "draft-7", legacyHeaders: false,
     message: { error: "Too many attempts. Wait 15 minutes and try again." } });
   const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false,
-    skip: (req) => req.path.startsWith("/files/") });
+    skip: (req) => req.path.startsWith("/files/") || req.path.startsWith("/sync/") });
   const filesLimiter = rateLimit({ windowMs: 60 * 1000, limit: 900, standardHeaders: "draft-7", legacyHeaders: false });
   app.use("/api", apiLimiter);
   // Strict limit on endpoints that check a password or code (per IP), on top of the per-account lockout.
@@ -244,6 +245,7 @@ export function createApp() {
   }));
 
   app.use("/api/files", filesRouter(requireAuth, filesLimiter));
+  app.use("/api/sync", syncRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: "draft-7", legacyHeaders: false }), opts.fetchImpl));
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));
 

@@ -137,7 +137,7 @@ export default function RecordForm({ initial, onSave, onCancel }) {
         {r.env.map((e) => (
           <div className="sub env-row" key={e.id}>
             <input value={e.key} onChange={(ev) => listSet("env", e.id, "key", ev.target.value.toUpperCase())} placeholder="NAME" />
-            <SecretInput value={e.value} onChange={(v) => listSet("env", e.id, "value", v)} placeholder="value (optional)" />
+            <SecretInput value={e.value} onChange={(v) => setR((p) => ({ ...p, env: p.env.map((x) => (x.id === e.id ? { ...x, value: v, auto: false } : x)) }))} placeholder="value (optional)" />
             <input value={e.where} onChange={(ev) => listSet("env", e.id, "where", ev.target.value)} placeholder="Railway / Vercel" />
             <button type="button" className="ghost danger sm" onClick={() => listDel("env", e.id)}>×</button>
           </div>

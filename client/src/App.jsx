@@ -6,6 +6,8 @@ import RecordView from "./RecordView.jsx";
 import RecordForm from "./RecordForm.jsx";
 import SecurityView from "./SecurityView.jsx";
 import SettingsView from "./SettingsView.jsx";
+import SyncView from "./SyncView.jsx";
+import { fetchAll, applySync, syncConfigured, defaultSyncSettings, reportSummary } from "./sync.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import { KINDS, STATUSES, OWNERS, blankRecord, matches, openFindings, worstSeverity, sevRank } from "./schema.js";
 
@@ -20,6 +22,8 @@ export default function App() {
   const [sort, setSort] = useState("name");
   const [toast, setToast] = useState("");
   const searchRef = useRef(null);
+  const bookRef = useRef(null);
+  bookRef.current = book;
 
   const notify = useCallback((m) => { setToast(m); setTimeout(() => setToast((t) => (t === m ? "" : t)), 4500); }, []);
 
@@ -64,14 +68,38 @@ export default function App() {
     }
   }, [notify]);
 
+  const [syncing, setSyncing] = useState(false);
+  const [syncLog, setSyncLog] = useState([]);
+  const [undoInfo, setUndoInfo] = useState(null);
+  const runSync = useCallback(async (startBook) => {
+    const settings = { ...defaultSyncSettings(), ...(startBook?.settings?.sync || {}) };
+    if (!syncConfigured(settings)) return notify("Add at least one token on the Sync page first.");
+    setSyncing(true); setSyncLog(["Starting sync…"]);
+    const log = (m) => setSyncLog((l) => [...l, m]);
+    try {
+      const data = await fetchAll(settings, log);
+      const before = bookRef.current;
+      const { book: applied, report } = applySync(before, data, settings);
+      applied.settings = { ...applied.settings, sync: { ...settings, lastRun: new Date().toISOString(), lastReport: report } };
+      if (await persist(applied)) {
+        bookRef.current = applied; setBook(applied); setUndoInfo(before);
+        log(`Done: ${reportSummary(report)}`);
+        notify(`Sync finished — ${reportSummary(report)}`);
+      }
+    } catch (ex) { log(`⚠ ${ex.message}`); notify(`Sync failed: ${ex.message}`); }
+    finally { setSyncing(false); }
+  }, [notify, persist]);
+  async function undoSync() {
+    if (!undoInfo || !window.confirm("Put the record book back to how it was before the last sync?")) return;
+    if (await persist(undoInfo)) { bookRef.current = undoInfo; setBook(undoInfo); setUndoInfo(null); notify("Last sync undone."); }
+  }
+
   async function saveRecord(rec) {
     const exists = book.records.some((r) => r.id === rec.id);
     const next = { ...book, records: exists ? book.records.map((r) => (r.id === rec.id ? rec : r)) : [...book.records, rec] };
     if (await persist(next)) { setBook(next); setView({ name: "record", id: rec.id }); notify("Saved and encrypted."); }
   }
   // Used by the Files card: persist immediately, no navigation. Uses a ref so back-to-back uploads build on each other.
-  const bookRef = useRef(book);
-  bookRef.current = book;
   async function updateRecord(rec) {
     const cur = bookRef.current;
     const next = { ...cur, records: cur.records.map((r) => (r.id === rec.id ? rec : r)) };
@@ -105,7 +133,10 @@ export default function App() {
   if (phase === "loading") return <div className="lock-wrap"><p className="muted">Connecting…</p></div>;
   if (phase === "offline") return <div className="lock-wrap"><div className="lock-card"><h2>Can't reach the server</h2><p className="muted">Check that the backend is running and that VITE_API_URL / ALLOWED_ORIGINS are set correctly.</p><button className="primary" onClick={() => location.reload()}>Retry</button></div></div>;
   if (phase === "setup" || phase === "locked")
-    return <LockScreen mode={phase} setupEnabled={setupEnabled} onOpen={(b) => { setBook(b); setPhase("open"); }} />;
+    return <LockScreen mode={phase} setupEnabled={setupEnabled} onOpen={(b) => {
+      setBook(b); bookRef.current = b; setPhase("open");
+      if (b.settings?.sync?.autoOnUnlock && syncConfigured(b.settings.sync)) setTimeout(() => runSync(b), 300);
+    }} />;
 
   const current = view.id ? records.find((r) => r.id === view.id) : null;
   const totalOpen = records.reduce((n, r) => n + openFindings(r).length, 0);
@@ -122,6 +153,7 @@ export default function App() {
         </div>
         <nav>
           <button className={view.name === "security" ? "on" : ""} onClick={() => setView({ name: "security" })}>Security {totalOpen > 0 && <span className="pill">{totalOpen}</span>}</button>
+          <button className={view.name === "sync" ? "on" : ""} onClick={() => setView({ name: "sync" })}>{syncing ? "⟳ Syncing…" : "Sync"}</button>
           <button className={view.name === "settings" ? "on" : ""} onClick={() => setView({ name: "settings" })}>Settings</button>
           <button className="lockbtn" onClick={() => doLock()}>🔒 Lock</button>
         </nav>
@@ -194,6 +226,7 @@ export default function App() {
           {view.name === "edit" && <RecordForm initial={view.rec} onSave={saveRecord}
             onCancel={() => setView(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}
           {view.name === "security" && <SecurityView records={records} onOpen={(id) => setView({ name: "record", id })} />}
+          {view.name === "sync" && <SyncView book={book} setBook={setBook} persist={persist} notify={notify} runSync={runSync} syncing={syncing} syncLog={syncLog} undoInfo={undoInfo} onUndo={undoSync} />}
           {view.name === "settings" && <SettingsView book={book} setBook={setBook} persist={persist} notify={notify} />}
         </main>
       </div>

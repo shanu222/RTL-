@@ -115,3 +115,8 @@ table.env { width: 100%; border-collapse: collapse; } .env th { text-align: left
 .progress { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .filebtn { display: inline-block; margin-top: 10px; } .filebtn.disabled { opacity: .5; pointer-events: none; }
 .hist .spacer { flex: 1; }
+
+.live-card { border-color: #1d5c55; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+tr.stale td { opacity: .55; }
+details { padding: 4px 0; } details summary { cursor: pointer; }

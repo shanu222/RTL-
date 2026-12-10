@@ -19,6 +19,14 @@ Everything is encrypted **in your browser** before it leaves your device. The se
 
 If someone steals the database or the server, they get only ciphertext and a scrypt hash — useless without your master password. **The master password cannot be recovered.** Keep it written down offline, and keep an encrypted backup.
 
+## Auto-sync (GitHub, Vercel, Railway, Cloudflare)
+
+The **Sync** page reads your accounts and fills the record book: repos and visibility, live URLs, domains, deploy status, Railway services and databases, R2 buckets, environment variables (names and, if enabled, values) and Dependabot alerts. It only **reads** — nothing is changed on those services.
+
+- Tokens are saved inside the encrypted vault. During a sync the browser sends each request through `/api/sync/proxy`, which forwards it to a fixed host (api.github.com, api.vercel.com, backboard.railway.com, api.cloudflare.com) with an allow-listed path; Railway accepts only GraphQL `query`, never `mutation`. Tokens are never stored or logged on the server.
+- Sync runs only while unlocked (on unlock, or "Sync now"). There is deliberately no background job: that would require keeping the tokens readable on the server.
+- Values you typed are never overwritten; differences are listed as conflicts. Variables removed on a platform are marked "removed". "Undo last sync" restores the previous version.
+
 ## Deploy (recommended: one Railway service)
 
 1. Railway → **New Project → Deploy from GitHub repo** → `shanu222/RTL-`.
