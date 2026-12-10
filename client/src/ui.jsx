@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Icon from "./icons.jsx";
 
 let clipTimer = null;
 export async function copyText(text, notify, secret = false) {
@@ -26,9 +27,9 @@ export function SecretValue({ value, notify }) {
   if (!value) return <span className="muted">—</span>;
   return (
     <span className="secret">
-      <code>{show ? value : "•".repeat(Math.min(14, Math.max(8, value.length)))}</code>
-      <button type="button" className="ghost sm" onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
-      <button type="button" className="ghost sm" onClick={() => copyText(value, notify, true)}>Copy</button>
+      <code className={show ? "" : "masked"}>{show ? value : "•".repeat(Math.min(14, Math.max(8, value.length)))}</code>
+      <button type="button" className="ibtn" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+      <button type="button" className="ibtn" onClick={() => copyText(value, notify, true)} title="Copy" aria-label="Copy"><Icon name="copy" size={15} /></button>
     </span>
   );
 }
@@ -38,8 +39,8 @@ export function LinkValue({ url, notify }) {
   const safe = /^https?:\/\//i.test(url);
   return (
     <span className="linkval">
-      {safe ? <a href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <code>{url}</code>}
-      <button type="button" className="ghost sm" onClick={() => copyText(url, notify)}>Copy</button>
+      {safe ? <a href={url} target="_blank" rel="noopener noreferrer" title={url}>{url.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</a> : <code>{url}</code>}
+      <button type="button" className="ibtn" onClick={() => copyText(url, notify)} title="Copy link" aria-label="Copy link"><Icon name="copy" size={15} /></button>
     </span>
   );
 }

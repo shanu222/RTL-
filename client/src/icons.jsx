@@ -21,6 +21,8 @@ const P = {
   check: "M20 6L9 17l-5-5",
   external: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3",
   mail: "M4 4h16v16H4zM22 6l-10 7L2 6",
+  eyeoff: "M17.9 17.9A10 10 0 0 1 12 20c-7 0-11-8-11-8a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22M14.1 14.1a3 3 0 1 1-4.2-4.2",
+  chevron: "M9 18l6-6-6-6",
   filter: "M22 3H2l8 9.5V19l4 2v-8.5L22 3z",
 };
 export default function Icon({ name, size = 18, className = "" }) {

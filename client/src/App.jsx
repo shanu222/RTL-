@@ -27,7 +27,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [layout, setLayout] = useState(() => (typeof window !== "undefined" && window.innerWidth < 760 ? "grid" : "table"));
+  const [layout, setLayout] = useState(() => (typeof window !== "undefined" && false ? "grid" : "table"));
   const searchRef = useRef(null);
   const bookRef = useRef(null);
   bookRef.current = book;
@@ -224,13 +224,14 @@ export default function App() {
             <kbd className="hide-mobile">Ctrl K</kbd>
           </div>
           <label className="switch hide-mobile" title="Include passwords and secret values in search"><input type="checkbox" checked={inclSecrets} onChange={(e) => setInclSecrets(e.target.checked)} /><span /> Secrets</label>
-          <button className="btn-primary" onClick={() => go({ name: "edit", rec: blankRecord() })}><Icon name="plus" size={16} /><span className="hide-mobile">New record</span></button>
         </header>
 
         <main className="content">
           {view.name === "list" && (
             <>
-              <div className="page-head"><h1>Records</h1><div className="spacer" /><button className="btn-ghost" onClick={() => go({ name: "wizard" })}><Icon name="plus" size={16} />New project</button></div>
+              <div className="page-head"><div><h1>Records</h1><p className="sub-title">{shown.length === records.length ? `${records.length} apps, websites and services` : `${shown.length} of ${records.length} shown`}</p></div><div className="spacer" />
+                <button className="btn-ghost" onClick={() => go({ name: "edit", rec: blankRecord() })}><Icon name="plus" size={16} /><span className="hide-mobile">Add record</span><span className="only-mobile-inline">Record</span></button>
+                <button className="btn-primary" onClick={() => go({ name: "wizard" })}><Icon name="plus" size={16} /><span className="hide-mobile">New project</span><span className="only-mobile-inline">Project</span></button></div>
               <div className="kpis">
                 {stat("Total", records.length)}
                 {stat("Live", records.filter((r) => r.status === "Live").length, "ok")}
@@ -258,7 +259,7 @@ export default function App() {
                 <div className="empty"><b>No records yet</b><span>Add a record or import from Settings.</span></div>
               ) : shown.length === 0 ? (
                 <div className="empty"><b>No matches</b><span>Try another search or clear filters.</span></div>
-              ) : layout === "table" ? (
+              ) : layout === "table" ? (<>
                 <div className="table-wrap">
                   <table className="rtable">
                     <thead><tr><th>Name</th><th>Type</th><th>Status</th><th className="hide-md">Hosting</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
@@ -280,7 +281,22 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
-              ) : null}
+              </>) : null}
+              {shown.length > 0 && (
+                <div className="mlist">
+                  {shown.map((r) => {
+                    const ws = worstSeverity(r), n = openFindings(r).length;
+                    return (
+                      <button key={r.id} className="mrow" onClick={() => go({ name: "record", id: r.id })}>
+                        <span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span>
+                        <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{r.status} · {r.kind}</small></span>
+                        {n > 0 && <Badge tone={sevTone(ws)}>{n}</Badge>}
+                        <Icon name="chevron" size={16} className="muted" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {layout === "grid" && shown.length > 0 && (
                 <div className="cards">
                   {shown.map((r) => {

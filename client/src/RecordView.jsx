@@ -43,7 +43,9 @@ function FilesCard({ r, notify, onUpdate }) {
 
   return (
     <section className="card">
-      <h3>Files <span className="count">{r.attachments.length}</span></h3>
+      <div className="card-head"><h3>Files <span className="count">{r.attachments.length || ""}</span></h3>
+        {status?.enabled !== false && <label className={`ghost sm filebtn ${busy ? "disabled" : ""}`}><Icon name="upload" size={14} />Upload<input type="file" multiple hidden disabled={!!busy} onChange={onPick} /></label>}</div>
+      {!r.attachments.length && <p className="muted small">Encrypted keystores, archives and documents.</p>}
       {r.attachments.map((a) => (
         <div key={a.id} className="hist">
           <span><b>{a.name}</b></span><span className="muted">{formatSize(a.size)} · {new Date(a.uploadedAt).toLocaleDateString()}</span>
@@ -52,11 +54,11 @@ function FilesCard({ r, notify, onUpdate }) {
           <button className="ghost sm danger" disabled={!!busy} onClick={() => onRemove(a)}>Delete</button>
         </div>
       ))}
-      {!r.attachments.length && <p className="muted small">No files.</p>}
+
       {busy && <div className="progress"><span>{busy.label} — {Math.round(busy.pct * 100)}%</span><div className="meter"><div className="good" style={{ width: `${busy.pct * 100}%` }} /></div></div>}
       {status?.enabled === false
         ? <p className="error small">File storage is not configured.</p>
-        : <label className={`ghost filebtn ${busy ? "disabled" : ""}`}><Icon name="upload" size={16} />Upload<input type="file" multiple hidden disabled={!!busy} onChange={onPick} /></label>}
+        : null}
     </section>
   );
 }
@@ -65,61 +67,70 @@ const roleOf = (s, r) => /postgres/i.test(`${s.image} ${s.service}`) ? "Database
 
 export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate, onScan, checking }) {
   const findings = [...r.findings].sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
+  const hasFront = !!(r.frontend.url || r.frontend.stack || r.frontend.project || r.domains);
+  const empty = [!r.repo.url && "Repository", !hasFront && "Frontend", !r.backend.has && "Backend", !(r.android.packageId || r.android.playStatus) && /android|game/i.test(r.kind) && "Google Play", !r.admin.has && "Admin panel", !r.credentials.length && "Credentials", !r.env.length && "Variables"].filter(Boolean);
   return (
     <div className="detail">
-      <div className="detail-head">
-        <button className="ghost" onClick={onBack}><Icon name="back" size={16} /><span>Records</span></button>
-        <div className="spacer" />
-        <button className="ghost" disabled={checking || !r.repo.url} onClick={onScan} title="Security scan"><Icon name="scan" size={16} /><span>{checking ? "Scanning…" : "Scan"}</span></button>
-        <button className="ghost" onClick={() => downloadReport([r], { title: `${r.name} report` })} title="Download report"><Icon name="download" size={16} /><span>Report</span></button>
-        <button className="ghost danger" onClick={onDelete} title="Delete"><Icon name="trash" size={16} /></button>
-        <button className="primary" onClick={onEdit}><Icon name="edit" size={16} />Edit</button>
-      </div>
-      <h1>{r.name || "Untitled"}</h1>
-      <div className="badges">
-        <Badge>{r.kind}</Badge>
-        <Badge tone={statusTone(r.status)}>{r.status}</Badge>
-        <Badge>{r.owner}</Badge>
-        {r.repo.url && <Badge tone={r.repo.visibility === "Public" ? "warn" : "ok"}>{r.repo.visibility} repo</Badge>}
-        {r.admin.has && <Badge tone="info">Admin panel</Badge>}
-        {r.tags.map((t) => <Badge key={t} tone="neutral">#{t}</Badge>)}
+      <nav className="crumbs"><button onClick={onBack}>Records</button><Icon name="chevron" size={14} /><span>{r.name || "Untitled"}</span></nav>
+      <div className="detail-title">
+        <span className={`dot lg k-${r.kind.split(" ")[0].toLowerCase()}`}>{(r.name || "?").slice(0, 1)}</span>
+        <div className="dt-main">
+          <h1>{r.name || "Untitled"}</h1>
+          <div className="badges">
+            <Badge tone={statusTone(r.status)}>{r.status}</Badge>
+            <Badge>{r.kind}</Badge>
+            {r.owner && <Badge>{r.owner}</Badge>}
+            {r.repo.url && <Badge tone={r.repo.visibility === "Public" ? "warn" : "neutral"}>{r.repo.visibility} repo</Badge>}
+            {r.tags.map((t) => <Badge key={t} tone="neutral">#{t}</Badge>)}
+          </div>
+        </div>
+        <div className="dt-actions">
+          <button className="ghost" disabled={checking || !r.repo.url} onClick={onScan} title="Security scan"><Icon name="scan" size={16} /><span className="hide-mobile">{checking ? "Scanning…" : "Scan"}</span></button>
+          <button className="ghost" onClick={() => downloadReport([r], { title: `${r.name} report` })} title="Download report"><Icon name="download" size={16} /><span className="hide-mobile">Report</span></button>
+          <button className="ghost danger" onClick={onDelete} title="Delete record" aria-label="Delete record"><Icon name="trash" size={16} /></button>
+          <button className="primary" onClick={onEdit}><Icon name="edit" size={16} />Edit</button>
+        </div>
       </div>
       {r.summary && <p className="summary">{r.summary}</p>}
 
       <div className="grid2">
-        <section className="card">
+        {r.repo.url && <section className="card">
           <h3>Source code</h3>
           <Row label="Repository"><LinkValue url={r.repo.url} notify={notify} /></Row>
           <Row label="Visibility">{r.repo.visibility}</Row>
           <Row label="Branch">{r.repo.branch || "—"}</Row>
-        </section>
-        <section className="card">
+        </section>}
+        {hasFront && <section className="card">
           <h3>Frontend</h3>
-          <Row label="Stack">{r.frontend.stack || "—"}</Row>
-          <Row label="Host">{r.frontend.host || "—"}</Row>
-          <Row label="Live URL"><LinkValue url={r.frontend.url} notify={notify} /></Row>
-          <Row label="Project">{r.frontend.project || "—"}</Row>
-          <Row label="Domains">{r.domains || "—"}</Row>
-        </section>
-        <section className="card">
+          {r.frontend.stack && <Row label="Stack">{r.frontend.stack}</Row>}
+          {r.frontend.host && r.frontend.host !== "None" && <Row label="Host">{r.frontend.host}</Row>}
+          {r.frontend.url && <Row label="Live URL"><LinkValue url={r.frontend.url} notify={notify} /></Row>}
+          {r.frontend.project && <Row label="Project">{r.frontend.project}</Row>}
+          {r.domains && <Row label="Domains">{r.domains}</Row>}
+        </section>}
+        {r.backend.has && <section className="card">
           <h3>Backend</h3>
-          {r.backend.has ? (<>
-            <Row label="Stack">{r.backend.stack || "—"}</Row>
-            <Row label="Host">{r.backend.host || "—"}</Row>
-            <Row label="API URL"><LinkValue url={r.backend.url} notify={notify} /></Row>
-            <Row label="Project">{r.backend.project || "—"}</Row>
-            <Row label="Database">{r.backend.database || "—"}</Row>
-          </>) : <p className="muted">None.</p>}
-        </section>
-        <section className="card">
-          <h3>Android / Google Play</h3>
-          {r.android.packageId || r.android.playStatus ? (<>
-            <Row label="Package">{r.android.packageId ? <code>{r.android.packageId}</code> : "—"}</Row>
-            <Row label="Play status">{r.android.playStatus || "—"}</Row>
-            <Row label="Store link"><LinkValue url={r.android.playUrl} notify={notify} /></Row>
-          </>) : <p className="muted">—</p>}
-        </section>
+          {r.backend.stack && <Row label="Stack">{r.backend.stack}</Row>}
+          {r.backend.host && <Row label="Host">{r.backend.host}</Row>}
+          {r.backend.url && <Row label="API URL"><LinkValue url={r.backend.url} notify={notify} /></Row>}
+          {r.backend.project && <Row label="Project">{r.backend.project}</Row>}
+          {r.backend.database && <Row label="Database">{r.backend.database}</Row>}
+        </section>}
+        {(r.android.packageId || r.android.playStatus) && <section className="card">
+          <h3>Google Play</h3>
+          {r.android.packageId && <Row label="Package"><code>{r.android.packageId}</code></Row>}
+          {r.android.playStatus && <Row label="Status">{r.android.playStatus}</Row>}
+          {r.android.playUrl && <Row label="Store"><LinkValue url={r.android.playUrl} notify={notify} /></Row>}
+        </section>}
+        {r.admin.has && <section className="card">
+          <h3>Admin panel</h3>
+          <Row label="URL"><LinkValue url={r.admin.url} notify={notify} /></Row>
+          <Row label="Username"><SecretValue value={r.admin.username} notify={notify} /></Row>
+          <Row label="Password"><SecretValue value={r.admin.password} notify={notify} /></Row>
+          {r.admin.notes && <Row label="Notes"><span className="pre">{r.admin.notes}</span></Row>}
+        </section>}
       </div>
+      {empty.length > 0 && <p className="not-set">Not set: {empty.join(" · ")}</p>}
 
       {r.tasks.length > 0 && (
         <section className="card setup-card">
@@ -179,16 +190,6 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         </section>
       )}
 
-      <section className="card admin-card">
-        <h3>Admin system</h3>
-        {r.admin.has ? (<>
-          <Row label="Admin URL"><LinkValue url={r.admin.url} notify={notify} /></Row>
-          <Row label="Username / email">{r.admin.username ? <SecretValue value={r.admin.username} notify={notify} /> : "—"}</Row>
-          <Row label="Password"><SecretValue value={r.admin.password} notify={notify} /></Row>
-          {r.admin.notes && <Row label="Notes"><span className="pre">{r.admin.notes}</span></Row>}
-        </>) : <p className="muted">No admin panel.</p>}
-      </section>
-
       {r.socials.length > 0 && (
         <section className="card">
           <h3>Social media accounts <span className="count">{r.socials.length}</span></h3>
@@ -206,7 +207,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         </section>
       )}
 
-      <section className="card">
+      {r.credentials.length > 0 && <section className="card">
         <h3>Accounts & credentials <span className="count">{r.credentials.length}</span></h3>
         {r.credentials.length ? r.credentials.map((c) => (
           <div className="cred" key={c.id}>
@@ -216,10 +217,10 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             <Row label="Password"><SecretValue value={c.password} notify={notify} /></Row>
             {c.notes && <Row label="Notes"><span className="pre">{c.notes}</span></Row>}
           </div>
-        )) : <p className="muted">None.</p>}
-      </section>
+        )) : null}
+      </section>}
 
-      <section className="card">
+      {r.env.length > 0 && <section className="card">
         <h3>Environment variables <span className="count">{r.env.length}</span></h3>
         {r.env.length > 0 && <div className="btnrow env-copy">{[...new Set(r.env.map((e) => e.where || "Other"))].map((w) => (
           <button key={w} className="ghost sm" onClick={() => copyText(r.env.filter((e) => (e.where || "Other") === w && !e.stale).map((e) => `${e.key}=${/[\s#"'$]/.test(e.value) ? JSON.stringify(e.value) : e.value}`).join("\n"), notify, true)}><Icon name="copy" size={14} />{w}</button>
@@ -231,23 +232,23 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
               <tr key={e.id} className={e.stale ? "stale" : ""}><td><code>{e.key}</code>{e.stale && <Badge tone="warn" title="No longer present on the platform">removed</Badge>}</td><td>{e.value ? <SecretValue value={e.value} notify={notify} /> : <span className="muted">{e.hidden ? "sensitive — not readable via API" : "not recorded"}</span>}</td><td>{e.where}</td></tr>
             ))}</tbody>
           </table>
-        ) : <p className="muted">None.</p>}
-      </section>
+        ) : null}
+      </section>}
 
-      <section className="card">
+      {findings.length > 0 && <section className="card">
         <h3>Security findings <span className="count">{r.findings.filter((f) => f.status !== "Fixed").length} open</span></h3>
         {findings.length ? findings.map((f) => (
           <div key={f.id} className={`finding ${f.status === "Fixed" ? "fixed" : ""}`}>
             <div><Badge tone={sevTone(f.severity)}>{f.severity}</Badge> <b>{f.title}</b> <Badge tone={f.status === "Fixed" ? "ok" : "neutral"}>{f.status}</Badge></div>
             {f.detail && <p className="pre">{f.detail}</p>}
           </div>
-        )) : <p className="muted">None.</p>}
-      </section>
+        )) : null}
+      </section>}
 
       <FilesCard r={r} notify={notify} onUpdate={onUpdate} />
 
       {r.notes && <section className="card"><h3>Notes</h3><p className="pre">{r.notes}</p></section>}
-      <p className="muted tiny">Created {new Date(r.createdAt).toLocaleString()} · Updated {new Date(r.updatedAt).toLocaleString()}</p>
+      <p className="muted tiny meta-foot">Created {new Date(r.createdAt).toLocaleString()} · Updated {new Date(r.updatedAt).toLocaleString()}</p>
     </div>
   );
 }
