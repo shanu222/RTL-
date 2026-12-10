@@ -45,6 +45,10 @@ function checkFile(path, text, out) {
       }
     }
     for (const m of lineMatches(text, /process\.env\.([A-Z0-9_]*(?:SECRET|PASSWORD|TOKEN|API_KEY|ADMIN_KEY|PRIVATE_KEY)[A-Z0-9_]*)\s*(?:\|\||\?\?)\s*['"`]([^'"`]{3,})['"`]/g)) {
+      const [, name, val] = /process\.env\.(\w+)\s*(?:\|\||\?\?)\s*['"`]([^'"`]*)['"`]/.exec(m.value) || [];
+      // settings that merely mention TOKEN/SECRET (lifetimes, cookie names, flags, paths) are not secrets
+      if (/_(TTL|NAME|EXPIRES|EXPIRY|MAX_AGE|AGE|DAYS|HOURS|MINUTES|SECONDS|LENGTH|RESET|PATH|FILE|DIR|ALIAS|DNAME|URL|HEADER|FIELD|PREFIX|ROUNDS|ENABLED|MODE)$/.test(name || "") ||
+          /^(true|false|\d+[smhd]?|\d+)$/i.test(val || "") || /[/\\]/.test(val || "")) continue;
       out.push({ rule: "fallback-secret", severity: "High", title: "Hard-coded fallback for a secret", file: path, line: m.line, hint: m.value.split(/\|\||\?\?/)[0].trim(),
         fix: "If the variable is missing in production, this known value is used. Remove the fallback and make the server refuse to start without the variable." });
     }
