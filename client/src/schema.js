@@ -1,0 +1,77 @@
+export const KINDS = ["Android app", "Web app", "Website", "Game", "Internal tool", "API / Backend", "Other"];
+export const STATUSES = ["Live", "In review", "Draft", "Repo only", "Paused", "Retired"];
+export const OWNERS = ["RTL", "NDMA", "Client", "Personal"];
+export const VISIBILITY = ["Public", "Private", "Unknown"];
+export const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
+export const FINDING_STATUS = ["Open", "In progress", "Fixed", "Accepted risk"];
+export const HOSTS = ["Vercel", "Railway", "Cloudflare", "Firebase", "Render", "Netlify", "Google Play", "Other", "None"];
+
+export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+
+export function blankRecord() {
+  const now = new Date().toISOString();
+  return {
+    id: uid(), name: "", kind: "Web app", status: "Live", owner: "RTL", summary: "", tags: [],
+    repo: { url: "", visibility: "Unknown", shouldBePrivate: false, branch: "main" },
+    frontend: { stack: "", host: "Vercel", url: "", project: "" },
+    backend: { has: false, stack: "", host: "Railway", url: "", project: "", database: "" },
+    android: { packageId: "", playStatus: "", playUrl: "" },
+    domains: "",
+    admin: { has: false, url: "", username: "", password: "", notes: "" },
+    credentials: [],
+    env: [],
+    findings: [],
+    notes: "",
+    createdAt: now, updatedAt: now,
+  };
+}
+
+/** Merge a possibly partial / older record into the full shape so the UI never hits undefined. */
+export function normalize(r) {
+  const b = blankRecord();
+  return {
+    ...b, ...r,
+    repo: { ...b.repo, ...(r.repo || {}) },
+    frontend: { ...b.frontend, ...(r.frontend || {}) },
+    backend: { ...b.backend, ...(r.backend || {}) },
+    android: { ...b.android, ...(r.android || {}) },
+    admin: { ...b.admin, ...(r.admin || {}) },
+    tags: Array.isArray(r.tags) ? r.tags : [],
+    credentials: (r.credentials || []).map((c) => ({ id: uid(), label: "", url: "", username: "", password: "", notes: "", ...c })),
+    env: (r.env || []).map((e) => ({ id: uid(), key: "", value: "", where: "", ...e })),
+    findings: (r.findings || []).map((f) => ({ id: uid(), severity: "Medium", title: "", detail: "", status: "Open", ...f })),
+  };
+}
+
+const SEV_RANK = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
+export const sevRank = (s) => SEV_RANK[s] ?? 9;
+export const openFindings = (r) => r.findings.filter((f) => f.status === "Open" || f.status === "In progress");
+export function worstSeverity(r) {
+  const open = openFindings(r);
+  if (!open.length) return null;
+  return open.reduce((a, f) => (sevRank(f.severity) < sevRank(a) ? f.severity : a), "Info");
+}
+
+/** Text used for search. Secrets are only included when the user explicitly asks. */
+export function searchText(r, includeSecrets) {
+  const parts = [
+    r.name, r.kind, r.status, r.owner, r.summary, r.tags.join(" "), r.domains, r.notes,
+    r.repo.url, r.repo.visibility, r.repo.branch,
+    r.frontend.stack, r.frontend.host, r.frontend.url, r.frontend.project,
+    r.backend.stack, r.backend.host, r.backend.url, r.backend.project, r.backend.database,
+    r.android.packageId, r.android.playStatus, r.android.playUrl,
+    r.admin.url, r.admin.username, r.admin.notes, r.admin.has ? "admin panel" : "",
+    ...r.credentials.map((c) => `${c.label} ${c.url} ${c.username} ${c.notes}`),
+    ...r.env.map((e) => `${e.key} ${e.where}`),
+    ...r.findings.map((f) => `${f.severity} ${f.title} ${f.detail} ${f.status}`),
+  ];
+  if (includeSecrets) parts.push(r.admin.password, ...r.credentials.map((c) => c.password), ...r.env.map((e) => e.value));
+  return parts.filter(Boolean).join(" \u0001 ").toLowerCase();
+}
+
+export function matches(r, query, includeSecrets) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = searchText(r, includeSecrets);
+  return q.split(/\s+/).every((t) => hay.includes(t));
+}

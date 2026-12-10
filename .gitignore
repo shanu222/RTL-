@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+*.log
+.env
+.env.*
+!.env.example
+# Never commit record-book data — plain inventory files or backups
+*seed*.json
+*inventory*.json
+rtl-record-book-backup-*.json
+.DS_Store
