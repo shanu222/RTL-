@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone } from "./ui.jsx";
+import Icon from "./icons.jsx";
 import { sevRank } from "./schema.js";
 import { uploadFile, downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
 import { downloadReport } from "./report.js";
@@ -19,7 +20,7 @@ function FilesCard({ r, notify, onUpdate }) {
         const meta = await uploadFile(f, (p) => setBusy({ label: `Encrypting & uploading ${f.name}`, pct: p }));
         rec = { ...rec, attachments: [...rec.attachments, meta], updatedAt: new Date().toISOString() };
         if (!(await onUpdate(rec))) { await deleteFile(meta).catch(() => {}); break; }
-        notify(`${f.name} uploaded (encrypted).`);
+        notify(`${f.name} uploaded.`);
       } catch (ex) { notify(ex.message); break; }
     }
     setBusy(null);
@@ -41,20 +42,20 @@ function FilesCard({ r, notify, onUpdate }) {
 
   return (
     <section className="card">
-      <h3>Files <span className="count">{r.attachments.length} · encrypted in Cloudflare R2</span></h3>
+      <h3>Files <span className="count">{r.attachments.length}</span></h3>
       {r.attachments.map((a) => (
         <div key={a.id} className="hist">
-          <span>📦 <b>{a.name}</b></span><span className="muted">{formatSize(a.size)} · {new Date(a.uploadedAt).toLocaleDateString()}</span>
+          <span><b>{a.name}</b></span><span className="muted">{formatSize(a.size)} · {new Date(a.uploadedAt).toLocaleDateString()}</span>
           <div className="spacer" />
           <button className="ghost sm" disabled={!!busy} onClick={() => onDownload(a)}>Download</button>
           <button className="ghost sm danger" disabled={!!busy} onClick={() => onRemove(a)}>Delete</button>
         </div>
       ))}
-      {!r.attachments.length && <p className="muted small">Upload project zips, keystores, service-account JSON, documents. Encrypted in your browser before upload — Cloudflare only stores scrambled chunks.</p>}
+      {!r.attachments.length && <p className="muted small">No files.</p>}
       {busy && <div className="progress"><span>{busy.label} — {Math.round(busy.pct * 100)}%</span><div className="meter"><div className="good" style={{ width: `${busy.pct * 100}%` }} /></div></div>}
       {status?.enabled === false
-        ? <p className="error small">File storage is off: add the R2_* variables on Railway.</p>
-        : <label className={`ghost filebtn ${busy ? "disabled" : ""}`}>+ Upload files<input type="file" multiple hidden disabled={!!busy} onChange={onPick} /></label>}
+        ? <p className="error small">File storage is not configured.</p>
+        : <label className={`ghost filebtn ${busy ? "disabled" : ""}`}><Icon name="upload" size={16} />Upload<input type="file" multiple hidden disabled={!!busy} onChange={onPick} /></label>}
     </section>
   );
 }
@@ -66,21 +67,20 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
   return (
     <div className="detail">
       <div className="detail-head">
-        <button className="ghost" onClick={onBack}>← All records</button>
+        <button className="ghost" onClick={onBack}><Icon name="back" size={16} /><span>Records</span></button>
         <div className="spacer" />
-        <button className="ghost" disabled={checking || !r.repo.url} onClick={onScan}>{checking ? "Scanning…" : "Scan this repo"}</button>
-        <button className="ghost" onClick={() => downloadReport([r], { title: `${r.name} report` })}>Download report</button>
-        <button className="ghost danger" onClick={onDelete}>Delete</button>
-        <button className="primary" onClick={onEdit}>Edit</button>
+        <button className="ghost" disabled={checking || !r.repo.url} onClick={onScan} title="Security scan"><Icon name="scan" size={16} /><span>{checking ? "Scanning…" : "Scan"}</span></button>
+        <button className="ghost" onClick={() => downloadReport([r], { title: `${r.name} report` })} title="Download report"><Icon name="download" size={16} /><span>Report</span></button>
+        <button className="ghost danger" onClick={onDelete} title="Delete"><Icon name="trash" size={16} /></button>
+        <button className="primary" onClick={onEdit}><Icon name="edit" size={16} />Edit</button>
       </div>
       <h1>{r.name || "Untitled"}</h1>
       <div className="badges">
         <Badge>{r.kind}</Badge>
         <Badge tone={statusTone(r.status)}>{r.status}</Badge>
         <Badge>{r.owner}</Badge>
-        {r.repo.url && <Badge tone={r.repo.visibility === "Public" ? (r.repo.shouldBePrivate ? "danger" : "warn") : "ok"}>
-          Repo {r.repo.visibility.toLowerCase()}{r.repo.shouldBePrivate && r.repo.visibility === "Public" ? " → make private" : ""}</Badge>}
-        {r.admin.has && <Badge tone="info">Has admin panel</Badge>}
+        {r.repo.url && <Badge tone={r.repo.visibility === "Public" ? "warn" : "ok"}>{r.repo.visibility} repo</Badge>}
+        {r.admin.has && <Badge tone="info">Admin panel</Badge>}
         {r.tags.map((t) => <Badge key={t} tone="neutral">#{t}</Badge>)}
       </div>
       {r.summary && <p className="summary">{r.summary}</p>}
@@ -89,7 +89,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         <section className="card">
           <h3>Source code</h3>
           <Row label="Repository"><LinkValue url={r.repo.url} notify={notify} /></Row>
-          <Row label="Visibility">{r.repo.visibility}{r.repo.shouldBePrivate ? " (should be private)" : ""}</Row>
+          <Row label="Visibility">{r.repo.visibility}</Row>
           <Row label="Branch">{r.repo.branch || "—"}</Row>
         </section>
         <section className="card">
@@ -108,7 +108,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             <Row label="API URL"><LinkValue url={r.backend.url} notify={notify} /></Row>
             <Row label="Project">{r.backend.project || "—"}</Row>
             <Row label="Database">{r.backend.database || "—"}</Row>
-          </>) : <p className="muted">No separate backend.</p>}
+          </>) : <p className="muted">None.</p>}
         </section>
         <section className="card">
           <h3>Android / Google Play</h3>
@@ -116,13 +116,13 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             <Row label="Package">{r.android.packageId ? <code>{r.android.packageId}</code> : "—"}</Row>
             <Row label="Play status">{r.android.playStatus || "—"}</Row>
             <Row label="Store link"><LinkValue url={r.android.playUrl} notify={notify} /></Row>
-          </>) : <p className="muted">Not on Google Play.</p>}
+          </>) : <p className="muted">—</p>}
         </section>
       </div>
 
       {r.sync && (r.sync.vercel?.length || r.sync.railway?.length || r.sync.github || r.sync.cloudflare) && (
         <section className="card live-card">
-          <h3>Live infrastructure <span className="count">auto-synced {r.sync.lastSync ? new Date(r.sync.lastSync).toLocaleString() : ""}</span></h3>
+          <h3>Live infrastructure <span className="count">{r.sync.lastSync ? `Synced ${new Date(r.sync.lastSync).toLocaleString()}` : ""}</span></h3>
           {r.sync.scan && <Row label="Last code scan">{new Date(r.sync.scan.at).toLocaleString()} · {r.sync.scan.files} files · {r.sync.scan.open} issue(s)</Row>}
           {r.sync.github && <Row label="GitHub">{r.sync.github.fullName} · {r.sync.github.private ? "private" : "public"}{r.sync.github.archived ? " · archived" : ""}{r.sync.github.language ? ` · ${r.sync.github.language}` : ""} · last push {new Date(r.sync.github.pushedAt).toLocaleDateString()}</Row>}
           {(r.sync.vercel || []).map((v) => (
@@ -148,7 +148,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
           <Row label="Username / email">{r.admin.username ? <SecretValue value={r.admin.username} notify={notify} /> : "—"}</Row>
           <Row label="Password"><SecretValue value={r.admin.password} notify={notify} /></Row>
           {r.admin.notes && <Row label="Notes"><span className="pre">{r.admin.notes}</span></Row>}
-        </>) : <p className="muted">This product has no admin panel.</p>}
+        </>) : <p className="muted">No admin panel.</p>}
       </section>
 
       {r.socials.length > 0 && (
@@ -178,7 +178,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             <Row label="Password"><SecretValue value={c.password} notify={notify} /></Row>
             {c.notes && <Row label="Notes"><span className="pre">{c.notes}</span></Row>}
           </div>
-        )) : <p className="muted">None saved. Add Railway, Vercel, Firebase, database, email or API accounts here.</p>}
+        )) : <p className="muted">None.</p>}
       </section>
 
       <section className="card">
@@ -190,7 +190,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
               <tr key={e.id} className={e.stale ? "stale" : ""}><td><code>{e.key}</code>{e.stale && <Badge tone="warn" title="No longer present on the platform">removed</Badge>}</td><td>{e.value ? <SecretValue value={e.value} notify={notify} /> : <span className="muted">{e.hidden ? "sensitive — not readable via API" : "not recorded"}</span>}</td><td>{e.where}</td></tr>
             ))}</tbody>
           </table>
-        ) : <p className="muted">None recorded.</p>}
+        ) : <p className="muted">None.</p>}
       </section>
 
       <section className="card">
@@ -200,7 +200,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             <div><Badge tone={sevTone(f.severity)}>{f.severity}</Badge> <b>{f.title}</b> <Badge tone={f.status === "Fixed" ? "ok" : "neutral"}>{f.status}</Badge></div>
             {f.detail && <p className="pre">{f.detail}</p>}
           </div>
-        )) : <p className="muted">No findings recorded.</p>}
+        )) : <p className="muted">None.</p>}
       </section>
 
       <FilesCard r={r} notify={notify} onUpdate={onUpdate} />

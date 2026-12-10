@@ -11,6 +11,7 @@ import { fetchAll, applySync, syncConfigured, defaultSyncSettings, reportSummary
 import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security.js";
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
+import Icon from "./icons.jsx";
 import { KINDS, STATUSES, OWNERS, blankRecord, matches, openFindings, worstSeverity, sevRank } from "./schema.js";
 
 export default function App() {
@@ -23,6 +24,9 @@ export default function App() {
   const [filters, setFilters] = useState({ kind: "", status: "", owner: "", admin: "", attention: false, pub: false });
   const [sort, setSort] = useState("name");
   const [toast, setToast] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [layout, setLayout] = useState(() => (typeof window !== "undefined" && window.innerWidth < 760 ? "grid" : "table"));
   const searchRef = useRef(null);
   const bookRef = useRef(null);
   bookRef.current = book;
@@ -86,7 +90,7 @@ export default function App() {
       if (await persist(applied)) {
         bookRef.current = applied; setBook(applied); setUndoInfo(before);
         log(`Done: ${reportSummary(report)}`);
-        notify(`Sync finished — ${reportSummary(report)}`);
+        notify(`Sync complete: ${reportSummary(report)}`);
       }
     } catch (ex) { log(`⚠ ${ex.message}`); notify(`Sync failed: ${ex.message}`); }
     finally { setSyncing(false); }
@@ -117,7 +121,7 @@ export default function App() {
         const c = next.records.find((x) => x.id === r.id);
         return c ? { ...r, findings: c.findings, repo: { ...r.repo, visibility: c.repo.visibility, shouldBePrivate: c.repo.shouldBePrivate }, sync: { ...(r.sync || {}), ...(c.sync?.scan ? { scan: c.sync.scan } : {}) } } : r;
       }) };
-      if (await persist(merged)) { bookRef.current = merged; setBook(merged); log("Done — results saved (encrypted)."); notify("Security check finished."); }
+      if (await persist(merged)) { bookRef.current = merged; setBook(merged); log("Done — results saved (encrypted)."); notify("Security check complete."); }
     } finally { setChecking(false); }
   }, [notify, persist]);
 
@@ -129,7 +133,7 @@ export default function App() {
   async function saveRecord(rec) {
     const exists = book.records.some((r) => r.id === rec.id);
     const next = { ...book, records: exists ? book.records.map((r) => (r.id === rec.id ? rec : r)) : [...book.records, rec] };
-    if (await persist(next)) { setBook(next); setView({ name: "record", id: rec.id }); notify("Saved and encrypted."); }
+    if (await persist(next)) { setBook(next); setView({ name: "record", id: rec.id }); notify("Saved."); }
   }
   // Used by the Files card: persist immediately, no navigation. Uses a ref so back-to-back uploads build on each other.
   async function updateRecord(rec) {
@@ -162,8 +166,8 @@ export default function App() {
     return [...list].sort(by);
   }, [records, query, inclSecrets, filters, sort]);
 
-  if (phase === "loading") return <div className="lock-wrap"><p className="muted">Connecting…</p></div>;
-  if (phase === "offline") return <div className="lock-wrap"><div className="lock-card"><h2>Can't reach the server</h2><p className="muted">Check that the backend is running and that VITE_API_URL / ALLOWED_ORIGINS are set correctly.</p><button className="primary" onClick={() => location.reload()}>Retry</button></div></div>;
+  if (phase === "loading") return <div className="lock-wrap"><div className="loader" /></div>;
+  if (phase === "offline") return <div className="lock-wrap"><div className="lock-card"><h2>Server unavailable</h2><button className="btn-primary w100" onClick={() => location.reload()}>Retry</button></div></div>;
   if (phase === "setup" || phase === "locked")
     return <LockScreen mode={phase} setupEnabled={setupEnabled} onOpen={(b) => {
       setBook(b); bookRef.current = b; setPhase("open");
@@ -172,99 +176,133 @@ export default function App() {
         if (!res) return;
         const cur = bookRef.current;
         const merged = { ...cur, settings: { ...cur.settings, monitor: res.book.settings.monitor }, records: cur.records.map((r) => { const c = res.book.records.find((x) => x.id === r.id); return c ? { ...r, findings: c.findings, repo: { ...r.repo, visibility: c.repo.visibility }, sync: { ...(r.sync || {}), ...(c.sync?.scan ? { scan: c.sync.scan } : {}) } } : r; }) };
-        if (await persist(merged)) { bookRef.current = merged; setBook(merged); notify(`Daily monitoring report imported — ${res.summary.added} new, ${res.summary.fixed} fixed.`); }
+        if (await persist(merged)) { bookRef.current = merged; setBook(merged); notify(`Monitoring: ${res.summary.added} new, ${res.summary.fixed} fixed.`); }
       }).catch(() => {});
     }} />;
 
   const current = view.id ? records.find((r) => r.id === view.id) : null;
   const totalOpen = records.reduce((n, r) => n + openFindings(r).length, 0);
-  const F = (k, v) => setFilters((f) => ({ ...f, [k]: f[k] === v ? "" : v }));
+  const setF = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
+  const go = (v) => { setView(v); setNavOpen(false); window.scrollTo?.(0, 0); };
+  const nav = [
+    { id: "list", label: "Records", icon: "grid", count: records.length },
+    { id: "security", label: "Security", icon: "shield", count: totalOpen, alert: totalOpen > 0 },
+    { id: "sync", label: syncing ? "Syncing…" : "Sync", icon: "sync" },
+    { id: "settings", label: "Settings", icon: "gear" },
+  ];
+  const active = ["record", "edit"].includes(view.name) ? "list" : view.name;
+  const stat = (label, value, tone) => <div className={`kpi ${tone || ""}`}><span>{label}</span><b>{value}</b></div>;
+  const activeFilters = Object.values(filters).filter(Boolean).length;
 
   return (
-    <div className="app">
-      <header className="top">
-        <button className="brand" onClick={() => setView({ name: "list" })}><img src="/favicon.svg" alt="" /><span><b>RTL Record Book</b><small>Resilience Technologies Labs</small></span></button>
-        <div className="search">
-          <input ref={searchRef} value={query} placeholder="Search everything — name, URL, package, stack, env var, finding…  (Ctrl+K)"
-            onChange={(e) => { setQuery(e.target.value); if (view.name !== "list") setView({ name: "list" }); }} spellCheck={false} />
-          <label className="check tiny" title="Also match inside passwords and secret values"><input type="checkbox" checked={inclSecrets} onChange={(e) => setInclSecrets(e.target.checked)} /> search secrets</label>
-        </div>
-        <nav>
-          <button className={view.name === "security" ? "on" : ""} onClick={() => setView({ name: "security" })}>Security {totalOpen > 0 && <span className="pill">{totalOpen}</span>}</button>
-          <button className={view.name === "sync" ? "on" : ""} onClick={() => setView({ name: "sync" })}>{syncing ? "⟳ Syncing…" : "Sync"}</button>
-          <button className={view.name === "settings" ? "on" : ""} onClick={() => setView({ name: "settings" })}>Settings</button>
-          <button className="lockbtn" onClick={() => doLock()}>🔒 Lock</button>
+    <div className={`app ${navOpen ? "nav-open" : ""}`}>
+      <aside className="sidebar">
+        <div className="brand"><img src="/favicon.svg" alt="" /><div><b>RTL Record Book</b><small>Resilience Technologies Labs</small></div></div>
+        <nav className="nav">
+          {nav.map((n) => (
+            <button key={n.id} className={active === n.id ? "on" : ""} onClick={() => go({ name: n.id })}>
+              <Icon name={n.icon} className={n.id === "sync" && syncing ? "spin" : ""} /><span>{n.label}</span>
+              {n.count > 0 && <em className={n.alert ? "alert" : ""}>{n.count}</em>}
+            </button>
+          ))}
         </nav>
-      </header>
+        <div className="side-foot">
+          <div className="who"><span className="avatar">{(vault.currentUser() || "A").slice(0, 1).toUpperCase()}</span><div><b>{vault.currentUser()}</b><small>Administrator</small></div></div>
+          <button className="btn-ghost w100" onClick={() => doLock()}><Icon name="lock" size={16} /> Lock</button>
+        </div>
+      </aside>
+      <div className="scrim" onClick={() => setNavOpen(false)} />
 
-      <div className="body">
-        <aside className="side">
-          <button className="primary block" onClick={() => setView({ name: "edit", rec: blankRecord() })}>+ Add app / website</button>
-          <div className="facet"><h4>Type</h4>{KINDS.map((k) => {
-            const n = records.filter((r) => r.kind === k).length;
-            return n ? <button key={k} className={filters.kind === k ? "on" : ""} onClick={() => { F("kind", k); setView({ name: "list" }); }}>{k}<span>{n}</span></button> : null;
-          })}</div>
-          <div className="facet"><h4>Status</h4>{STATUSES.map((k) => {
-            const n = records.filter((r) => r.status === k).length;
-            return n ? <button key={k} className={filters.status === k ? "on" : ""} onClick={() => { F("status", k); setView({ name: "list" }); }}>{k}<span>{n}</span></button> : null;
-          })}</div>
-          <div className="facet"><h4>Owner</h4>{OWNERS.map((k) => {
-            const n = records.filter((r) => r.owner === k).length;
-            return n ? <button key={k} className={filters.owner === k ? "on" : ""} onClick={() => { F("owner", k); setView({ name: "list" }); }}>{k}<span>{n}</span></button> : null;
-          })}</div>
-          <div className="facet"><h4>Admin panel</h4>
-            <button className={filters.admin === "yes" ? "on" : ""} onClick={() => F("admin", "yes")}>Has admin<span>{records.filter((r) => r.admin.has).length}</span></button>
-            <button className={filters.admin === "no" ? "on" : ""} onClick={() => F("admin", "no")}>No admin<span>{records.filter((r) => !r.admin.has).length}</span></button>
+      <div className="shell">
+        <header className="topbar">
+          <button className="icon-btn only-mobile" onClick={() => setNavOpen(true)} aria-label="Menu"><Icon name="menu" /></button>
+          <div className="searchbox">
+            <Icon name="search" size={17} />
+            <input ref={searchRef} value={query} placeholder="Search records" spellCheck={false}
+              onChange={(e) => { setQuery(e.target.value); if (view.name !== "list") setView({ name: "list" }); }} />
+            <kbd className="hide-mobile">Ctrl K</kbd>
           </div>
-          <div className="facet"><h4>Attention</h4>
-            <button className={filters.attention ? "on" : ""} onClick={() => setFilters((f) => ({ ...f, attention: !f.attention }))}>Open security findings</button>
-            <button className={filters.pub ? "on" : ""} onClick={() => setFilters((f) => ({ ...f, pub: !f.pub }))}>Public repos</button>
-          </div>
-        </aside>
+          <label className="switch hide-mobile" title="Include passwords and secret values in search"><input type="checkbox" checked={inclSecrets} onChange={(e) => setInclSecrets(e.target.checked)} /><span /> Secrets</label>
+          <button className="btn-primary" onClick={() => go({ name: "edit", rec: blankRecord() })}><Icon name="plus" size={16} /><span className="hide-mobile">New record</span></button>
+        </header>
 
-        <main className="main">
+        <main className="content">
           {view.name === "list" && (
             <>
-              <div className="listhead">
-                <span>{shown.length} of {records.length} records</span>
+              <div className="page-head"><h1>Records</h1></div>
+              <div className="kpis">
+                {stat("Total", records.length)}
+                {stat("Live", records.filter((r) => r.status === "Live").length, "ok")}
+                {stat("Open issues", totalOpen, totalOpen ? "bad" : "ok")}
+                {stat("Public repos", records.filter((r) => r.repo.visibility === "Public").length, records.some((r) => r.repo.visibility === "Public") ? "warn" : "ok")}
+              </div>
+              <div className={`toolbar ${showFilters ? "open" : ""}`}>
+                <button className="btn-ghost only-mobile filter-toggle" onClick={() => setShowFilters(!showFilters)}><Icon name="filter" size={15} />Filters{activeFilters ? ` (${activeFilters})` : ""}</button>
+                <select value={filters.kind} onChange={(e) => setF("kind", e.target.value)}><option value="">All types</option>{KINDS.filter((k) => records.some((r) => r.kind === k)).map((k) => <option key={k}>{k}</option>)}</select>
+                <select value={filters.status} onChange={(e) => setF("status", e.target.value)}><option value="">All statuses</option>{STATUSES.filter((k) => records.some((r) => r.status === k)).map((k) => <option key={k}>{k}</option>)}</select>
+                <select value={filters.owner} onChange={(e) => setF("owner", e.target.value)}><option value="">All owners</option>{OWNERS.filter((k) => records.some((r) => r.owner === k)).map((k) => <option key={k}>{k}</option>)}</select>
+                <select value={filters.admin} onChange={(e) => setF("admin", e.target.value)}><option value="">Admin: any</option><option value="yes">Has admin</option><option value="no">No admin</option></select>
+                <button className={`chip ${filters.attention ? "on" : ""}`} onClick={() => setF("attention", !filters.attention)}>Has issues</button>
+                <button className={`chip ${filters.pub ? "on" : ""}`} onClick={() => setF("pub", !filters.pub)}>Public repo</button>
+                {activeFilters > 0 && <button className="link" onClick={() => setFilters({ kind: "", status: "", owner: "", admin: "", attention: false, pub: false })}>Clear</button>}
                 <div className="spacer" />
-                <label className="tiny">Sort <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="name">Name</option><option value="updated">Recently updated</option><option value="risk">Highest risk</option></select></label>
+                <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="name">Sort: Name</option><option value="updated">Sort: Updated</option><option value="risk">Sort: Risk</option></select>
+                <div className="seg hide-mobile">
+                  <button className={layout === "table" ? "on" : ""} onClick={() => setLayout("table")} aria-label="Table"><Icon name="list" size={16} /></button>
+                  <button className={layout === "grid" ? "on" : ""} onClick={() => setLayout("grid")} aria-label="Cards"><Icon name="cards" size={16} /></button>
+                </div>
               </div>
-              {records.length === 0 && (
-                <div className="empty card"><h3>Your record book is empty</h3>
-                  <p>Add your first app or website, or go to <b>Settings → Import records</b> to load the starter inventory file.</p></div>
+
+              {records.length === 0 ? (
+                <div className="empty"><b>No records yet</b><span>Add a record or import from Settings.</span></div>
+              ) : shown.length === 0 ? (
+                <div className="empty"><b>No matches</b><span>Try another search or clear filters.</span></div>
+              ) : layout === "table" ? (
+                <div className="table-wrap">
+                  <table className="rtable">
+                    <thead><tr><th>Name</th><th>Type</th><th>Status</th><th className="hide-md">Hosting</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
+                    <tbody>
+                      {shown.map((r) => {
+                        const ws = worstSeverity(r), n = openFindings(r).length;
+                        return (
+                          <tr key={r.id} onClick={() => go({ name: "record", id: r.id })}>
+                            <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
+                            <td>{r.kind}</td>
+                            <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
+                            <td className="hide-md">{[r.frontend.url && r.frontend.host !== "None" && r.frontend.host, r.backend.has && r.backend.host].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ") || "—"}</td>
+                            <td className="hide-md">{r.repo.url ? <Badge tone={r.repo.visibility === "Public" ? "warn" : "neutral"}>{r.repo.visibility}</Badge> : "—"}</td>
+                            <td>{n ? <Badge tone={sevTone(ws)}>{n} · {ws}</Badge> : <span className="ok-text">None</span>}</td>
+                            <td className="hide-md muted">{new Date(r.updatedAt).toLocaleDateString()}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+              {layout === "grid" && shown.length > 0 && (
+                <div className="cards">
+                  {shown.map((r) => {
+                    const ws = worstSeverity(r), n = openFindings(r).length;
+                    return (
+                      <button key={r.id} className="rcard" onClick={() => go({ name: "record", id: r.id })}>
+                        <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.kind}</small></div></div>
+                        <div className="rc-meta"><Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-              <div className="cards">
-                {shown.map((r) => {
-                  const ws = worstSeverity(r);
-                  return (
-                    <button key={r.id} className="rcard" onClick={() => setView({ name: "record", id: r.id })}>
-                      <div className="rc-top"><b>{r.name}</b>{ws && <Badge tone={sevTone(ws)} title="Open security findings · worst severity">{openFindings(r).length} open · {ws.toLowerCase()}</Badge>}</div>
-                      <div className="rc-sub">{r.summary || <span className="muted">No description</span>}</div>
-                      <div className="badges">
-                        <Badge>{r.kind}</Badge><Badge tone={statusTone(r.status)}>{r.status}</Badge>
-                        {r.backend.has && <Badge tone="info">Backend</Badge>}
-                        {r.admin.has && <Badge tone="info">Admin</Badge>}
-                        {r.android.packageId && <Badge>Play</Badge>}
-                        {r.socials.length > 0 && <Badge tone="info">{r.socials.length} social</Badge>}
-                        {r.attachments.length > 0 && <Badge>📦 {r.attachments.length}</Badge>}
-                        {r.repo.visibility === "Public" && <Badge tone={r.repo.shouldBePrivate ? "warn" : "neutral"}>Public repo</Badge>}
-                      </div>
-                      <div className="rc-links muted tiny">{[r.frontend.host !== "None" && r.frontend.url && r.frontend.host, r.backend.has && r.backend.host].filter(Boolean).join(" · ")}</div>
-                    </button>
-                  );
-                })}
-              </div>
             </>
           )}
           {view.name === "record" && current && (
-            <RecordView r={current} notify={notify} onBack={() => setView({ name: "list" })}
-              onEdit={() => setView({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord}
+            <RecordView r={current} notify={notify} onBack={() => go({ name: "list" })}
+              onEdit={() => go({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord}
               onScan={() => runCheck([current.id])} checking={checking} />
           )}
           {view.name === "edit" && <RecordForm initial={view.rec} onSave={saveRecord}
-            onCancel={() => setView(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}
-          {view.name === "security" && <SecurityView book={book} setBook={setBook} persist={persist} notify={notify} onOpen={(id) => setView({ name: "record", id })} runCheck={runCheck} checking={checking} checkLog={checkLog} />}
+            onCancel={() => go(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}
+          {view.name === "security" && <SecurityView book={book} setBook={setBook} persist={persist} notify={notify} onOpen={(id) => go({ name: "record", id })} runCheck={runCheck} checking={checking} checkLog={checkLog} />}
           {view.name === "sync" && <SyncView book={book} setBook={setBook} persist={persist} notify={notify} runSync={runSync} syncing={syncing} syncLog={syncLog} undoInfo={undoInfo} onUndo={undoSync} />}
           {view.name === "settings" && <SettingsView book={book} setBook={setBook} persist={persist} notify={notify} />}
         </main>

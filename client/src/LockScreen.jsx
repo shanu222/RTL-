@@ -40,11 +40,11 @@ export default function LockScreen({ mode, setupEnabled, onOpen }) {
         <div className="brand-lg"><img src="/favicon.svg" alt="" /> <div><b>RTL Record Book</b><span>Resilience Technologies Labs</span></div></div>
         {mode === "setup" ? (
           <>
-            <h2>Create the owner account</h2>
-            {!setupEnabled && <p className="error">Setup is switched off on the server. Set the SETUP_TOKEN variable on Railway, redeploy, then come back.</p>}
-            <p className="muted small">Your master password encrypts everything in your browser. It is never sent to the server and <b>cannot be recovered</b> — if you forget it, the records are gone. Write it down somewhere safe offline.</p>
+            <h2>Create owner account</h2>
+            {!setupEnabled && <p className="error">Setup is disabled on the server.</p>}
+            <p className="lock-note">The master password cannot be recovered. Keep a copy offline.</p>
           </>
-        ) : <h2>Unlock</h2>}
+        ) : <h2>Sign in</h2>}
         <label className="field"><span className="field-label">Username</span>
           <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" required autoFocus /></label>
         <label className="field"><span className="field-label">Master password</span>
@@ -52,10 +52,10 @@ export default function LockScreen({ mode, setupEnabled, onOpen }) {
         {mode === "setup" && (
           <>
             <div className="meter"><div style={{ width: `${Math.min(100, bits)}%` }} className={bits >= 90 ? "good" : bits >= 70 ? "ok" : "weak"} /></div>
-            <span className="hint">{bits >= 90 ? "Strong" : bits >= 70 ? "Acceptable" : "Too weak"} · about {bits} bits</span>
+            <span className="hint">{bits >= 90 ? "Strong" : bits >= 70 ? "Acceptable" : "Too weak"}</span>
             <label className="field"><span className="field-label">Repeat master password</span>
               <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required /></label>
-            <label className="field"><span className="field-label">Setup token (the SETUP_TOKEN you set on the server)</span>
+            <label className="field"><span className="field-label">Setup token</span>
               <input type="password" value={token} onChange={(e) => setToken(e.target.value)} required /></label>
           </>
         )}
@@ -65,9 +65,9 @@ export default function LockScreen({ mode, setupEnabled, onOpen }) {
         )}
         {err && <p className="error">{err}</p>}
         <button className="primary" disabled={busy || (mode === "setup" && !setupEnabled)}>
-          {busy ? (mode === "setup" ? "Creating and encrypting…" : "Deriving key and unlocking…") : (mode === "setup" ? "Create encrypted record book" : "Unlock")}
+          {busy ? "Please wait…" : (mode === "setup" ? "Create account" : "Sign in")}
         </button>
-        <p className="muted tiny">End-to-end encrypted · AES-256-GCM · PBKDF2-SHA256 600,000 rounds</p>
+
       </form>
     </div>
   );

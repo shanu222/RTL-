@@ -32,7 +32,7 @@ export default function RecordForm({ initial, onSave, onCancel }) {
       <div className="detail-head">
         <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
         <div className="spacer" />
-        <button className="primary">Save (encrypted)</button>
+        <button className="primary">Save</button>
       </div>
       <h1>{initial.name ? `Edit ${initial.name}` : "New record"}</h1>
       {err && <p className="error">{err}</p>}
@@ -94,7 +94,7 @@ export default function RecordForm({ initial, onSave, onCancel }) {
           <Field label="Admin panel URL" wide><input {...t("admin.url")} placeholder="https://…/admin" /></Field>
           <Field label="Admin username / email"><input {...t("admin.username")} autoComplete="off" /></Field>
           <Field label="Admin password"><SecretInput value={r.admin.password} onChange={(v) => set("admin.password", v)} onGenerate={() => set("admin.password", generatePassword())} /></Field>
-          <Field label="Notes (2FA, recovery codes location, who has access…)" wide><textarea rows={2} {...t("admin.notes")} /></Field>
+          <Field label="Notes" wide><textarea rows={2} {...t("admin.notes")} /></Field>
         </div>}
       </section>
 
@@ -109,7 +109,7 @@ export default function RecordForm({ initial, onSave, onCancel }) {
               <Field label="Login phone"><input value={x.phone} onChange={(e) => listSet("socials", x.id, "phone", e.target.value)} autoComplete="off" /></Field>
               <Field label="Password"><SecretInput value={x.password} onChange={(v) => listSet("socials", x.id, "password", v)} onGenerate={() => listSet("socials", x.id, "password", generatePassword(20))} /></Field>
               <Field label="2FA / backup codes / recovery email"><textarea rows={2} value={x.twoFA} onChange={(e) => listSet("socials", x.id, "twoFA", e.target.value)} /></Field>
-              <Field label="Notes (who manages it, Meta Business Suite, ads account…)" wide><input value={x.notes} onChange={(e) => listSet("socials", x.id, "notes", e.target.value)} /></Field>
+              <Field label="Notes" wide><input value={x.notes} onChange={(e) => listSet("socials", x.id, "notes", e.target.value)} /></Field>
             </div>
             <button type="button" className="ghost danger sm" onClick={() => listDel("socials", x.id)}>Remove</button>
           </div>
@@ -161,7 +161,7 @@ export default function RecordForm({ initial, onSave, onCancel }) {
       </section>
 
       <section className="card"><h3>Notes</h3><textarea rows={4} {...t("notes")} /></section>
-      <div className="detail-head"><div className="spacer" /><button className="primary">Save (encrypted)</button></div>
+      <div className="detail-head"><div className="spacer" /><button className="ghost" type="button" onClick={onCancel}>Cancel</button><button className="primary">Save</button></div>
     </form>
   );
 }
