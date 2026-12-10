@@ -139,7 +139,14 @@ async function fetchCloudflare(cfg, log) {
   try { zones = (await call("cloudflare", cfg.token, "/client/v4/zones?per_page=50")).result || []; }
   catch (e) { log(`Cloudflare zones: ${e.message}`); }
   let pages = [], workers = [];
-  try { pages = (await call("cloudflare", cfg.token, `/client/v4/accounts/${accountId}/pages/projects?per_page=50`)).result || []; } catch (e) { log(`Cloudflare Pages: ${e.message}`); }
+  try {
+    for (let page = 1; page <= 20; page++) {
+      const d = await call("cloudflare", cfg.token, `/client/v4/accounts/${accountId}/pages/projects?page=${page}`);
+      pages.push(...(d.result || []));
+      const info = d.result_info || {};
+      if (!d.result?.length || (info.total_pages ? page >= info.total_pages : d.result.length < (info.per_page || 10))) break;
+    }
+  } catch (e) { log(`Cloudflare Pages: ${e.message}`); }
   try { workers = (await call("cloudflare", cfg.token, `/client/v4/accounts/${accountId}/workers/scripts`)).result || []; } catch (e) { log(`Cloudflare Workers: ${e.message}`); }
   log(`Cloudflare: ${buckets.length} R2 buckets, ${zones.length} domains, ${pages.length} Pages projects, ${workers.length} Workers`);
   return { accountId, buckets: buckets.map((b) => ({ name: b.name, created: b.creation_date })), zones: zones.map((z) => ({ name: z.name, status: z.status })),
