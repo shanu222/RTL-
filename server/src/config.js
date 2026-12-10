@@ -36,6 +36,14 @@ export const config = {
   r2SecretAccessKey: (env.R2_SECRET_ACCESS_KEY || "").trim(),
   r2Bucket: (env.R2_BUCKET || "").trim(),
   filesDir: (env.FILES_DIR || "").trim(),
+  // Security monitoring (optional): read-only GitHub token kept ONLY in Railway variables, Resend for e-mail
+  monitorGithubToken: (env.MONITOR_GITHUB_TOKEN || "").trim(),
+  monitorOwner: (env.MONITOR_GITHUB_OWNER || "shanu222").trim(),
+  monitorHourUtc: Number(env.MONITOR_HOUR_UTC ?? 22),
+  resendApiKey: (env.RESEND_API_KEY || "").trim(),
+  alertEmail: (env.ALERT_EMAIL || "").trim(),
+  alertFrom: (env.ALERT_FROM || "RTL Security <security@sustainablesolution360.com>").trim(),
+  appUrl: (env.APP_URL || "").trim(),
   serveClient: env.SERVE_CLIENT !== "false",
   trustProxy: Number(env.TRUST_PROXY || 1),
 };

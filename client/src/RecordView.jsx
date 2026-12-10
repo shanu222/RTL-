@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone } from "./ui.jsx";
 import { sevRank } from "./schema.js";
 import { uploadFile, downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
+import { downloadReport } from "./report.js";
 
 function FilesCard({ r, notify, onUpdate }) {
   const [status, setStatus] = useState(null);
@@ -58,13 +59,17 @@ function FilesCard({ r, notify, onUpdate }) {
   );
 }
 
-export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate }) {
+const roleOf = (s, r) => /postgres/i.test(`${s.image} ${s.service}`) ? "Database (Postgres)" : /redis/i.test(`${s.image} ${s.service}`) ? "Redis" : /mongo/i.test(`${s.image} ${s.service}`) ? "MongoDB" : /mysql/i.test(`${s.image} ${s.service}`) ? "MySQL" : /worker|cron|job/i.test(s.service) ? "Worker" : r.sync?.vercel?.length ? "API" : "Web + API";
+
+export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate, onScan, checking }) {
   const findings = [...r.findings].sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
   return (
     <div className="detail">
       <div className="detail-head">
         <button className="ghost" onClick={onBack}>← All records</button>
         <div className="spacer" />
+        <button className="ghost" disabled={checking || !r.repo.url} onClick={onScan}>{checking ? "Scanning…" : "Scan this repo"}</button>
+        <button className="ghost" onClick={() => downloadReport([r], { title: `${r.name} report` })}>Download report</button>
         <button className="ghost danger" onClick={onDelete}>Delete</button>
         <button className="primary" onClick={onEdit}>Edit</button>
       </div>
@@ -118,6 +123,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
       {r.sync && (r.sync.vercel?.length || r.sync.railway?.length || r.sync.github || r.sync.cloudflare) && (
         <section className="card live-card">
           <h3>Live infrastructure <span className="count">auto-synced {r.sync.lastSync ? new Date(r.sync.lastSync).toLocaleString() : ""}</span></h3>
+          {r.sync.scan && <Row label="Last code scan">{new Date(r.sync.scan.at).toLocaleString()} · {r.sync.scan.files} files · {r.sync.scan.open} issue(s)</Row>}
           {r.sync.github && <Row label="GitHub">{r.sync.github.fullName} · {r.sync.github.private ? "private" : "public"}{r.sync.github.archived ? " · archived" : ""}{r.sync.github.language ? ` · ${r.sync.github.language}` : ""} · last push {new Date(r.sync.github.pushedAt).toLocaleDateString()}</Row>}
           {(r.sync.vercel || []).map((v) => (
             <Row key={v.id} label={`Vercel · ${v.name}`}><LinkValue url={v.url} notify={notify} /> <Badge tone={v.state === "READY" ? "ok" : v.state === "ERROR" ? "danger" : "neutral"}>{v.state || "no deploys"}</Badge>
@@ -125,7 +131,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
               {v.domains?.length > 0 && <div className="muted tiny">Domains: {v.domains.join(", ")}{v.rootDirectory ? ` · root: ${v.rootDirectory}` : ""}</div>}</Row>
           ))}
           {(r.sync.railway || []).map((v) => (
-            <Row key={v.serviceId} label={`Railway · ${v.service}`}>{v.domains?.[0] ? <LinkValue url={`https://${v.domains[0]}`} notify={notify} /> : <span className="muted">no public domain</span>} <Badge tone={v.status === "SUCCESS" ? "ok" : /FAIL|CRASH/.test(v.status) ? "danger" : "neutral"}>{v.status || "—"}</Badge>
+            <Row key={v.serviceId} label={<>Railway · {r.name} – {roleOf(v, r)}<div className="muted tiny">Railway name: {v.service}</div></>}>{v.domains?.[0] ? <LinkValue url={`https://${v.domains[0]}`} notify={notify} /> : <span className="muted">no public domain</span>} <Badge tone={v.status === "SUCCESS" ? "ok" : /FAIL|CRASH/.test(v.status) ? "danger" : "neutral"}>{v.status || "—"}</Badge>
               <div className="muted tiny">Project {v.project} · {v.environment}{v.repo ? ` · ${v.repo}` : v.image ? ` · ${v.image}` : ""}{v.rootDirectory ? ` · root: ${v.rootDirectory}` : ""}</div></Row>
           ))}
           {r.sync.cloudflare && <>

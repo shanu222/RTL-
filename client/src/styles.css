@@ -120,3 +120,8 @@ table.env { width: 100%; border-collapse: collapse; } .env th { text-align: left
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 tr.stale td { opacity: .55; }
 details { padding: 4px 0; } details summary { cursor: pointer; }
+
+.allgood { border-color: #1f5a46; background: #0c2a22; }
+.check-row { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; }
+.log { margin-top: 12px; max-height: 260px; overflow: auto; background: #0c1424; border-radius: 8px; padding: 8px 10px; }
+pre.script { background: #0c1424; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; overflow: auto; max-height: 220px; }

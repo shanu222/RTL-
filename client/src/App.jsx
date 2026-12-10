@@ -8,6 +8,8 @@ import SecurityView from "./SecurityView.jsx";
 import SettingsView from "./SettingsView.jsx";
 import SyncView from "./SyncView.jsx";
 import { fetchAll, applySync, syncConfigured, defaultSyncSettings, reportSummary } from "./sync.js";
+import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security.js";
+import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import { KINDS, STATUSES, OWNERS, blankRecord, matches, openFindings, worstSeverity, sevRank } from "./schema.js";
 
@@ -89,6 +91,36 @@ export default function App() {
     } catch (ex) { log(`⚠ ${ex.message}`); notify(`Sync failed: ${ex.message}`); }
     finally { setSyncing(false); }
   }, [notify, persist]);
+  const [checking, setChecking] = useState(false);
+  const [checkLog, setCheckLog] = useState([]);
+  const runCheck = useCallback(async (onlyIds) => {
+    const token = bookRef.current?.settings?.sync?.github?.token;
+    setChecking(true); setCheckLog(["Starting security check…"]);
+    const log = (m) => setCheckLog((l) => [...l, m]);
+    try {
+      let next = structuredClone(bookRef.current);
+      const targets = next.records.filter((r) => repoKey(r.repo.url) && (!onlyIds || onlyIds.includes(r.id)));
+      if (!token) log("⚠ No GitHub token on the Sync page — skipping code scans, running configuration checks only.");
+      else for (const r of targets) {
+        try {
+          const res = await apiCall("/api/scan/github", { method: "POST", body: { token, repo: repoKey(r.repo.url) } });
+          const c = mergeScan(r, res);
+          log(`${r.name}: ${res.findings.length} open (${res.fileCount} files)${c.added ? ` · ${c.added} new` : ""}${c.fixed ? ` · ${c.fixed} fixed` : ""}`);
+        } catch (e) { log(`⚠ ${r.name}: ${e.message}`); }
+      }
+      const inf = infraChecks(next); next = inf.book;
+      log(`Configuration checks: ${inf.report.added} new, ${inf.report.fixed} fixed`);
+      next.settings = { ...next.settings, lastSecurityCheck: new Date().toISOString() };
+      const latest = bookRef.current;
+      // keep edits made meanwhile: only take findings/repo visibility/sync.scan from the checked copy
+      const merged = { ...latest, settings: { ...latest.settings, lastSecurityCheck: next.settings.lastSecurityCheck }, records: latest.records.map((r) => {
+        const c = next.records.find((x) => x.id === r.id);
+        return c ? { ...r, findings: c.findings, repo: { ...r.repo, visibility: c.repo.visibility, shouldBePrivate: c.repo.shouldBePrivate }, sync: { ...(r.sync || {}), ...(c.sync?.scan ? { scan: c.sync.scan } : {}) } } : r;
+      }) };
+      if (await persist(merged)) { bookRef.current = merged; setBook(merged); log("Done — results saved (encrypted)."); notify("Security check finished."); }
+    } finally { setChecking(false); }
+  }, [notify, persist]);
+
   async function undoSync() {
     if (!undoInfo || !window.confirm("Put the record book back to how it was before the last sync?")) return;
     if (await persist(undoInfo)) { bookRef.current = undoInfo; setBook(undoInfo); setUndoInfo(null); notify("Last sync undone."); }
@@ -136,6 +168,12 @@ export default function App() {
     return <LockScreen mode={phase} setupEnabled={setupEnabled} onOpen={(b) => {
       setBook(b); bookRef.current = b; setPhase("open");
       if (b.settings?.sync?.autoOnUnlock && syncConfigured(b.settings.sync)) setTimeout(() => runSync(b), 300);
+      importMonitorReport(b).then(async (res) => {
+        if (!res) return;
+        const cur = bookRef.current;
+        const merged = { ...cur, settings: { ...cur.settings, monitor: res.book.settings.monitor }, records: cur.records.map((r) => { const c = res.book.records.find((x) => x.id === r.id); return c ? { ...r, findings: c.findings, repo: { ...r.repo, visibility: c.repo.visibility }, sync: { ...(r.sync || {}), ...(c.sync?.scan ? { scan: c.sync.scan } : {}) } } : r; }) };
+        if (await persist(merged)) { bookRef.current = merged; setBook(merged); notify(`Daily monitoring report imported — ${res.summary.added} new, ${res.summary.fixed} fixed.`); }
+      }).catch(() => {});
     }} />;
 
   const current = view.id ? records.find((r) => r.id === view.id) : null;
@@ -221,11 +259,12 @@ export default function App() {
           )}
           {view.name === "record" && current && (
             <RecordView r={current} notify={notify} onBack={() => setView({ name: "list" })}
-              onEdit={() => setView({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord} />
+              onEdit={() => setView({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord}
+              onScan={() => runCheck([current.id])} checking={checking} />
           )}
           {view.name === "edit" && <RecordForm initial={view.rec} onSave={saveRecord}
             onCancel={() => setView(records.some((r) => r.id === view.rec.id) ? { name: "record", id: view.rec.id } : { name: "list" })} />}
-          {view.name === "security" && <SecurityView records={records} onOpen={(id) => setView({ name: "record", id })} />}
+          {view.name === "security" && <SecurityView book={book} setBook={setBook} persist={persist} notify={notify} onOpen={(id) => setView({ name: "record", id })} runCheck={runCheck} checking={checking} checkLog={checkLog} />}
           {view.name === "sync" && <SyncView book={book} setBook={setBook} persist={persist} notify={notify} runSync={runSync} syncing={syncing} syncLog={syncLog} undoInfo={undoInfo} onUndo={undoSync} />}
           {view.name === "settings" && <SettingsView book={book} setBook={setBook} persist={persist} notify={notify} />}
         </main>

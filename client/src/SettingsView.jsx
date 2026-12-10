@@ -53,6 +53,8 @@ export default function SettingsView({ book, setBook, persist, notify }) {
 
   const onExport = run("export", async () => {
     download(`rtl-record-book-backup-${new Date().toISOString().slice(0, 10)}.json`, await exportBackup(book));
+    const nb = { ...book, settings: { ...book.settings, lastBackupAt: new Date().toISOString() } };
+    if (await persist(nb)) setBook(nb);
     notify("Encrypted backup downloaded. It can only be opened with your master password.");
   });
 

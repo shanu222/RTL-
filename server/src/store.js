@@ -54,6 +54,8 @@ class FileStore {
     const v = { version: curVersion + 1, data, updatedAt: new Date().toISOString() };
     this.db.vaults[userId] = v; this.save(); return v.version;
   }
+  async getMeta(key) { return (this.db.meta || {})[key] ?? null; }
+  async setMeta(key, value) { (this.db.meta ||= {})[key] = value; this.save(); }
   async listHistory(userId) { return (this.db.history[userId] || []).map(({ version, updatedAt }) => ({ version, updatedAt })); }
   async getHistory(userId, version) { return (this.db.history[userId] || []).find((h) => h.version === version) || null; }
 }
@@ -71,6 +73,7 @@ class PgStore {
       CREATE TABLE IF NOT EXISTS rb_users (id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, doc JSONB NOT NULL);
       CREATE TABLE IF NOT EXISTS rb_sessions (token_hash TEXT PRIMARY KEY, user_id INT NOT NULL, created_at TIMESTAMPTZ NOT NULL, last_seen TIMESTAMPTZ NOT NULL);
       CREATE TABLE IF NOT EXISTS rb_vault (user_id INT PRIMARY KEY, version INT NOT NULL, data TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+      CREATE TABLE IF NOT EXISTS rb_meta (key TEXT PRIMARY KEY, value JSONB);
       CREATE TABLE IF NOT EXISTS rb_vault_history (id SERIAL PRIMARY KEY, user_id INT NOT NULL, version INT NOT NULL, data TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL);
     `);
   }
@@ -125,6 +128,10 @@ class PgStore {
       await client.query("COMMIT");
       return curVersion + 1;
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }
+  async getMeta(key) { const r = (await this.pool.query("SELECT value FROM rb_meta WHERE key=$1", [key])).rows[0]; return r ? r.value : null; }
+  async setMeta(key, value) {
+    await this.pool.query("INSERT INTO rb_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=$2", [key, JSON.stringify(value)]);
   }
   async listHistory(userId) {
     const r = await this.pool.query("SELECT version, updated_at FROM rb_vault_history WHERE user_id=$1 ORDER BY version DESC", [userId]);

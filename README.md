@@ -27,6 +27,12 @@ The **Sync** page reads your accounts and fills the record book: repos and visib
 - Sync runs only while unlocked (on unlock, or "Sync now"). There is deliberately no background job: that would require keeping the tokens readable on the server.
 - Values you typed are never overwritten; differences are listed as conflicts. Variables removed on a platform are marked "removed". "Undo last sync" restores the previous version.
 
+## Security checks, monitoring and reports
+
+- **Security → Run full security check** (or *Scan this repo* on a record): the server downloads each repository snapshot with your GitHub token, scans it in memory (committed secrets and key files, fallback/default passwords, missing helmet/rate limits, unsafe CORS, secrets in frontend code, vulnerable npm packages via the npm advisory API, `.gitignore`, visibility) and returns findings **without secret values**. Synced Vercel/Railway variables are checked in the browser (exposed/weak/reused secrets, debug flags, failed deploys). Fixed issues close themselves on the next check.
+- **Daily monitoring**: with `MONITOR_GITHUB_TOKEN` (read-only) + `RESEND_API_KEY` + `ALERT_EMAIL`, the server re-scans every repo daily, e-mails new issues, a Monday summary and a one-time "monitoring is set up" message. The stored report is encrypted with an RSA public key whose private key lives only in the vault ("Connect encrypted reports"), and is imported on unlock.
+- **Reports**: download a printable HTML report for everything or one record (secrets masked unless you choose otherwise), or e-mail the current findings to yourself.
+
 ## Deploy (recommended: one Railway service)
 
 1. Railway → **New Project → Deploy from GitHub repo** → `shanu222/RTL-`.

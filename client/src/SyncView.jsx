@@ -21,7 +21,7 @@ export default function SyncView({ book, setBook, persist, notify, runSync, sync
       <section className="card">
         <h3>GitHub</h3>
         <div className="fields">
-          <Field label="Fine-grained token (read-only)" hint="github.com → Settings → Developer settings → Fine-grained tokens"><SecretInput value={s.github.token} onChange={(v) => set("github.token", v)} placeholder="github_pat_…" /></Field>
+          <Field label="Fine-grained token (read-only)" hint="Fine-grained token, All repositories, read-only: Metadata, Contents, Dependabot alerts"><SecretInput value={s.github.token} onChange={(v) => set("github.token", v)} placeholder="github_pat_…" /></Field>
           <Field label="Account"><input value={s.github.owner} onChange={(e) => set("github.owner", e.target.value)} /></Field>
         </div>
       </section>
@@ -55,6 +55,20 @@ export default function SyncView({ book, setBook, persist, notify, runSync, sync
           {undoInfo && !syncing && <button className="ghost danger" onClick={onUndo}>Undo last sync</button>}
         </div>
       </section>
+
+      {book.records.some((r) => r.sync?.railway?.length) && (
+        <section className="card">
+          <h3>Railway service names</h3>
+          <p className="muted small">The record book shows every Railway service under its product name. If you also want to rename them on Railway: service → Settings → Service Name. <b>Before renaming</b>, search that project's Variables for <code>{"${{old-name."}</code> — reference variables use the service name and must be updated to the new name, or the app loses its database/URL settings. Private networking addresses (<code>name.railway.internal</code>) may also change.</p>
+          <table className="env"><thead><tr><th>Project</th><th>Railway name now</th><th>Suggested name</th></tr></thead><tbody>
+            {book.records.flatMap((r) => (r.sync?.railway || []).map((s) => {
+              const role = /postgres/i.test(`${s.image} ${s.service}`) ? "db" : /redis/i.test(`${s.image} ${s.service}`) ? "redis" : /worker|cron/i.test(s.service) ? "worker" : "api";
+              const slug = r.name.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
+              return <tr key={s.serviceId}><td>{s.project}</td><td><code>{s.service}</code></td><td><code>{`${slug}-${role}`}</code></td></tr>;
+            }))}
+          </tbody></table>
+        </section>
+      )}
 
       {(syncing || syncLog.length > 0) && (
         <section className="card"><h3>Progress</h3>{syncLog.map((l, i) => <div key={i} className="small mono">{l}</div>)}</section>
