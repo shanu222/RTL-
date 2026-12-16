@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone, copyText } from "./ui.jsx";
 const fmtPct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
 import Icon from "./icons.jsx";
-import { sevRank } from "./schema.js";
+import { sevRank, isAccount } from "./schema.js";
 import { uploadFile, downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
 import { downloadReport } from "./report.js";
 
@@ -70,7 +70,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
   const findings = [...r.findings].sort((a, b) => grp(a) - grp(b) || sevRank(a.severity) - sevRank(b.severity));
   const nOpen = r.findings.filter((f) => grp(f) === 0).length, nMuted = r.findings.filter((f) => grp(f) === 1).length;
   const hasFront = !!(r.frontend.url || r.frontend.stack || r.frontend.project || r.domains);
-  const empty = [!r.repo.url && "Repository", !hasFront && "Frontend", !r.backend.has && "Backend", !(r.android.packageId || r.android.playStatus) && /android|game/i.test(r.kind) && "Google Play", !r.admin.has && "Admin panel", !r.credentials.length && "Credentials", !r.env.length && "Variables"].filter(Boolean);
+  const empty = [!r.repo.url && "Repository", !hasFront && "Frontend", !r.backend.has && "Backend", !(r.android.packageId || r.android.playStatus) && /android|game/i.test(r.kind) && "Google Play", !r.credentials.length && "Credentials", !r.env.length && "Variables"].filter(Boolean);
   return (
     <div className="detail">
       <nav className="crumbs"><button onClick={onBack}>{backLabel}</button><Icon name="chevron" size={14} /><span>{r.name || "Untitled"}</span></nav>
@@ -130,6 +130,10 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
           <Row label="Username"><SecretValue value={r.admin.username} notify={notify} /></Row>
           <Row label="Password"><SecretValue value={r.admin.password} notify={notify} /></Row>
           {r.admin.notes && <Row label="Notes"><span className="pre">{r.admin.notes}</span></Row>}
+        </section>}
+        {!r.admin.has && !isAccount(r) && <section className="card">
+          <h3>Admin panel</h3>
+          <p className="no-admin">No admin panel for this project.</p>
         </section>}
       </div>
       {empty.length > 0 && <p className="not-set">Not set: {empty.join(" · ")}</p>}
