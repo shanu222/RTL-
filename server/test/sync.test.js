@@ -42,7 +42,7 @@ async function fakeFetch(url, init) {
       { node: { serviceId: "s2", serviceName: "Postgres", rootDirectory: "", source: { repo: null, image: "ghcr.io/railwayapp-templates/postgres-ssl:16" }, domains: { serviceDomains: [], customDomains: [] }, latestDeployment: { status: "SUCCESS" } } },
     ] } } } });
     if (query.includes("variables(")) return J({ data: { variables: variables.serviceId === "s1"
-      ? { DATABASE_URL: "postgresql://u:pw@db/x", ADMIN_PASSWORD: "from-railway", RAILWAY_PUBLIC_DOMAIN: "x" }
+      ? { DATABASE_URL: "postgresql://u:pw@db/x", ADMIN_PASSWORD: "from-railway", ADMIN_EMAIL: "owner@example.com", RAILWAY_PUBLIC_DOMAIN: "x" }
       : { PGPASSWORD: "dbpass" } } });
   }
   if (u.host === "api.cloudflare.com") {
@@ -101,9 +101,19 @@ test("sync merges into existing records, creates new ones, never overwrites type
   assert.ok(!env.RAILWAY_PUBLIC_DOMAIN, "platform vars skipped");
   assert.ok(m.findings.some((f) => f.autoId === "dependabot" && f.severity === "Critical"));
   assert.ok(out.records.some((r) => r.name === "Brand New" && r.repo.visibility === "Private"), "new repo → new record");
+  // admin panel filled from the project's own variables (typed values win)
+  assert.equal(m.admin.has, true);
+  assert.equal(m.admin.username, "owner@example.com");
+  assert.equal(m.admin.password, "typed-by-me");
+  assert.equal(m.admin.url, "https://match360-psi.vercel.app/hidden-admin-xyz");
+  assert.match(m.admin.notes, /ADMIN_EMAIL/);
+  assert.ok(!m.admin.notes.includes("typed-by-me"), "notes never contain secret values");
   assert.ok(out.records.find((r) => r.name === "Cloudflare").sync.cloudflare.buckets.length === 2);
 
   // names-only mode doesn't import values; second run is idempotent
+  m.admin.username = "kept@me.com";
+  const { book: out3 } = sync.applySync(out, data, settings());
+  assert.equal(out3.records.find((r) => r.name === "Match360").admin.username, "kept@me.com", "admin username you set is never overwritten");
   const s2 = { ...settings(), importValues: false };
   const { report: rep2 } = sync.applySync(out, await sync.fetchAll(s2, () => {}), s2);
   assert.equal(rep2.created.length, 0);

@@ -24,11 +24,11 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [inclSecrets, setInclSecrets] = useState(false);
   const [filters, setFilters] = useState({ kind: "", status: "", owner: "", admin: "", attention: false, pub: false });
-  const [sort, setSort] = useState("name");
+  const [sort, setSortState] = useState("order");
   const [toast, setToast] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [layout, setLayout] = useState(() => (typeof window !== "undefined" && false ? "grid" : "table"));
+  const [layout, setLayoutState] = useState("table");
   const searchRef = useRef(null);
   const bookRef = useRef(null);
   bookRef.current = book;
@@ -164,6 +164,10 @@ export default function App() {
   const records = book?.records || [];
   const inAccounts = view.name === "accounts";
   const pool = useMemo(() => records.filter((r) => isAccount(r) === inAccounts), [records, inAccounts]);
+  // Manual order: ids in the order you set. Records not listed yet (new, synced) follow, by name.
+  const savedOrder = book?.settings?.order;
+  const rank = useMemo(() => new Map((savedOrder || []).map((id, i) => [id, i])), [savedOrder]);
+  const byOrder = useCallback((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name), [rank]);
   const shown = useMemo(() => {
     const list = pool.filter((r) =>
       matches(r, query, inclSecrets) &&
@@ -174,12 +178,54 @@ export default function App() {
       (!filters.attention || openFindings(r).length > 0) &&
       (!filters.pub || r.repo.visibility === "Public"));
     const by = {
+      order: byOrder,
       name: (a, b) => a.name.localeCompare(b.name),
       updated: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
       risk: (a, b) => sevRank(worstSeverity(a) || "zz") - sevRank(worstSeverity(b) || "zz") || a.name.localeCompare(b.name),
     }[sort];
-    return [...list].sort(by);
-  }, [pool, query, inclSecrets, filters, sort]);
+    return [...list].sort(by || byOrder);
+  }, [pool, query, inclSecrets, filters, sort, byOrder]);
+
+  // Restore the list preferences saved in the (encrypted) record book.
+  const prefSort = book?.settings?.listSort, prefLayout = book?.settings?.listLayout;
+  useEffect(() => { if (prefSort) setSortState(prefSort); }, [prefSort]);
+  useEffect(() => { if (prefLayout) setLayoutState(prefLayout); }, [prefLayout]);
+  const savePrefs = useCallback(async (patch) => {
+    const cur = bookRef.current;
+    if (!cur) return;
+    const next = { ...cur, settings: { ...cur.settings, ...patch } };
+    bookRef.current = next; setBook(next);
+    await persist(next);
+  }, [persist]);
+  const setSort = (v) => { setSortState(v); savePrefs({ listSort: v }); };
+  const setLayout = (v) => { setLayoutState(v); savePrefs({ listLayout: v }); };
+
+  /** Move a record one step up/down (or to the top) among what is shown, and save the order in the vault. */
+  const move = async (id, dir) => {
+    const cur = bookRef.current;
+    const full = [...cur.records].sort(byOrder).map((r) => r.id);
+    const vis = shown.map((r) => r.id);
+    const i = vis.indexOf(id);
+    const j = dir === "top" ? 0 : i + (dir === "up" ? -1 : 1);
+    if (i < 0 || j < 0 || j >= vis.length || i === j) return;
+    let order;
+    if (dir === "top") {
+      order = [id, ...full.filter((x) => x !== id)];
+    } else {
+      const a = full.indexOf(id), b = full.indexOf(vis[j]);
+      order = [...full];
+      [order[a], order[b]] = [order[b], order[a]];
+    }
+    const next = { ...cur, settings: { ...cur.settings, order, listSort: "order" } };
+    bookRef.current = next; setBook(next); setSortState("order");
+    if (!(await persist(next))) notify("Order not saved — try again.");
+  };
+  const Reorder = ({ r, i }) => sort !== "order" ? null : (
+    <span className="reorder" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="mv" aria-label={`Move ${r.name} up`} title="Move up" disabled={i === 0} onClick={() => move(r.id, "up")}><Icon name="up" size={15} /></button>
+      <button type="button" className="mv" aria-label={`Move ${r.name} down`} title="Move down" disabled={i === shown.length - 1} onClick={() => move(r.id, "down")}><Icon name="down" size={15} /></button>
+    </span>
+  );
 
   if (phase === "loading") return <div className="lock-wrap"><div className="loader" /></div>;
   if (phase === "offline") return <div className="lock-wrap"><div className="lock-card"><h2>Server unavailable</h2><button className="btn-primary w100" onClick={() => location.reload()}>Retry</button></div></div>;
@@ -263,7 +309,7 @@ export default function App() {
                 <button className={`chip ${filters.pub ? "on" : ""}`} onClick={() => setF("pub", !filters.pub)}>Public repo</button>
                 {activeFilters > 0 && <button className="link" onClick={() => setFilters({ kind: "", status: "", owner: "", admin: "", attention: false, pub: false })}>Clear</button>}
                 <div className="spacer" />
-                <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="name">Sort: Name</option><option value="updated">Sort: Updated</option><option value="risk">Sort: Risk</option></select>
+                <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="order">Sort: My order</option><option value="name">Sort: Name</option><option value="updated">Sort: Updated</option><option value="risk">Sort: Risk</option></select>
                 <div className="seg hide-mobile">
                   <button className={layout === "table" ? "on" : ""} onClick={() => setLayout("table")} aria-label="Table"><Icon name="list" size={16} /></button>
                   <button className={layout === "grid" ? "on" : ""} onClick={() => setLayout("grid")} aria-label="Cards"><Icon name="cards" size={16} /></button>
@@ -277,12 +323,13 @@ export default function App() {
               ) : layout === "table" ? (<>
                 <div className="table-wrap">
                   <table className="rtable">
-                    <thead><tr><th>Name</th><th>Type</th><th>Status</th><th className="hide-md">Hosting</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
+                    <thead><tr>{sort === "order" && <th className="th-order" aria-label="Order" />}<th>Name</th><th>Type</th><th>Status</th><th className="hide-md">Hosting</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
                     <tbody>
-                      {shown.map((r) => {
+                      {shown.map((r, i) => {
                         const ws = worstSeverity(r), n = openFindings(r).length;
                         return (
                           <tr key={r.id} onClick={() => go({ name: "record", id: r.id })}>
+                            {sort === "order" && <td className="td-order"><Reorder r={r} i={i} /></td>}
                             <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
                             <td>{r.kind}</td>
                             <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
@@ -299,28 +346,34 @@ export default function App() {
               </>) : null}
               {shown.length > 0 && (
                 <div className="mlist">
-                  {shown.map((r) => {
+                  {shown.map((r, i) => {
                     const ws = worstSeverity(r), n = openFindings(r).length;
                     return (
-                      <button key={r.id} className="mrow" onClick={() => go({ name: "record", id: r.id })}>
-                        <span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span>
-                        <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{r.status} · {r.kind}</small></span>
-                        {n > 0 && <Badge tone={sevTone(ws)}>{n}</Badge>}
-                        <Icon name="chevron" size={16} className="muted" />
-                      </button>
+                      <div key={r.id} className="mrow-wrap">
+                        <button className="mrow" onClick={() => go({ name: "record", id: r.id })}>
+                          <span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span>
+                          <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{r.status} · {r.kind}</small></span>
+                          {n > 0 && <Badge tone={sevTone(ws)}>{n}</Badge>}
+                          {sort !== "order" && <Icon name="chevron" size={16} className="muted" />}
+                        </button>
+                        <Reorder r={r} i={i} />
+                      </div>
                     );
                   })}
                 </div>
               )}
               {layout === "grid" && shown.length > 0 && (
                 <div className="cards">
-                  {shown.map((r) => {
+                  {shown.map((r, i) => {
                     const ws = worstSeverity(r), n = openFindings(r).length;
                     return (
-                      <button key={r.id} className="rcard" onClick={() => go({ name: "record", id: r.id })}>
-                        <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.kind}</small></div></div>
-                        <div className="rc-meta"><Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
-                      </button>
+                      <div key={r.id} className="rcard-wrap">
+                        <button className="rcard" onClick={() => go({ name: "record", id: r.id })}>
+                          <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.kind}</small></div></div>
+                          <div className="rc-meta"><Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
+                        </button>
+                        <Reorder r={r} i={i} />
+                      </div>
                     );
                   })}
                 </div>

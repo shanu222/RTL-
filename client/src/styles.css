@@ -298,3 +298,18 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .muted-f b, .muted-f .fr-title, .muted-f .fr-name { color: var(--muted); font-weight: 500; }
 .muted-f p { opacity: .8; }
 @media (max-width: 640px) { .finding-head { flex-direction: column; } .fr-actions { opacity: 1; width: 100%; justify-content: flex-end; } }
+
+/* manual order (Sort: My order) */
+.th-order, .td-order { width: 1%; padding-right: 0 !important; }
+.reorder { display: inline-flex; flex-direction: column; gap: 2px; }
+.reorder .mv { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 20px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--surface); color: var(--muted); }
+.reorder .mv:hover:not(:disabled) { color: var(--brand); border-color: var(--brand); background: var(--brand-50); }
+.reorder .mv:disabled { opacity: .35; cursor: default; }
+.mrow-wrap { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.mrow-wrap:last-child { border-bottom: 0; }
+.mrow-wrap .mrow { border-bottom: 0; flex: 1; min-width: 0; }
+.mrow-wrap .reorder { flex-direction: row; gap: 6px; padding-right: 10px; }
+.mrow-wrap .reorder .mv { width: 34px; height: 34px; }
+.rcard-wrap { position: relative; }
+.rcard-wrap .rcard { width: 100%; height: 100%; }
+.rcard-wrap .reorder { position: absolute; top: 10px; right: 10px; }

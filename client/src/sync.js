@@ -411,8 +411,56 @@ export function applySync(book, data, settings) {
     else if (g && !badA && g.status !== "Fixed" && a.anr) { g.status = "Fixed"; touch(r, "ANR rate back under limit"); }
   }
 
+  // Admin panel: fill empty Username / Password / URL from the project's own variables (Railway first, then Vercel).
+  for (const r of next.records) fillAdminFromEnv(r, fill, touch, report);
+
   for (const r of next.records) if (r.sync && Object.keys(r.sync).length) r.sync.lastSync = now;
   return { book: next, report };
+}
+
+// ---------------- admin details from environment variables ----------------
+const bare = (k) => k.toUpperCase().replace(/^(VITE_|NEXT_PUBLIC_|REACT_APP_|PUBLIC_)/, "");
+const ADMIN_USER = ["ADMIN_EMAIL", "ADMIN_USERNAME", "ADMIN_USER", "ADMIN_LOGIN", "ADMIN_ID", "SUPERADMIN_EMAIL", "SUPER_ADMIN_EMAIL", "SUPERADMIN_USERNAME", "DASHBOARD_USER", "DASHBOARD_USERNAME"];
+const ADMIN_PASS = ["ADMIN_PASSWORD", "ADMIN_PASS", "ADMIN_PASSCODE", "ADMIN_PANEL_PASSWORD", "SUPERADMIN_PASSWORD", "SUPER_ADMIN_PASSWORD", "DASHBOARD_PASSWORD", "ADMIN_TOKEN"];
+const ADMIN_URL = ["ADMIN_URL", "ADMIN_PANEL_URL", "ADMIN_DASHBOARD_URL"];
+const ADMIN_PATH = ["ADMIN_PATH", "ADMIN_ROUTE", "ADMIN_SLUG"];
+
+/** Picks the first non-empty, non-hash value for the given names, preferring Railway (backend) variables. */
+function envValue(r, names) {
+  const usable = r.env.filter((e) => e.value && !e.hidden && !e.stale && !/^\$2[aby]\$/.test(e.value));
+  const ranked = [...usable].sort((a, b) => (/^Railway/.test(b.source || b.where || "") ? 1 : 0) - (/^Railway/.test(a.source || a.where || "") ? 1 : 0));
+  for (const n of names) {
+    const e = ranked.find((x) => bare(x.key) === n);
+    if (e) return { value: String(e.value).trim(), key: e.key, source: e.source || e.where || "variables" };
+  }
+  return null;
+}
+
+export function fillAdminFromEnv(r, fill, touch, report) {
+  const user = envValue(r, ADMIN_USER);
+  const pass = envValue(r, ADMIN_PASS);
+  const url = envValue(r, ADMIN_URL);
+  const path = envValue(r, ADMIN_PATH);
+  if (!user && !pass && !url && !path) return;
+  if (!r.admin.has) { r.admin.has = true; touch(r, "admin panel found in variables"); }
+  const conflict = (field, found) => {
+    if (found && r.admin[field] && r.admin[field] !== found.value) report.conflicts.push(`${r.name}: admin ${field} in ${found.source} (${found.key}) differs from the one you saved — kept yours.`);
+  };
+  conflict("username", user);
+  conflict("password", pass);
+  if (user) fill(r, "admin.username", user.value, `admin username (${user.key})`);
+  if (pass && !r.admin.password) { r.admin.password = pass.value; touch(r, `admin password (from ${pass.key})`); }
+  let link = url?.value || "";
+  if (!link && path) {
+    const base = (r.frontend.url || "").replace(/\/+$/, "");
+    const p = path.value.replace(/^\/+/, "");
+    if (base && p) link = /^https?:/i.test(p) ? p : `${base}/${p}`;
+  }
+  if (link) fill(r, "admin.url", link, "admin URL");
+  if (!r.admin.notes) {
+    const from = [...new Set([user, pass, url, path].filter(Boolean).map((x) => `${x.key} (${x.source})`))].join(", ");
+    r.admin.notes = `Filled by Sync from ${from}. Sync never overwrites values you type here.`;
+  }
 }
 
 export const reportSummary = (rep) =>
