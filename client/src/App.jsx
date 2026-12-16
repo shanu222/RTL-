@@ -200,30 +200,44 @@ export default function App() {
   const setSort = (v) => { setSortState(v); savePrefs({ listSort: v }); };
   const setLayout = (v) => { setLayoutState(v); savePrefs({ listLayout: v }); };
 
-  /** Move a record one step up/down (or to the top) among what is shown, and save the order in the vault. */
-  const move = async (id, dir) => {
+  /**
+   * Move a record to position `pos` (1 = top) among the records shown, and save the order in the vault.
+   * With a search or filter active, only the shown records swap places; hidden ones keep their spots.
+   */
+  const moveTo = async (id, pos) => {
     const cur = bookRef.current;
     const full = [...cur.records].sort(byOrder).map((r) => r.id);
     const vis = shown.map((r) => r.id);
-    const i = vis.indexOf(id);
-    const j = dir === "top" ? 0 : i + (dir === "up" ? -1 : 1);
-    if (i < 0 || j < 0 || j >= vis.length || i === j) return;
-    let order;
-    if (dir === "top") {
-      order = [id, ...full.filter((x) => x !== id)];
-    } else {
-      const a = full.indexOf(id), b = full.indexOf(vis[j]);
-      order = [...full];
-      [order[a], order[b]] = [order[b], order[a]];
-    }
+    const from = vis.indexOf(id);
+    const to = Math.max(0, Math.min(vis.length - 1, Math.round(pos) - 1));
+    if (from < 0 || Number.isNaN(to) || from === to) return;
+    const reordered = vis.filter((x) => x !== id);
+    reordered.splice(to, 0, id);
+    const visSet = new Set(vis);
+    let k = 0;
+    const order = full.map((x) => (visSet.has(x) ? reordered[k++] : x));
     const next = { ...cur, settings: { ...cur.settings, order, listSort: "order" } };
     bookRef.current = next; setBook(next); setSortState("order");
     if (!(await persist(next))) notify("Order not saved — try again.");
   };
-  const Reorder = ({ r, i }) => sort !== "order" ? null : (
-    <span className="reorder" onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="mv" aria-label={`Move ${r.name} up`} title="Move up" disabled={i === 0} onClick={() => move(r.id, "up")}><Icon name="up" size={15} /></button>
-      <button type="button" className="mv" aria-label={`Move ${r.name} down`} title="Move down" disabled={i === shown.length - 1} onClick={() => move(r.id, "down")}><Icon name="down" size={15} /></button>
+  const Reorder = ({ r, i, compact }) => sort !== "order" ? null : (
+    <span className={`reorder ${compact ? "compact" : ""}`} onClick={(e) => e.stopPropagation()}>
+      <input
+        key={`${r.id}-${i}`}
+        className="pos" type="number" inputMode="numeric" min={1} max={shown.length} defaultValue={i + 1}
+        aria-label={`Position of ${r.name} (1 = top)`} title="Type a position and press Enter (1 = top)"
+        onClick={(e) => e.currentTarget.select()}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = String(i + 1); e.currentTarget.blur(); } }}
+        onBlur={(e) => { const n = Number(e.currentTarget.value); if (n && n !== i + 1) moveTo(r.id, n); else e.currentTarget.value = String(i + 1); }}
+      />
+      <span className="mv-col">
+        <button type="button" className="mv" aria-label={`Move ${r.name} up`} title="Move up" disabled={i === 0} onClick={() => moveTo(r.id, i)}><Icon name="up" size={14} /></button>
+        <button type="button" className="mv" aria-label={`Move ${r.name} down`} title="Move down" disabled={i === shown.length - 1} onClick={() => moveTo(r.id, i + 2)}><Icon name="down" size={14} /></button>
+      </span>
+      {!compact && <span className="mv-col">
+        <button type="button" className="mv" aria-label={`Move ${r.name} to the top`} title="Move to top" disabled={i === 0} onClick={() => moveTo(r.id, 1)}><Icon name="top" size={14} /></button>
+        <button type="button" className="mv" aria-label={`Move ${r.name} to the bottom`} title="Move to bottom" disabled={i === shown.length - 1} onClick={() => moveTo(r.id, shown.length)}><Icon name="bottom" size={14} /></button>
+      </span>}
     </span>
   );
 
@@ -356,7 +370,7 @@ export default function App() {
                           {n > 0 && <Badge tone={sevTone(ws)}>{n}</Badge>}
                           {sort !== "order" && <Icon name="chevron" size={16} className="muted" />}
                         </button>
-                        <Reorder r={r} i={i} />
+                        <Reorder r={r} i={i} compact />
                       </div>
                     );
                   })}
@@ -372,7 +386,7 @@ export default function App() {
                           <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.kind}</small></div></div>
                           <div className="rc-meta"><Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
                         </button>
-                        <Reorder r={r} i={i} />
+                        <Reorder r={r} i={i} compact />
                       </div>
                     );
                   })}
