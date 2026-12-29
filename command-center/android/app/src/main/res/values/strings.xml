@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RTL Command Center</string>
+    <string name="title_activity_main">RTL Command Center</string>
+    <string name="package_name">com.rtl.commandcenter</string>
+    <string name="custom_url_scheme">com.rtl.commandcenter</string>
+</resources>

@@ -66,7 +66,8 @@ export function createApp(opts = {}) {
 
   // Only the configured frontends may call the API from a browser. Same-origin (served by this server) always works.
   app.use("/api", cors({
-    origin: (origin, cb) => cb(null, !origin || config.allowedOrigins.includes(origin)),
+    // The RTL Command Center Android app (Capacitor) calls from https://localhost; auth is still a bearer token.
+    origin: (origin, cb) => cb(null, !origin || config.allowedOrigins.includes(origin) || origin === "https://localhost" || origin === "capacitor://localhost"),
     methods: ["GET", "POST", "PUT", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Setup-Token"],
     maxAge: 600,
