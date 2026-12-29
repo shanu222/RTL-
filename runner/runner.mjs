@@ -84,6 +84,7 @@ async function unlock() {
   log("Unlocked. Waiting for jobs from the phone app… (keep this window open; close it to stop)");
 }
 await unlock();
+log(planLoggedIn() ? "Claude: using your Claude plan login on this PC (no extra bill)." : cc().anthropicKey ? "Claude: using the API key from the app (pay per use)." : "Claude: not logged in — double-click \"Log in to Claude.bat\" once.");
 
 // Read-modify-write on the newest copy of the vault, retrying if the phone saved in between.
 async function mutate(fn) {
@@ -143,10 +144,27 @@ Rules you must follow:
 Job${q.sendTo ? ` (he wants the result sent to ${q.sendTo}; if you cannot send it, put it in ./outputs and say so)` : ""}: ${q.text}`;
 }
 
+// Claude access: your Claude plan (Pro/Max) via the Claude Code login on this PC — no extra bill —
+// or, only if this PC is not logged in, an API key saved in the app's Settings (pay per use).
+const planLoggedIn = () => !!process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+  fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), ".credentials.json"));
+// The phone app's Settings choose which one to use: "plan", "api", or "auto" (plan first, API key as backup).
+function claudeEnv() {
+  const env = { ...process.env, ...toolEnv() }, want = cc().claudeMode || "auto";
+  const plan = () => { delete env.ANTHROPIC_API_KEY; return { env, mode: "plan" }; };
+  const api = () => { env.ANTHROPIC_API_KEY = cc().anthropicKey; return { env, mode: "api" }; };
+  if (want === "plan") return planLoggedIn() ? plan() : { error: "You chose \"Claude Code (my plan)\" but Claude is not logged in on the PC. Double-click \"Log in to Claude.bat\" in the PC Runner folder once." };
+  if (want === "api") return cc().anthropicKey ? api() : { error: "You chose \"API key\" but no API key is saved. Add it in the app's Settings." };
+  if (planLoggedIn()) return plan();
+  if (cc().anthropicKey) return api();
+  return { error: "Claude is not set up on the PC. Double-click \"Log in to Claude.bat\" in the PC Runner folder once, or add an API key in Settings." };
+}
+
 async function runJob(q) {
   const agent = agentOfJob(q, cc().customAgents || []);
-  const key = cc().anthropicKey;
-  if (!key) { await patchJob(q.id, { status: "Failed", result: "Add your Claude API key in the app's Settings first." }); return; }
+  const ce = claudeEnv();
+  if (ce.error) { await patchJob(q.id, { status: "Failed", result: ce.error }); return; }
+  log(`  using ${ce.mode === "plan" ? "Claude Code (your plan)" : "API key (pay per use)"}`);
   const dir = path.join(WORK, `${new Date().toISOString().slice(0, 10)}-${agent.id}-${q.id.slice(0, 6)}`);
   fs.mkdirSync(path.join(dir, "outputs"), { recursive: true });
   await patchJob(q.id, { status: "Running", startedAt: new Date().toISOString(), workDir: dir, progress: "Starting" });
@@ -162,10 +180,10 @@ async function runJob(q) {
   let lastProgress = 0, result = "", cost = 0;
   try {
     for await (const m of query({ prompt: rulesFor(agent, q), options: {
-      cwd: dir, maxTurns: 120, maxBudgetUsd: Number(cc().jobBudgetUsd || 5),
+      cwd: dir, maxTurns: 120, ...(ce.mode === "api" ? { maxBudgetUsd: Number(cc().jobBudgetUsd || 5) } : {}),
       systemPrompt: { type: "preset", preset: "claude_code", append: `RTL team member: ${agent.role}. Inputs (if any) are in ./inputs.` },
       permissionMode: "acceptEdits",
-      env: { ...process.env, ...toolEnv(), ANTHROPIC_API_KEY: key },
+      env: ce.env,
       mcpServers: { owner, ...(cc().useBrowser !== false ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--user-data-dir", path.join(HERE, "browser-profile")] } } : {}) },
       canUseTool: async (name, input) => {
         if (name === "Bash" && RISKY.test(String(input.command || ""))) {
@@ -187,7 +205,7 @@ async function runJob(q) {
       if (!fs.statSync(p).isFile()) continue;
       try { outs.push(await uploadFile(new File([fs.readFileSync(p)], name))); } catch (e) { log(`  could not upload ${name}: ${e.message}`); }
     }
-    await patchJob(q.id, { status: result.startsWith("Stopped") ? "Failed" : "Done", result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
+    await patchJob(q.id, { status: result.startsWith("Stopped") ? "Failed" : "Done", result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
     log(`✔ ${agent.name} finished ($${cost.toFixed(2)}): ${result.slice(0, 160)}`);
   } catch (e) {
     await patchJob(q.id, { status: "Failed", result: e.message.slice(0, 500), progress: null });
@@ -200,7 +218,7 @@ let lastBeat = 0;
 for (;;) {
   try {
     book = await vault.reload();
-    if (Date.now() - lastBeat > 120000) { await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { host: os.hostname(), lastSeen: new Date().toISOString() }; }); lastBeat = Date.now(); }
+    if (Date.now() - lastBeat > 120000) { await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; }); lastBeat = Date.now(); }
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
     if (next) await runJob(next);
   } catch (e) {

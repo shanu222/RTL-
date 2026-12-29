@@ -5,7 +5,7 @@ import { useState } from "react";
 export function accessItems(book) {
   const s = book.settings.sync || {}, cc = book.settings.commandCenter || {}, done = cc.accessDone || {};
   return [
-    { id: "claude", title: "Claude API key", who: "Everyone", ok: !!cc.anthropicKey, how: "console.anthropic.com → API keys → Create key → paste it in Settings here.", where: "settings" },
+    { id: "claude", title: "Claude login on the PC (your plan)", who: "Everyone", ok: cc.runner?.claude === "plan" || !!cc.anthropicKey, how: "Either: on the PC double-click \"Log in to Claude.bat\" once and sign in with your Claude account (uses your plan, no extra bill) — or paste an API key in Settings (pay per use). You can set up both and choose which one in Settings.", where: "settings" },
     { id: "github", title: "GitHub", who: "Developers, Maintenance", ok: !!s.github?.token, how: "Already used by Sync. If missing: Record Book → Sync → GitHub token. On the PC also run: gh auth login." },
     { id: "vercel", title: "Vercel", who: "Web team, Domains", ok: !!s.vercel?.token, how: "Record Book → Sync → Vercel token (reused by the runner)." },
     { id: "railway", title: "Railway", who: "Backend, Deployment", ok: !!s.railway?.token, how: "Record Book → Sync → Railway token (reused by the runner)." },

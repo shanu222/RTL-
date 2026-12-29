@@ -275,6 +275,29 @@ function Updates({ book, cc, queue }) {
   );
 }
 
+// This month: what plan jobs would have cost on the API (the SDK reports an API-price figure for every job)
+// vs what API jobs really cost, against the plan's monthly price, so the cheaper way is clear.
+function CostCompare({ cc, setCC, notify }) {
+  const m = new Date().toISOString().slice(0, 7);
+  const jobs = (cc.queue || []).filter((q) => q.finishedAt?.startsWith(m) && q.costUsd);
+  const sum = (mode) => jobs.filter((q) => (q.claudeMode || "api") === mode).reduce((a, q) => a + q.costUsd, 0);
+  const planV = sum("plan"), apiV = sum("api"), total = planV + apiV, fee = Number(cc.planMonthlyUsd || 18);
+  const nPlan = jobs.filter((q) => q.claudeMode === "plan").length, nApi = jobs.length - nPlan;
+  const verdict = !jobs.length ? "No finished jobs this month yet — the comparison appears after the first jobs."
+    : total > fee ? `If all ${jobs.length} jobs ran on the API they would cost about $${total.toFixed(2)} — more than your plan ($${fee}). Claude Code (plan) is cheaper for you.`
+    : `All ${jobs.length} jobs together are worth about $${total.toFixed(2)} at API prices — less than your plan ($${fee}). For this little work the API alone would be cheaper.`;
+  return (
+    <div className="card">
+      <b>Cost comparison — {m}</b>
+      <p className="small">Plan jobs: {nPlan} (would cost ${planV.toFixed(2)} on the API) · API jobs: {nApi} (charged ${apiV.toFixed(2)})</p>
+      <p className="small">{verdict}</p>
+      <label className="small">My Claude plan per month (USD)
+        <input type="number" defaultValue={fee} onBlur={(e) => Number(e.target.value) > 0 && setCC({ planMonthlyUsd: Number(e.target.value) }).then((ok) => ok && notify("Saved."))} /></label>
+      <p className="muted small">API figures are estimates from Claude's own price count. Plan usage also uses your plan's limits.</p>
+    </div>
+  );
+}
+
 function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
   const [f, setF] = useState({ claudeAccount: cc.claudeAccount || "", anthropicKey: "", dp360Url: cc.dp360Url || "", growthDeskUrl: cc.growthDeskUrl || "", autoLock: cc.autoLock || 5 });
   const upd = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -289,6 +312,14 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <div className="card form">
         <b>Claude</b>
         <label>Account name (label)<input value={f.claudeAccount} onChange={upd("claudeAccount")} placeholder="e.g. RTL main" /></label>
+        <label>Which Claude should the team use?
+          <select value={cc.claudeMode || "auto"} onChange={(e) => setCC({ claudeMode: e.target.value }).then((ok) => ok && notify("Saved."))}>
+            <option value="auto">Auto — my plan first, API key as backup</option>
+            <option value="plan">Claude Code — my plan (no extra bill)</option>
+            <option value="api">API key — pay per use</option>
+          </select></label>
+        <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">PC not logged in — run "Log in to Claude.bat"</Badge>}</p>
+        <CostCompare cc={cc} setCC={setCC} notify={notify} />
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
@@ -358,7 +389,7 @@ function Team({ cc, queue, setCC }) {
         <h3 className="sec">{a.name}'s jobs <span className="count">{mine.length}</span></h3>
         {mine.map((c) => (
           <div key={c.id} className="row cmd"><Badge tone={c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"}>{c.status === "Waiting for PC runner" ? "Waiting" : c.status}</Badge>
-            <div><small>{c.text}</small><small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? ` · $${c.costUsd}` : ""}</small>{c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}{c.outputs?.length > 0 && <small>📎 {c.outputs.map((o) => o.name).join(", ")} — also in {c.workDir}\outputs on your PC</small>}</div>
+            <div><small>{c.text}</small><small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? ` · plan (API value $${c.costUsd})` : ` · $${c.costUsd} API`) : ""}</small>{c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}{c.outputs?.length > 0 && <small>📎 {c.outputs.map((o) => o.name).join(", ")} — also in {c.workDir}\outputs on your PC</small>}</div>
             {c.status !== "Running" && <button className="ghost xs" onClick={() => setCC({ queue: items.filter((x) => x.id !== c.id) })}>✕</button>}
           </div>))}
       </>
