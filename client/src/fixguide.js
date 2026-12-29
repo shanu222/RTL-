@@ -29,6 +29,14 @@ export function fixGuide(f, r) {
     if (r.sync?.github?.hasPages) return g("check", "This repo publishes a site with GitHub Pages. On the free GitHub plan, Pages stops when the repo is private — move that site to Vercel first, then make the repo private.", { privacy: "not-safe" });
     return g("settings", "GitHub → repo → Settings → Danger Zone → Change visibility → Private. Vercel/Railway keep deploying through the GitHub app; the Play app is not affected.", { safe: true, privacy: "safe" });
   }
+  if (/Google API key committed in code|google-services\.json committed/.test(t))
+    return g("check", "Firebase / Google config keys are meant to ship inside web pages and apps, so this is normal. What matters: in Google Cloud Console → Credentials, restrict the key to your app package / website domain. No code change; nothing breaks.", { safe: true });
+  if (/keystore|Keystore passwords/i.test(t))
+    return g("check", "The app signing key is in the repo. First keep a safe backup of the .jks and its passwords outside GitHub (losing it means you can never update the app). Keep the repo private. Removing it from the repo later deletes it from every clone on the next pull — only do that after the backup.", { note: "Not changed automatically: a lost keystore can't be recovered." });
+  if (/Environment file committed/.test(t))
+    return g("web", "Copy every value in the file into the host's variables (Vercel/Railway) first, then remove the file from Git (git rm --cached) and rotate any secret in it. Removing it before the variables are set can break the next build.");
+  if (/Database file committed/.test(t))
+    return g("repo", "The database file may hold user data. Check the live app doesn't read this file from the repo, then remove it from Git and add it to .gitignore.");
   if (/committed in code/.test(t))
     return g(appToo ? "app" : "web",
       `1) Put the value in a variable on ${appToo ? "the build (and backend)" : "Vercel/Railway"} first. 2) Replace it in ${path || "the code"} with that variable and push${appToo ? "; build and upload a new app version" : ""}. 3) Rotate the key at its provider — it stays in Git history, so removing it from code is not enough.`,

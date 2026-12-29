@@ -98,7 +98,7 @@ function tarSink(onFile, onStat) {
         state.paxName = null;
         full = full.replace(/^[^/]+\//, ""); // strip "owner-repo-sha/" root
         state.name = full; state.size = size; state.type = type;
-        state.keep = (type === "0" || type === "\0") && size <= MAX_TEXT && !SKIP_DIR.test(`/${full}`) && (TEXT_EXT.test(full) || /(^|\/)\.env/.test(full) || /\.(jks|keystore|pem|p12|pfx|key|db|sqlite3?)$/i.test(full));
+        state.keep = (type === "0" || type === "\0") && size <= MAX_TEXT && !SKIP_DIR.test(`/${full}`) && (TEXT_EXT.test(full) || /(^|\/)\.(env|gitignore)/.test(full) || /\.(jks|keystore|pem|p12|pfx|key|db|sqlite3?)$/i.test(full));
         if (type === "x") state.keep = true;
         state.chunks = []; state.mode = "body"; state.need = Math.ceil(size / 512) * 512;
         if (type === "0" || type === "\0") onStat(full, size);
