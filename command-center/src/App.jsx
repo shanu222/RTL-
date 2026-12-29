@@ -100,6 +100,7 @@ export default function App() {
         context={() => ({
           roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
           status: [pcOnline ? "PC runner: online" : "PC runner: offline",
+            (cc.googleAccounts || []).length ? `Google accounts signed in on the PC: ${cc.googleAccounts.join(", ")}` : "No Google accounts listed yet",
             ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 120)}${q.progress ? ` [now: ${String(q.progress).slice(0, 80)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 100)}]` : ""}`; })].join("\n") || "No jobs yet.",
         })} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
@@ -307,8 +308,8 @@ function Updates({ book, cc, queue }) {
         <b>Company dashboards</b>
         <p className="muted small">Revenue, AdMob and analytics live in Digital Performance 360; intern activity lives in Growth Desk. Add their links in Settings to open them from here.</p>
         <div className="actions">
-          <a className={`ghost sm ${cc.dp360Url ? "" : "disabled"}`} href={cc.dp360Url || undefined} target="_blank" rel="noreferrer">Digital Performance 360</a>
-          <a className={`ghost sm ${cc.growthDeskUrl ? "" : "disabled"}`} href={cc.growthDeskUrl || undefined} target="_blank" rel="noreferrer">Growth Desk</a>
+          <a className="ghost sm" href={dashLink(book, "dp360")} target="_blank" rel="noreferrer">Digital Performance 360</a>
+          <a className={`ghost sm ${dashLink(book, "growth") ? "" : "disabled"}`} href={dashLink(book, "growth") || undefined} target="_blank" rel="noreferrer">Growth Desk</a>
         </div>
       </div>
       <h3 className="sec">Google Play <span className="count">{apps.length}</span></h3>
@@ -357,6 +358,21 @@ function BioToggle({ notify }) {
   }} /> Open with fingerprint / face (the secret code is kept in the phone's secure Keystore)</label>;
 }
 
+// Links to the DP360 and Growth Desk dashboards: taken from your Record Book records when not set by hand.
+export function dashLink(book, which) {
+  const cc = book.settings.commandCenter || {};
+  if (which === "dp360" && cc.dp360Url) return cc.dp360Url;
+  if (which === "growth" && cc.growthDeskUrl) return cc.growthDeskUrl;
+  const re = which === "dp360" ? /digital.?performance|dp360/i : /growth.?desk|social.?media.?tracker/i;
+  for (const r of book.records || []) {
+    if (!re.test(`${r.name} ${r.repo?.url || ""}`)) continue;
+    const v = (r.sync?.vercel || []).find((x) => x.url || x.domains?.length);
+    const u = r.frontend?.url || (v && (v.domains?.find((d) => !d.endsWith(".vercel.app")) ? `https://${v.domains.find((d) => !d.endsWith(".vercel.app"))}` : v.url));
+    if (u) return /^https?:/.test(u) ? u : `https://${u}`;
+  }
+  return which === "dp360" ? "https://digital-performance-360.vercel.app" : "";
+}
+
 function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
   const [f, setF] = useState({ claudeAccount: cc.claudeAccount || "", anthropicKey: "", dp360Url: cc.dp360Url || "", growthDeskUrl: cc.growthDeskUrl || "", autoLock: cc.autoLock || 5 });
   const upd = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -395,8 +411,8 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <label className="chk"><input type="checkbox" checked={cc.voiceOnOpen !== false} onChange={(e) => setCC({ voiceOnOpen: e.target.checked })} /> Start listening as soon as the app opens (works with "Hey Google, open RTL Command Center")</label>
         <label className="chk"><input type="checkbox" checked={cc.voiceGreeting !== false} onChange={(e) => setCC({ voiceGreeting: e.target.checked })} /> Say "Welcome back" when the app opens</label>
         <b>Dashboards</b>
-        <label>Digital Performance 360 link<input value={f.dp360Url} onChange={upd("dp360Url")} placeholder="https://…" inputMode="url" /></label>
-        <label>Growth Desk link<input value={f.growthDeskUrl} onChange={upd("growthDeskUrl")} placeholder="https://…" inputMode="url" /></label>
+        <label>Digital Performance 360 link<input value={f.dp360Url} onChange={upd("dp360Url")} placeholder="Auto: digital-performance-360.vercel.app" inputMode="url" /></label>
+        <label>Growth Desk link<input value={f.growthDeskUrl} onChange={upd("growthDeskUrl")} placeholder="Auto from your Record Book (or paste the link)" inputMode="url" /></label>
         <b>Security</b>
         <label>Auto-lock after (minutes)<input type="number" min={1} max={30} value={f.autoLock} onChange={upd("autoLock")} /></label>
         <button className="primary wide" onClick={save}>Save</button>

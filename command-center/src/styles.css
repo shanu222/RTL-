@@ -1,3 +1,4 @@
+:root { --sai-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)); --sai-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)); --sai-left: 0px; --sai-right: 0px; }
 :root { --bg: #071521; --bg2: #0b1d2a; --card: #102636; --card2: #143047; --line: #1f3d54; --text: #e6f1f8; --muted: #8aa6b8; --brand: #2dd4bf; --ok: #22c55e; --warn: #f59e0b; --danger: #ef4444; --info: #38bdf8; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -22,8 +23,8 @@ input:focus, textarea:focus { border-color: var(--brand); }
 .shell { display: flex; flex-direction: column; height: 100%; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 .top b { display: block; font-size: 16px; } .top small { color: var(--muted); font-size: 12px; }
-.body { flex: 1; overflow-y: auto; padding: 16px 16px calc(150px + env(safe-area-inset-bottom)); }
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); background: #081a26f2; border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); backdrop-filter: blur(10px); }
+.body { flex: 1; overflow-y: auto; padding: 16px 16px calc(150px + var(--sai-bottom)); }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); background: #081a26f2; border-top: 1px solid var(--line); padding: 6px 4px calc(6px + var(--sai-bottom)); backdrop-filter: blur(10px); }
 .tabs button { background: none; border: 0; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; }
 .tabs button span { font-size: 19px; } .tabs button.on { color: var(--brand); }
 
@@ -88,15 +89,15 @@ select { width: 100%; background: var(--bg2); border: 1px solid var(--line); bor
 /* Wider screens (tablets, landscape): keep a readable column */
 .body > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 @media (min-width: 600px) { .team-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tiles { grid-template-columns: repeat(6, 1fr); } }
-@media (max-width: 360px) { .tiles { grid-template-columns: repeat(2, 1fr); } .tabs button { font-size: 10px; } .body { padding: 12px 12px calc(150px + env(safe-area-inset-bottom)); } }
-.top { padding-top: calc(14px + env(safe-area-inset-top)); }
+@media (max-width: 360px) { .tiles { grid-template-columns: repeat(2, 1fr); } .tabs button { font-size: 10px; } .body { padding: 12px 12px calc(150px + var(--sai-bottom)); } }
+.top { padding-top: calc(14px + var(--sai-top)); }
 
 /* Talk button on Home */
 .talk { margin-top: 14px; width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 16px; border: 1px solid #2dd4bf66; background: #062a33cc; color: var(--text); position: relative; z-index: 1; cursor: pointer; }
 .talk b { display: block; font-size: 15px; } .talk small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .talk-mic { flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 21px; background: linear-gradient(135deg, #2dd4bf, #0ea5e9); box-shadow: 0 0 0 0 #2dd4bf66; animation: invite 2.6s ease-out infinite; }
 @keyframes invite { 0% { box-shadow: 0 0 0 0 #2dd4bf66; } 70%, 100% { box-shadow: 0 0 0 14px #2dd4bf00; } }
-.mic-fab { position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%; border: 0; font-size: 24px; background: linear-gradient(135deg, #2dd4bf, #0ea5e9); box-shadow: 0 10px 30px #0009, 0 0 0 4px #071521; z-index: 20; cursor: pointer; }
+.mic-fab { position: fixed; right: 16px; bottom: calc(78px + var(--sai-bottom)); width: 56px; height: 56px; border-radius: 50%; border: 0; font-size: 24px; background: linear-gradient(135deg, #2dd4bf, #0ea5e9); box-shadow: 0 10px 30px #0009, 0 0 0 4px #071521; z-index: 20; cursor: pointer; }
 .toast { z-index: 30; }
 
 /* Opening sequence */
@@ -117,9 +118,9 @@ select { width: 100%; background: var(--bg2); border: 1px solid var(--line); bor
 @keyframes introOut { to { opacity: 0; visibility: hidden; } }
 
 /* Voice stage: the team member steps forward */
-.stage { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; padding: calc(56px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom)); text-align: center; overflow-y: auto;
+.stage { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; padding: calc(56px + var(--sai-top)) 22px calc(24px + var(--sai-bottom)); text-align: center; overflow-y: auto;
   background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--c) 28%, #071521) 0%, #071521 60%); animation: fadeIn .25s both; }
-.stage-x { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 14px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: #0b1d2acc; color: var(--text); font-size: 16px; }
+.stage-x { position: absolute; top: calc(14px + var(--sai-top)); right: 14px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: #0b1d2acc; color: var(--text); font-size: 16px; }
 .stage-face { position: relative; width: 168px; height: 168px; display: grid; place-items: center; margin: 10px 0 14px; animation: stepIn .55s cubic-bezier(.2,1.3,.4,1) both; }
 .face-xl { position: relative; z-index: 1; width: 124px; height: 124px; border-radius: 50%; display: grid; place-items: center; font-size: 52px; font-weight: 800; color: #04202a; background: var(--c);
   box-shadow: 0 0 0 5px #071521, 0 0 0 8px color-mix(in srgb, var(--c) 50%, transparent), 0 20px 60px color-mix(in srgb, var(--c) 45%, transparent); }

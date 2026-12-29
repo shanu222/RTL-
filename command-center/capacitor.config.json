@@ -1,4 +1,21 @@
-{ "appId": "com.rtl.commandcenter", "appName": "RTL Command Center", "webDir": "dist",
-  "server": { "androidScheme": "https" },
-  "android": { "allowMixedContent": false },
-  "plugins": { "StatusBar": { "overlaysWebView": false, "backgroundColor": "#0b1d2a", "style": "DARK" } } }
+{
+  "appId": "com.rtl.commandcenter",
+  "appName": "RTL Command Center",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#0b1d2a",
+      "style": "DARK"
+    },
+    "SystemBars": {
+      "insetsHandling": "css"
+    }
+  }
+}
