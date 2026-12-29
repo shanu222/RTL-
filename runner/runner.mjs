@@ -306,6 +306,7 @@ async function voiceLoop() {
       for (const m of r.messages) {
         cursor = Math.max(cursor, m.id);
         let msg; try { msg = await vault.openSealed(m.data); } catch { continue; }
+        if (msg?.type?.startsWith("login-")) { loginChain = loginChain.then(() => handleLogin(msg)); continue; } // in order: tap, then type
         if (!msg?.id || Date.now() - (msg.at || 0) > 60000) continue;
         log(`🎙 "${String(msg.text).slice(0, 120)}"`);
         const started = Date.now();
@@ -319,6 +320,26 @@ async function voiceLoop() {
     }
   }
 }
+// Sign in from the phone (see login.mjs). Jobs wait while a sign-in session is open.
+let login = null, jobRunning = false, healthRunning = false, loginChain = Promise.resolve();
+const sendPhone = async (o) => rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal(o) } });
+async function handleLogin(msg) {
+  try {
+    if (msg.type === "login-start") {
+      if (jobRunning) return sendPhone({ type: "login-error", sid: msg.sid, error: "A job is using the team browser right now — try again when it finishes." });
+      await login?.end();
+      for (let i = 0; i < 90 && healthRunning; i++) await sleep(1000); // let a running connection check finish first
+      const { startLogin } = await import("./login.mjs");
+      const sid = msg.sid;
+      login = await startLogin({ profileDir: path.join(HERE, "browser-profile"), url: msg.url, log, send: (o) => sendPhone({ ...o, sid }) });
+      login.sid = sid;
+    } else if (login && msg.sid === login.sid) {
+      if (msg.type === "login-input") await login.input(msg);
+      if (msg.type === "login-end") { await login.end(); login = null; log("🔑 Phone sign-in done."); await mutate((b) => { (b.settings.commandCenter ||= {}).healthRequest = new Date().toISOString(); }); }
+    }
+  } catch (e) { log("⚠ phone sign-in:", e.message); await sendPhone({ type: "login-error", sid: msg.sid, error: e.message.slice(0, 200) }).catch(() => {}); }
+}
+for (const sig of ["SIGINT", "SIGHUP", "SIGTERM", "SIGBREAK"]) process.on(sig, async () => { try { await login?.end(); } catch {} process.exit(0); });
 let relocking = null;
 const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
 voiceLoop();
@@ -327,7 +348,9 @@ log(planLoggedIn() ? "Claude: using your Claude plan login on this PC (no extra 
 
 // Connection check (tokens + website sign-ins), on start and whenever the app asks for it.
 const { checkHealth } = await import("./health.mjs");
+
 async function runHealth() {
+  healthRunning = true;
   log("🔎 Checking connections…");
   try {
     const h = await checkHealth({ book, cc: cc(), planLoggedIn, profileDir: path.join(HERE, "browser-profile"), log });
@@ -335,6 +358,7 @@ async function runHealth() {
     const bad = Object.entries(h.items).filter(([, v]) => v.ok === false).map(([k]) => k);
     log(bad.length ? `   Not connected: ${bad.join(", ")}` : "   Everything connected.");
   } catch (e) { log("⚠ connection check:", e.message); }
+  finally { healthRunning = false; }
 }
 let healthDone = false;
 
@@ -345,9 +369,9 @@ for (;;) {
     book = await vault.reload();
     if (Date.now() - lastBeat > 120000) { await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; }); lastBeat = Date.now(); }
     const hr = cc().healthRequest, ha = cc().health?.at;
-    if (!healthDone || (hr && (!ha || hr > ha))) { healthDone = true; await runHealth(); }
+    if (!login?.alive && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
-    if (next) await runJob(next);
+    if (next && !login?.alive) { jobRunning = true; try { await runJob(next); } finally { jobRunning = false; } }
   } catch (e) {
     if (e.status === 401) { log("Session ended — unlocking again."); await relock(); } else log("⚠", e.message);
   }

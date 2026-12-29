@@ -232,3 +232,14 @@ button.busy { position: relative; color: transparent !important; pointer-events:
 button.busy::after { content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #ffffff55; border-top-color: #fff; animation: spin .7s linear infinite; }
 .savebar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 70; background: linear-gradient(90deg, transparent, #2dd4bf, #0ea5e9, transparent); background-size: 200% 100%; animation: savebar 1s linear infinite; }
 @keyframes savebar { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+/* Sign in from phone */
+.rl { position: fixed; inset: 0; z-index: 55; background: #050d16; display: flex; flex-direction: column; padding: calc(10px + var(--sai-top)) 10px calc(10px + var(--sai-bottom)); }
+.rl-top { display: flex; align-items: center; gap: 10px; padding: 4px 4px 10px; } .rl-top small { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-screen { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 14px; background: #0b1622; border: 1px solid var(--line); }
+.rl-screen img { max-width: 100%; max-height: 100%; object-fit: contain; touch-action: manipulation; cursor: pointer; }
+.rl-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--muted); padding: 20px; text-align: center; }
+.spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #2dd4bf33; border-top-color: #2dd4bf; animation: spin .8s linear infinite; }
+.rl-keys { padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.rl-type { display: flex; gap: 6px; } .rl-type input { flex: 1; min-width: 0; }
+.rl-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.signin-btn { margin: 4px 6px 0 0; }

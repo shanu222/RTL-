@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RemoteLogin, { SIGNIN_SITES } from "./RemoteLogin.jsx";
 
 // Everything the team needs, asked for once at the start so no job later stops with "I don't have access".
 // Tokens already saved in the Record Book's Sync page are reused (nothing to type again).
@@ -40,7 +41,8 @@ export default function Access({ book, setCC, notify = () => {} }) {
     if (i.id === "namecheap" && i.ok) return { ...i, checked: { ok: true, detail: `Saved for ${cc.namecheap.user}` } };
     return { ...i, ok: h.ok === true, checked: h };
   });
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(""), [signin, setSignin] = useState(null);
+  if (signin) return <RemoteLogin site={signin} onClose={(ok) => { setSignin(null); if (ok) notify("Signed in? Checking connections on your PC…"); }} />;
   const run = async (id, fn, done) => { setBusy(id); try { const ok = await fn(); if (ok !== false && done) notify(done); } finally { setBusy(""); } };
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
@@ -62,6 +64,8 @@ export default function Access({ book, setCC, notify = () => {} }) {
             <input value={nc.user} onChange={(e) => setNc({ ...nc, user: e.target.value })} placeholder="Namecheap username" autoCapitalize="off" />
             <input type="password" value={nc.apiKey} onChange={(e) => setNc({ ...nc, apiKey: e.target.value })} placeholder="Namecheap API key" />
             <button className={`primary sm ${busy === "nc" ? "busy" : ""}`} disabled={!nc.user || !nc.apiKey || !!busy} onClick={() => run("nc", () => setCC({ namecheap: { user: nc.user.trim(), apiKey: nc.apiKey.trim() } }), "Namecheap saved ✓")}>{busy === "nc" ? "Saving…" : "Save"}</button></div>}
+          {SIGNIN_SITES[i.id] && <button className="ghost xs signin-btn" onClick={() => setSignin(SIGNIN_SITES[i.id])}>📱 Sign in from phone</button>}
+          {i.id === "google" && <button className="ghost xs signin-btn" onClick={() => setSignin(SIGNIN_SITES.flow)}>📱 Open Google Flow</button>}
           {i.input === "google" && <div className="form">
             <textarea rows={3} value={ga} onChange={(e) => setGa(e.target.value)} placeholder={"one email per line, e.g.\nshanu1998end@gmail.com"} />
             <button className={`primary sm ${busy === "ga" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("ga", () => setCC({ googleAccounts: ga.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /@/.test(x)) }), "Google accounts saved ✓")}>{busy === "ga" ? "Saving…" : "Save accounts"}</button></div>}
