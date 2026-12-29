@@ -1,6 +1,7 @@
 // RTL Command Center — PC runner.
 // Picks up the jobs you give the team in the phone app and does them on this PC with Claude (Agent SDK).
-// Your secret code is typed here each time the runner starts; it is never saved. Purchases, publishing,
+// Your secret code is typed once; it is then kept on this PC encrypted with Windows DPAPI (secret.dat) and the
+// runner adds itself to Windows Startup. Delete secret.dat to make it ask again. Purchases, publishing,
 // submitting, sending, deleting and force-pushing always wait for your yes in the phone app.
 import fs from "node:fs";
 import path from "node:path";
@@ -40,11 +41,46 @@ const vault = await import("./rb/vault.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
 const { agentOfJob } = await import("./rb/team.js");
 
+// Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
+// so the runner can start by itself when the PC turns on and re-unlock after the 8-hour server session.
+const SECRET = path.join(HERE, "secret.dat");
+const STARTUP = process.env.APPDATA && path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "RTL Runner.cmd");
+const isWin = process.platform === "win32";
+async function ps(script, input = "") {
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+    { input, encoding: "utf8", env: { ...process.env, RTL_SECRET_FILE: SECRET } });
+  if (r.status !== 0) throw new Error((r.stderr || "PowerShell failed").trim());
+  return r.stdout.trim();
+}
+const saveSecret = (pw) => ps("$p=[Console]::In.ReadLine(); ConvertTo-SecureString $p -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -Path $env:RTL_SECRET_FILE -Encoding ascii", pw + "\n");
+const loadSecret = () => ps("$s=ConvertTo-SecureString (Get-Content -Path $env:RTL_SECRET_FILE -Raw).Trim(); [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))");
+function addToStartup() {
+  if (!STARTUP) return;
+  fs.writeFileSync(STARTUP, `@echo off\r\ncd /d "${HERE}"\r\nstart "RTL Command Center - Runner" /min cmd /k node runner.mjs\r\n`);
+}
+
 let book;
 async function unlock() {
-  const password = await ask("Secret code (not saved): ", true);
+  if (isWin && fs.existsSync(SECRET)) {
+    try {
+      book = await vault.unlock({ user: cfg.user, password: await loadSecret(), totp: "" });
+      log("Unlocked with the code saved on this PC. Waiting for jobs from the phone app…");
+      return;
+    } catch (e) {
+      log("Saved code didn't work (" + (e.message || e) + ") — please type it again.");
+      try { fs.unlinkSync(SECRET); } catch {}
+    }
+  }
+  const password = await ask("Secret code: ", true);
   const totp = await ask("2FA code (press Enter if not turned on): ");
   book = await vault.unlock({ user: cfg.user, password, totp });
+  if (isWin && !totp) {
+    try {
+      await saveSecret(password); addToStartup();
+      log("Code saved on this PC (encrypted to your Windows account). The runner will now start by itself when the PC turns on.");
+    } catch (e) { log("Couldn't save the code on this PC:", e.message); }
+  }
   log("Unlocked. Waiting for jobs from the phone app… (keep this window open; close it to stop)");
 }
 await unlock();
