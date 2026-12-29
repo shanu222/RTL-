@@ -1,3 +1,4 @@
+import { fixGuide } from "./fixguide.js";
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { Badge, sevTone, copyText } from "./ui.jsx";
@@ -36,7 +37,10 @@ export default function SecurityView({ onFindingStatus, book, setBook, persist, 
     { ok: Boolean(book.settings.lastBackupAt && Date.now() - Date.parse(book.settings.lastBackupAt) < 30 * day), label: "Backup in the last 30 days", fix: "Settings" },
   ];
   const allGood = checks.every((c) => c.ok);
-  const makePrivateScript = publicRepos.map((r) => `gh repo edit ${repoKey(r.repo.url)} --visibility private --accept-visibility-change-consequences`).join("\n");
+  // GitHub Pages stops on a private repo (free plan): those repos are left out of the commands and listed separately.
+  const pagesRepos = publicRepos.filter((r) => r.sync?.github?.hasPages);
+  const safeRepos = publicRepos.filter((r) => !r.sync?.github?.hasPages);
+  const makePrivateScript = safeRepos.map((r) => `gh repo edit ${repoKey(r.repo.url)} --visibility private --accept-visibility-change-consequences`).join("\n");
 
   async function connectKey() {
     try {
@@ -97,7 +101,9 @@ export default function SecurityView({ onFindingStatus, book, setBook, persist, 
       {publicRepos.length > 0 && (
         <section className="card">
           <h3>Public repositories <span className="count">{publicRepos.length}</span></h3>
-          <pre className="script">{makePrivateScript}</pre>
+          <p className="small"><Badge tone="ok">Safe to make private</Badge> {safeRepos.length} repo(s): Vercel and Railway keep deploying, Play apps are not affected.</p>
+          {safeRepos.length > 0 && <pre className="script">{makePrivateScript}</pre>}
+          {pagesRepos.length > 0 && <p className="small"><Badge tone="danger">Not safe yet</Badge> {pagesRepos.map((r) => r.name).join(", ")} — a site runs on GitHub Pages; on the free plan it stops when the repo is private. Move the site to Vercel first.</p>}
           <button className="ghost sm" onClick={() => copyText(makePrivateScript, notify)}><Icon name="copy" size={14} />Copy commands</button>
         </section>
       )}
@@ -108,6 +114,7 @@ export default function SecurityView({ onFindingStatus, book, setBook, persist, 
           <div key={f.id} className="finding-row" role="button" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => e.key === "Enter" && onOpen(r.id)}>
             <Badge tone={sevTone(f.severity)}>{f.severity}</Badge><span className="fr-name">{r.name}</span><span className="fr-title">{f.title}</span>
             {f.autoId && <Badge>{f.autoId.startsWith("scan:") ? "Code" : f.autoId.startsWith("infra:") ? "Config" : "Auto"}</Badge>}
+            {(() => { const fg = fixGuide(f, r); return <Badge tone={fg.tone} title={`${fg.effect} ${fg.steps}`}>{fg.label}</Badge>; })()}
             <span className="fr-actions" onClick={(e) => e.stopPropagation()}>
               <button className="ghost sm" onClick={() => onFindingStatus(r.id, f.id, "Accepted risk")} title="Known and accepted — stop counting it">Accept</button>
               <button className="ghost sm" onClick={() => onFindingStatus(r.id, f.id, "Ignored")} title="Not relevant — stop counting it">Ignore</button>

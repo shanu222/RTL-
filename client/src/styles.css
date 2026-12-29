@@ -354,3 +354,4 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .group-tabs .expand-groups { margin-left: auto; border-radius: 9px; padding: 6px 12px; }
 .mlist .group-head, .cards .cards-head { display: flex; }
 .merge-box .btnrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .merge-box select { min-width: 260px; }
+.fixguide { margin: 6px 0 4px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 3px; } .fixguide .badge { margin-right: 6px; } .fixguide p { margin: 0; }

@@ -6,6 +6,7 @@ import { sevRank, isAccount } from "./schema.js";
 import { downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
 import * as uploads from "./uploads.js";
 import { downloadReport } from "./report.js";
+import { fixGuide } from "./fixguide.js";
 
 // Collapsible cards: closed by default; click the heading to open. Open/closed state is kept while you
 // move between records (in memory only), and "Expand all / Collapse all" sets every card at once.
@@ -304,6 +305,9 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
                   </> : <button className="ghost sm" onClick={() => onFindingStatus(f.id, "Open")}>Reopen</button>}
                 </div>}
               </div>
+              {g !== 2 && (() => { const fg = fixGuide(f, r); return (
+                <div className="fixguide"><Badge tone={fg.tone}>{fg.label}</Badge>{fg.safe && <Badge tone="ok">{fg.privacy === "safe" ? "Safe to make private" : "Safe — no effect on live"}</Badge>}{fg.privacy === "not-safe" && <Badge tone="danger">Not safe to make private yet</Badge>}
+                  <p className="small"><b>Effect:</b> {fg.effect}</p><p className="small"><b>How to fix:</b> {fg.steps}</p>{fg.note && <p className="small muted">{fg.note}</p>}</div>); })()}
               {f.detail && <p className="pre">{f.detail}</p>}
             </div>
           );
