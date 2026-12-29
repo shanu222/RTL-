@@ -247,6 +247,16 @@ const repoKey = (s) => {
 const pretty = (n) => n.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const SKIP_VAR = /^(RAILWAY_|VERCEL_|NIXPACKS_)/;
 
+// "Price Alerts – Smart Shopping" (Play) ↔ "Price Alerts" / repo "price-alerts" (GitHub, Vercel).
+const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const head = (x) => norm(String(x || "").split(/\s[-–—:|]\s|[(:|]/)[0]);
+const nameKeys = (r) => [r.name, r.repo?.url?.split("/").pop(), r.frontend?.project?.split("/").pop()].filter(Boolean).flatMap((n) => [norm(n), head(n)]).filter((k) => k.length >= 4);
+export function sameProduct(a, b) {
+  const ka = new Set(nameKeys(a)), kb = nameKeys(b);
+  return kb.some((k) => ka.has(k));
+}
+const hasOwnData = (r) => r.credentials.length || r.socials?.length || r.attachments.length || r.admin.has || r.notes || r.env.some((e) => !e.auto && e.value);
+
 export function applySync(book, data, settings) {
   const next = structuredClone(book);
   next.records = next.records.map(normalize);
@@ -396,6 +406,12 @@ export function applySync(book, data, settings) {
   const pct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
   for (const a of data.play || []) {
     let r = next.records.find((x) => x.android.packageId === a.pkg);
+    // Same product already in the book from GitHub / Vercel (no package yet): attach the Play app to that record.
+    if (!r) {
+      const probe = { name: a.name, repo: {}, frontend: {} };
+      r = next.records.find((x) => !x.android.packageId && sameProduct(x, probe));
+      if (r) { r.android.packageId = a.pkg; touch(r, `linked Google Play app ${a.pkg}`); }
+    }
     if (!r) {
       if (!settings.createNew) continue;
       r = create({ name: a.name, kind: "Android app", status: "Live", android: { packageId: a.pkg, playStatus: "", playUrl: "" }, frontend: { ...blankRecord().frontend, host: "Google Play" } }, "new Play Console app");
@@ -423,6 +439,19 @@ export function applySync(book, data, settings) {
   // Admin panel: fill empty Username / Password / URL from the project's own variables (Railway first, then Vercel).
   for (const r of next.records) fillAdminFromEnv(r, fill, touch, report);
 
+  // Join a Play-only record (made by an earlier sync, no repo) with the web record of the same product.
+  for (const app of [...next.records]) {
+    if (!app.android.packageId || app.repo.url) continue;
+    const web = next.records.find((x) => x !== app && !x.android.packageId && (x.repo.url || x.frontend.url) && sameProduct(x, app));
+    if (!web) continue;
+    if (hasOwnData(app)) { report.conflicts.push(`${app.name} and ${web.name} look like the same product (app + web). Merge them by hand — the app record has your own data.`); continue; }
+    web.android = { ...web.android, ...app.android };
+    const ws = ensureSync(web); if (app.sync?.play) ws.play = app.sync.play;
+    for (const f of app.findings) if (!web.findings.some((x) => x.autoId && x.autoId === f.autoId)) web.findings.push(f);
+    if (app.status === "Live" && ["Repo only", "Draft", "In review"].includes(web.status)) web.status = "Live";
+    next.records = next.records.filter((x) => x !== app);
+    touch(web, `joined with Google Play record "${app.name}" (${app.android.packageId})`);
+  }
   for (const r of next.records) if (r.sync && Object.keys(r.sync).length) r.sync.lastSync = now;
   // A "Repo only" record that now has a running deployment (Vercel / Railway / Cloudflare) becomes Live.
   for (const r of next.records) if (r.status === "Repo only" && r.sync?.lastSync && liveOn(r).length) { touch(r, `Status Repo only → Live (deployed on ${liveOn(r).join(", ")})`); r.status = "Live"; }
