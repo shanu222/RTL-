@@ -9,6 +9,8 @@ import SettingsView from "./SettingsView.jsx";
 import SyncView from "./SyncView.jsx";
 import ProjectWizard from "./ProjectWizard.jsx";
 import { syncMutedToServer } from "./security.js";
+import * as uploads from "./uploads.js";
+import UploadsPanel from "./UploadsPanel.jsx";
 import { fetchAll, applySync, syncConfigured, defaultSyncSettings, reportSummary } from "./sync.js";
 import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security.js";
 import { api as apiCall } from "./api.js";
@@ -32,6 +34,7 @@ export default function App() {
   const searchRef = useRef(null);
   const bookRef = useRef(null);
   bookRef.current = book;
+  const persistRef = useRef(null);
 
   const notify = useCallback((m) => { setToast(m); setTimeout(() => setToast((t) => (t === m ? "" : t)), 4500); }, []);
 
@@ -42,6 +45,7 @@ export default function App() {
   }, []);
 
   const doLock = useCallback(async (msg) => {
+    uploads.cancelAll();
     await vault.lock();
     setBook(null); setView({ name: "list" }); setQuery("");
     setPhase("locked");
@@ -52,8 +56,10 @@ export default function App() {
   useEffect(() => {
     if (phase !== "open") return;
     const ms = (book?.settings?.autoLockMinutes || 5) * 60_000;
-    let timer = setTimeout(() => doLock("Locked after inactivity."), ms);
-    const reset = () => { clearTimeout(timer); timer = setTimeout(() => doLock("Locked after inactivity."), ms); };
+    // Running uploads count as activity, so a long upload isn't cut off by the auto-lock.
+    const fire = () => (uploads.activeCount() ? reset() : doLock("Locked after inactivity."));
+    let timer = setTimeout(fire, ms);
+    const reset = () => { clearTimeout(timer); timer = setTimeout(fire, ms); };
     const evs = ["mousemove", "keydown", "pointerdown", "scroll", "touchstart"];
     evs.forEach((e) => window.addEventListener(e, reset, { passive: true }));
     return () => { clearTimeout(timer); evs.forEach((e) => window.removeEventListener(e, reset)); };
@@ -75,6 +81,7 @@ export default function App() {
       return false;
     }
   }, [notify]);
+  persistRef.current = persist;
 
   const [syncing, setSyncing] = useState(false);
   const [syncLog, setSyncLog] = useState([]);
@@ -144,6 +151,37 @@ export default function App() {
     if (await persist(next)) { bookRef.current = next; setBook(next); return true; }
     return false;
   }
+  // Background uploads and file deletes: apply a change to the newest copy of one record and save it.
+  useEffect(() => {
+    uploads.setMutateHandler(async (recId, fn) => {
+      const cur = bookRef.current;
+      const rec = cur?.records.find((r) => r.id === recId);
+      if (!rec || !persistRef.current) return false;
+      const next = { ...cur, records: cur.records.map((r) => (r.id === recId ? fn(r) : r)) };
+      if (await persistRef.current(next)) { bookRef.current = next; setBook(next); return true; }
+      return false;
+    });
+    return () => uploads.setMutateHandler(null);
+  }, []);
+  // Warn before closing or reloading the tab while files are still uploading.
+  useEffect(() => {
+    const onUnload = (e) => { if (uploads.activeCount()) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, []);
+  // Browser/phone Back moves between pages inside the app instead of leaving it (which would stop uploads).
+  // Only the page name and record id go into browser history — never record contents.
+  useEffect(() => {
+    const onPop = (e) => {
+      const v = e.state?.rtlView;
+      if (!v) return;
+      setView(v.name === "edit" ? (v.id ? { name: "record", id: v.id } : { name: "list" }) : v);
+      setNavOpen(false); window.scrollTo?.(0, 0);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => { if (phase === "open") history.replaceState({ rtlView: { name: "list" } }, ""); }, [phase]);
   // Accept / ignore / reopen a finding. Muted findings stay on the record but leave the counts and e-mails.
   async function setFindingStatus(recId, findingId, status) {
     const cur = bookRef.current, at = new Date().toISOString();
@@ -257,7 +295,10 @@ export default function App() {
   const current = view.id ? records.find((r) => r.id === view.id) : null;
   const totalOpen = records.reduce((n, r) => n + openFindings(r).length, 0);
   const setF = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
-  const go = (v) => { setView(v); setNavOpen(false); window.scrollTo?.(0, 0); };
+  const go = (v) => {
+    setView(v); setNavOpen(false); window.scrollTo?.(0, 0);
+    history.pushState({ rtlView: v.rec ? { name: v.name, id: v.rec.id } : { name: v.name, ...(v.id ? { id: v.id } : {}) } }, "");
+  };
   const nav = [
     { id: "list", label: "Records", icon: "grid", count: records.filter((r) => !isAccount(r)).length },
     { id: "accounts", label: "Accounts", icon: "user", count: records.filter(isAccount).length },
@@ -284,7 +325,7 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <div className="who"><span className="avatar">{(vault.currentUser() || "A").slice(0, 1).toUpperCase()}</span><div><b>{vault.currentUser()}</b><small>Administrator</small></div></div>
-          <button className="btn-ghost w100" onClick={() => doLock()}><Icon name="lock" size={16} /> Lock</button>
+          <button className="btn-ghost w100" onClick={() => { if (!uploads.activeCount() || window.confirm("Files are still uploading. Lock anyway and cancel them?")) doLock(); }}><Icon name="lock" size={16} /> Lock</button>
         </div>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
@@ -407,6 +448,7 @@ export default function App() {
           {view.name === "settings" && <SettingsView book={book} setBook={setBook} persist={persist} notify={notify} />}
         </main>
       </div>
+      <UploadsPanel onOpen={(id) => go({ name: "record", id })} />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

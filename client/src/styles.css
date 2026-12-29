@@ -318,3 +318,11 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .rcard-wrap { position: relative; }
 .rcard-wrap .rcard { width: 100%; height: 100%; }
 .rcard-wrap .reorder { position: absolute; top: 10px; right: 10px; }
+.uploads-panel { position: fixed; right: 18px; bottom: 18px; width: min(360px, calc(100vw - 24px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 55; font-size: 13px; }
+.uploads-panel .up-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.uploads-panel .up-list { max-height: 300px; overflow-y: auto; padding: 4px 12px 8px; }
+.uploads-panel .up-item { padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; } .uploads-panel .up-item:last-child { border-bottom: 0; }
+.uploads-panel .up-row { display: flex; align-items: center; gap: 8px; } .uploads-panel .up-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.uploads-panel .up-sub { font-size: 12px; } .uploads-panel .meter { margin: 0; } .uploads-panel .up-item.cancelled .up-name { color: var(--muted); }
+.uploads-panel .linkish { background: none; border: 0; padding: 0; color: var(--brand-600); cursor: pointer; font: inherit; }
+@media (max-width: 640px) { .uploads-panel { right: 12px; bottom: 12px; } }

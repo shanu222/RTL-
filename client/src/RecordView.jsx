@@ -3,7 +3,8 @@ import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone, copyText } fro
 const fmtPct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
 import Icon from "./icons.jsx";
 import { sevRank, isAccount } from "./schema.js";
-import { uploadFile, downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
+import { downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
+import * as uploads from "./uploads.js";
 import { downloadReport } from "./report.js";
 
 function FilesCard({ r, notify, onUpdate }) {
@@ -11,20 +12,15 @@ function FilesCard({ r, notify, onUpdate }) {
   const [busy, setBusy] = useState(null); // { label, pct }
   useEffect(() => { storageStatus().then(setStatus).catch(() => setStatus({ enabled: false })); }, []);
 
-  async function onPick(e) {
+  const [jobs, setJobs] = useState([]);
+  useEffect(() => uploads.subscribe((all) => setJobs(all.filter((j) => j.recId === r.id && ["queued", "uploading", "saving", "error"].includes(j.state)))), [r.id]);
+  // Uploads run in the background queue: you can pick more files any time and leave this page.
+  function onPick(e) {
     const files = [...(e.target.files || [])];
     e.target.value = "";
-    let rec = r;
-    for (const f of files) {
-      try {
-        setBusy({ label: `Encrypting & uploading ${f.name}`, pct: 0 });
-        const meta = await uploadFile(f, (p) => setBusy({ label: `Encrypting & uploading ${f.name}`, pct: p }));
-        rec = { ...rec, attachments: [...rec.attachments, meta], updatedAt: new Date().toISOString() };
-        if (!(await onUpdate(rec))) { await deleteFile(meta).catch(() => {}); break; }
-        notify(`${f.name} uploaded.`);
-      } catch (ex) { notify(ex.message); break; }
-    }
-    setBusy(null);
+    if (!files.length) return;
+    uploads.enqueue(r.id, r.name, files);
+    notify(files.length === 1 ? `Uploading ${files[0].name} — you can leave this page.` : `Uploading ${files.length} files — you can leave this page.`);
   }
   async function onDownload(a) {
     try {
@@ -37,14 +33,13 @@ function FilesCard({ r, notify, onUpdate }) {
   }
   async function onRemove(a) {
     if (!window.confirm(`Delete ${a.name} permanently from storage?`)) return;
-    const rec = { ...r, attachments: r.attachments.filter((x) => x.id !== a.id), updatedAt: new Date().toISOString() };
-    if (await onUpdate(rec)) { await deleteFile(a).catch(() => {}); notify("File deleted."); }
+    if (await uploads.mutate(r.id, (cur) => ({ ...cur, attachments: cur.attachments.filter((x) => x.id !== a.id), updatedAt: new Date().toISOString() }))) { await deleteFile(a).catch(() => {}); notify("File deleted."); }
   }
 
   return (
     <section className="card">
       <div className="card-head"><h3>Files <span className="count">{r.attachments.length || ""}</span></h3>
-        {status?.enabled !== false && <label className={`ghost sm filebtn ${busy ? "disabled" : ""}`}><Icon name="upload" size={14} />Upload<input type="file" multiple hidden disabled={!!busy} onChange={onPick} /></label>}</div>
+        {status?.enabled !== false && <label className="ghost sm filebtn"><Icon name="upload" size={14} />Upload files<input type="file" multiple hidden onChange={onPick} /></label>}</div>
       {!r.attachments.length && <p className="muted small">Encrypted keystores, archives and documents.</p>}
       {r.attachments.map((a) => (
         <div key={a.id} className="hist">
@@ -55,6 +50,13 @@ function FilesCard({ r, notify, onUpdate }) {
         </div>
       ))}
 
+      {jobs.map((j) => (
+        <div key={j.key} className="progress">
+          <span>{j.state === "error" ? <span className="error">{j.name} — {j.error}</span> : `${j.state === "queued" ? "Waiting" : j.state === "saving" ? "Saving" : "Encrypting & uploading"} ${j.name} — ${Math.round(j.pct * 100)}%`}
+            {j.state !== "error" && j.state !== "saving" && <button className="ghost sm" style={{ marginLeft: 8 }} onClick={() => uploads.cancel(j.key)}>Cancel</button>}</span>
+          {j.state !== "error" && <div className="meter"><div className="good" style={{ width: `${j.pct * 100}%` }} /></div>}
+        </div>
+      ))}
       {busy && <div className="progress"><span>{busy.label} — {Math.round(busy.pct * 100)}%</span><div className="meter"><div className="good" style={{ width: `${busy.pct * 100}%` }} /></div></div>}
       {status?.enabled === false
         ? <p className="error small">File storage is not configured.</p>

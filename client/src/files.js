@@ -13,25 +13,41 @@ const aad = (id, n, total) => te.encode(`rtl-file/v1:${id}:${n}:${total}`);
 export const storageStatus = () => api("/api/files/status");
 
 async function pool(count, limit, worker) {
-  let next = 0;
-  const run = async () => { while (next < count) { const i = next++; await worker(i); } };
+  let next = 0, failed = false;
+  const run = async () => {
+    while (!failed && next < count) { const i = next++; try { await worker(i); } catch (e) { failed = true; throw e; } }
+  };
   await Promise.all(Array.from({ length: Math.min(limit, count) }, run));
 }
 
-export async function uploadFile(file, onProgress = () => {}) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Retry a chunk on network errors, rate limits and server errors (not on auth/validation errors).
+async function putChunk(path, body, isCancelled) {
+  for (let attempt = 0; ; attempt++) {
+    if (isCancelled()) throw new Error("Upload cancelled.");
+    try { return await rawFetch(path, { method: "PUT", body }); }
+    catch (e) {
+      const retry = e.status === undefined || e.status === 429 || e.status >= 500;
+      if (!retry || attempt >= 4) throw e;
+      await sleep(1000 * 2 ** attempt);
+    }
+  }
+}
+
+export async function uploadFile(file, onProgress = () => {}, { id = crypto.randomUUID(), isCancelled = () => false } = {}) {
   if (file.size > MAX_FILE) throw new Error("Files up to 2 GB are supported. Split larger archives.");
-  const id = crypto.randomUUID();
   const keyRaw = crypto.getRandomValues(new Uint8Array(32));
   const key = await subtle.importKey("raw", keyRaw, "AES-GCM", false, ["encrypt"]);
   const total = Math.max(1, Math.ceil(file.size / CHUNK));
   let done = 0;
   await pool(total, 3, async (n) => {
+    if (isCancelled()) throw new Error("Upload cancelled.");
     const plain = await file.slice(n * CHUNK, (n + 1) * CHUNK).arrayBuffer();
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = new Uint8Array(await subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad(id, n, total) }, key, plain));
     const body = new Uint8Array(12 + ct.length);
     body.set(iv); body.set(ct, 12);
-    await rawFetch(`/api/files/${id}/${n}`, { method: "PUT", body });
+    await putChunk(`/api/files/${id}/${n}`, body, isCancelled);
     onProgress(++done / total);
   });
   return { id, name: file.name, size: file.size, type: file.type || "application/octet-stream", chunks: total,
@@ -52,6 +68,7 @@ export async function downloadFile(meta, onProgress = () => {}) {
   return new Blob(parts, { type: meta.type });
 }
 
+export const chunkCount = (size) => Math.max(1, Math.ceil(size / CHUNK));
 export const deleteFile = (meta) => api(`/api/files/${meta.id}?chunks=${meta.chunks}`, { method: "DELETE" });
 
 export function formatSize(n) {
