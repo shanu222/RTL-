@@ -344,3 +344,5 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .rtable tr.group-row:hover td { background: var(--surface-2); }
 .group-head { margin: 14px 2px 6px; font-size: 13px; font-weight: 600; color: var(--text); } .mlist .group-head:first-child { margin-top: 0; }
 .cards .cards-head { grid-column: 1 / -1; margin: 6px 2px 0; }
+.rtable small.block, .cell small.block { display: block; width: auto; margin-top: 3px; font-size: 12px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }

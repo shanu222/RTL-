@@ -56,12 +56,29 @@ export const isMuted = (f) => f.status === "Accepted risk" || f.status === "Igno
 export const mutedFindings = (r) => r.findings.filter(isMuted);
 const ACCOUNT_KINDS = ["Company / brand", "Social media", "Infrastructure"];
 /** Accounts (Cloudflare, Firebase, social profiles…) are kept apart from repos and apps. */
-// Records page sections: mobile apps (Android / Google Play), web apps without a mobile app, and everything else.
-export const GROUPS = ["Mobile apps", "Web apps", "Other"];
-export const groupOf = (r) =>
-  r.kind === "Android app" || r.android?.packageId || r.android?.playStatus ? "Mobile apps"
-  : ["Web app", "Website", "Game", "Internal tool"].includes(r.kind) || (r.kind === "Other" && r.frontend?.url) ? "Web apps"
-  : "Other";
+// Records page: what each project is (platform) and whether it is deployed anywhere (live).
+export const GROUPS = ["Web app + App", "Web app only", "App only", "Other"];
+const WEB_KINDS = ["Web app", "Website", "Game", "Internal tool"];
+export const hasApp = (r) => r.kind === "Android app" || !!(r.android?.packageId || r.android?.playStatus);
+export const hasWeb = (r) => WEB_KINDS.includes(r.kind) || (["Android app", "Other"].includes(r.kind) && !!(r.frontend?.url || r.sync?.vercel?.length || r.sync?.pages?.length));
+export const groupOf = (r) => (hasApp(r) && hasWeb(r) ? "Web app + App" : hasApp(r) ? "App only" : hasWeb(r) ? "Web app only" : "Other");
+// Where it runs. After a sync, only real deployments count (a Vercel project with no deployment is not live);
+// before any sync, the URLs typed into the record are used.
+export function liveOn(r) {
+  const s = r.sync || {};
+  if (s.lastSync) {
+    const on = [];
+    if ((s.vercel || []).some((v) => v.state && v.state !== "ERROR")) on.push("Vercel");
+    if ((s.railway || []).some((v) => v.status && !/FAIL|CRASH|REMOVED/.test(v.status))) on.push("Railway");
+    if ((s.pages || []).some((p) => p.status !== "failure")) on.push("Cloudflare");
+    if (on.length) return on;
+  }
+  const on = [];
+  if (r.frontend?.url) on.push(r.frontend.host && r.frontend.host !== "None" ? r.frontend.host : "Web");
+  if (r.backend?.has && r.backend?.url) on.push(r.backend.host || "Backend");
+  return [...new Set(on)];
+}
+export const isLive = (r) => liveOn(r).length > 0;
 export const isAccount = (r) => ACCOUNT_KINDS.includes(r.kind) || !(r.repo.url || r.frontend.url || r.backend.url || r.android.packageId);
 export const openFindings = (r) => r.findings.filter((f) => f.status === "Open" || f.status === "In progress");
 export function worstSeverity(r) {

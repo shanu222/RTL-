@@ -16,7 +16,7 @@ import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -25,7 +25,7 @@ export default function App() {
   const [view, setView] = useState({ name: "list" });
   const [query, setQuery] = useState("");
   const [inclSecrets, setInclSecrets] = useState(false);
-  const [filters, setFilters] = useState({ kind: "", status: "", owner: "", admin: "", attention: false, pub: false });
+  const [filters, setFilters] = useState({ kind: "", status: "", owner: "", admin: "", live: "", attention: false, pub: false });
   const [sort, setSortState] = useState("order");
   const [toast, setToast] = useState("");
   const [navOpen, setNavOpen] = useState(false);
@@ -215,6 +215,7 @@ export default function App() {
       (!filters.status || r.status === filters.status) &&
       (!filters.owner || r.owner === filters.owner) &&
       (!filters.admin || (filters.admin === "yes") === r.admin.has) &&
+      (!filters.live || (filters.live === "live") === isLive(r)) &&
       (!filters.attention || openFindings(r).length > 0) &&
       (!filters.pub || r.repo.visibility === "Public"));
     const by = {
@@ -356,7 +357,8 @@ export default function App() {
                 <button className="btn-primary" onClick={() => go({ name: "wizard" })}><Icon name="plus" size={16} /><span className="hide-mobile">New project</span><span className="only-mobile-inline">Project</span></button></div>
               {!inAccounts && <div className="kpis">
                 {stat("Total", pool.length)}
-                {stat("Live", pool.filter((r) => r.status === "Live").length, "ok")}
+                {stat("Live (deployed)", pool.filter(isLive).length, "ok")}
+                {stat("Repo only", pool.filter((r) => !isLive(r) && r.repo.url).length)}
                 {stat("Open issues", poolOpen, poolOpen ? "bad" : "ok")}
                 {stat("Public repos", pool.filter((r) => r.repo.visibility === "Public").length, pool.some((r) => r.repo.visibility === "Public") ? "warn" : "ok")}
               </div>}
@@ -373,9 +375,10 @@ export default function App() {
                 <select value={filters.status} onChange={(e) => setF("status", e.target.value)}><option value="">All statuses</option>{STATUSES.filter((k) => records.some((r) => r.status === k)).map((k) => <option key={k}>{k}</option>)}</select>
                 <select value={filters.owner} onChange={(e) => setF("owner", e.target.value)}><option value="">All owners</option>{OWNERS.filter((k) => records.some((r) => r.owner === k)).map((k) => <option key={k}>{k}</option>)}</select>
                 <select value={filters.admin} onChange={(e) => setF("admin", e.target.value)}><option value="">Admin: any</option><option value="yes">Has admin</option><option value="no">No admin</option></select>
+                {!inAccounts && <select value={filters.live} onChange={(e) => setF("live", e.target.value)}><option value="">Live + repo only</option><option value="live">Live</option><option value="repo">Repo only (not deployed)</option></select>}
                 <button className={`chip ${filters.attention ? "on" : ""}`} onClick={() => setF("attention", !filters.attention)}>Has issues</button>
                 <button className={`chip ${filters.pub ? "on" : ""}`} onClick={() => setF("pub", !filters.pub)}>Public repo</button>
-                {activeFilters > 0 && <button className="link" onClick={() => setFilters({ kind: "", status: "", owner: "", admin: "", attention: false, pub: false })}>Clear</button>}
+                {activeFilters > 0 && <button className="link" onClick={() => setFilters({ kind: "", status: "", owner: "", admin: "", live: "", attention: false, pub: false })}>Clear</button>}
                 <div className="spacer" />
                 <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="order">Sort: My order</option><option value="name">Sort: Name</option><option value="updated">Sort: Updated</option><option value="risk">Sort: Risk</option></select>
                 <div className="seg hide-mobile">
@@ -391,7 +394,7 @@ export default function App() {
               ) : layout === "table" ? (<>
                 <div className="table-wrap">
                   <table className="rtable">
-                    <thead><tr>{sort === "order" && <th className="th-order" aria-label="Order" />}<th>Name</th><th>Type</th><th>Status</th><th className="hide-md">Hosting</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
+                    <thead><tr>{sort === "order" && <th className="th-order" aria-label="Order" />}<th>Name</th><th>Platform</th><th>Live</th><th>Status</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
                     <tbody>
                       {shown.map((r, i) => {
                         const ws = worstSeverity(r), n = openFindings(r).length, gs = groupStart(i);
@@ -400,9 +403,9 @@ export default function App() {
                           <tr onClick={() => go({ name: "record", id: r.id })}>
                             {sort === "order" && <td className="td-order"><Reorder r={r} i={i} /></td>}
                             <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
-                            <td>{r.kind}</td>
+                            <td>{groupOf(r)}<small className="muted block">{r.kind}</small></td>
+                            <td>{isLive(r) ? <><Badge tone="ok">Live</Badge><small className="muted block">{liveOn(r).join(", ")}</small></> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : <span className="muted">—</span>}</td>
                             <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
-                            <td className="hide-md">{[r.frontend.url && r.frontend.host !== "None" && r.frontend.host, r.backend.has && r.backend.host].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ") || "—"}</td>
                             <td className="hide-md">{r.repo.url ? <Badge tone={r.repo.visibility === "Public" ? "warn" : "neutral"}>{r.repo.visibility}</Badge> : "—"}</td>
                             <td>{n ? <Badge tone={sevTone(ws)}>{n} · {ws}</Badge> : <span className="ok-text">None</span>}</td>
                             <td className="hide-md muted">{new Date(r.updatedAt).toLocaleDateString()}</td>
@@ -423,7 +426,7 @@ export default function App() {
                       <div className="mrow-wrap">
                         <button className="mrow" onClick={() => go({ name: "record", id: r.id })}>
                           <span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span>
-                          <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{r.status} · {r.kind}</small></span>
+                          <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{isLive(r) ? `Live · ${liveOn(r).join(", ")}` : r.repo.url ? "Repo only" : r.status} · {groupOf(r)}</small></span>
                           {n > 0 && <Badge tone={sevTone(ws)}>{n}</Badge>}
                           {sort !== "order" && <Icon name="chevron" size={16} className="muted" />}
                         </button>
@@ -442,8 +445,8 @@ export default function App() {
                       {gs && <h4 className="group-head cards-head">{gs} <span className="count">{groupCount(gs)}</span></h4>}
                       <div className="rcard-wrap">
                         <button className="rcard" onClick={() => go({ name: "record", id: r.id })}>
-                          <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.kind}</small></div></div>
-                          <div className="rc-meta"><Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
+                          <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{groupOf(r)} · {r.kind}</small></div></div>
+                          <div className="rc-meta">{isLive(r) ? <Badge tone="ok">Live · {liveOn(r).join(", ")}</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : null}<Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
                         </button>
                         <Reorder r={r} i={i} compact />
                       </div>
