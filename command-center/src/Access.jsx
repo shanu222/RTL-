@@ -32,8 +32,16 @@ export function healthOf(cc, id) {
   return { ok: parts.every((p) => p.ok === true) ? true : parts.some((p) => p.ok === false) ? false : null, detail: parts.map((p) => p.detail).join(" · ") };
 }
 
-export default function Access({ book, setCC }) {
-  const cc = book.settings.commandCenter || {}, items = accessItems(book).map((i) => { const h = healthOf(cc, i.id); return h ? { ...i, ok: h.ok === true, checked: h } : i; });
+export default function Access({ book, setCC, notify = () => {} }) {
+  const cc = book.settings.commandCenter || {};
+  const items = accessItems(book).map((i) => {
+    const h = healthOf(cc, i.id);
+    if (!h) return i;
+    if (i.id === "namecheap" && i.ok) return { ...i, checked: { ok: true, detail: `Saved for ${cc.namecheap.user}` } };
+    return { ...i, ok: h.ok === true, checked: h };
+  });
+  const [busy, setBusy] = useState("");
+  const run = async (id, fn, done) => { setBusy(id); try { const ok = await fn(); if (ok !== false && done) notify(done); } finally { setBusy(""); } };
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
   const [ga, setGa] = useState((cc.googleAccounts || []).join("\n"));
@@ -42,7 +50,7 @@ export default function Access({ book, setCC }) {
   return (
     <>
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
-      <button className="primary wide" disabled={asked} onClick={() => setCC({ healthRequest: new Date().toISOString() })}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
+      <button className={`primary wide ${asked || busy === "hc" ? "busy" : ""}`} disabled={asked || !!busy} onClick={() => run("hc", () => setCC({ healthRequest: new Date().toISOString() }), "Asked your PC to check — results in about a minute")}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
       {cc.health?.at && <p className="muted small">Last checked by your PC: {new Date(cc.health.at).toLocaleString()}</p>}
       <p className="muted small">Give everything once. Website sign-ins: on the PC double-click "Sign in to websites.bat" — it opens the team's browser with every site in tabs; you type passwords there yourself.</p>
       {items.map((i) => (
@@ -53,11 +61,11 @@ export default function Access({ book, setCC }) {
           {i.input === "namecheap" && !i.ok && <div className="form">
             <input value={nc.user} onChange={(e) => setNc({ ...nc, user: e.target.value })} placeholder="Namecheap username" autoCapitalize="off" />
             <input type="password" value={nc.apiKey} onChange={(e) => setNc({ ...nc, apiKey: e.target.value })} placeholder="Namecheap API key" />
-            <button className="primary sm" disabled={!nc.user || !nc.apiKey} onClick={() => setCC({ namecheap: { user: nc.user.trim(), apiKey: nc.apiKey.trim() } })}>Save</button></div>}
+            <button className={`primary sm ${busy === "nc" ? "busy" : ""}`} disabled={!nc.user || !nc.apiKey || !!busy} onClick={() => run("nc", () => setCC({ namecheap: { user: nc.user.trim(), apiKey: nc.apiKey.trim() } }), "Namecheap saved ✓")}>{busy === "nc" ? "Saving…" : "Save"}</button></div>}
           {i.input === "google" && <div className="form">
             <textarea rows={3} value={ga} onChange={(e) => setGa(e.target.value)} placeholder={"one email per line, e.g.\nshanu1998end@gmail.com"} />
-            <button className="primary sm" onClick={() => setCC({ googleAccounts: ga.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /@/.test(x)) })}>Save accounts</button></div>}
-          {["play", "meta", "youtube", "gmail", "drive", "secp", "canva"].includes(i.id) && <button className="ghost xs" onClick={() => mark(i.id, !cc.accessDone?.[i.id])}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
+            <button className={`primary sm ${busy === "ga" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("ga", () => setCC({ googleAccounts: ga.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /@/.test(x)) }), "Google accounts saved ✓")}>{busy === "ga" ? "Saving…" : "Save accounts"}</button></div>}
+          {["play", "meta", "youtube", "gmail", "drive", "secp", "canva"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
         </div>))}
     </>
   );

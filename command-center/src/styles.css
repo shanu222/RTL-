@@ -224,3 +224,11 @@ select { width: 100%; background: var(--bg2); border: 1px solid var(--line); bor
 @media (prefers-reduced-motion: reduce) { .stars, .orbit span { animation: none !important; } }
 .ok-t { color: #34d399; } .bad-t { color: #f87171; }
 .outs { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; } .outs .link { font-size: 13.5px; }
+/* Every button reacts when pressed; async ones show a spinner while they work */
+button { transition: transform .08s ease, filter .15s ease, opacity .15s ease; -webkit-tap-highlight-color: transparent; }
+button:active:not(:disabled) { transform: scale(.96); filter: brightness(1.15); }
+button:disabled { opacity: .55; }
+button.busy { position: relative; color: transparent !important; pointer-events: none; }
+button.busy::after { content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #ffffff55; border-top-color: #fff; animation: spin .7s linear infinite; }
+.savebar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 70; background: linear-gradient(90deg, transparent, #2dd4bf, #0ea5e9, transparent); background-size: 200% 100%; animation: savebar 1s linear infinite; }
+@keyframes savebar { from { background-position: 100% 0; } to { background-position: -100% 0; } }

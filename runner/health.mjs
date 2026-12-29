@@ -42,9 +42,14 @@ async function tokens(sync, cc, planLoggedIn) {
     }),
     t("cloudflare", async () => {
       if (!sync.cloudflare?.token) return { ok: false, detail: "No token in Record Book → Sync" };
-      const r = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: `Bearer ${sync.cloudflare.token}` } });
-      const j = await r.json().catch(() => ({}));
-      return j?.success ? { ok: true, detail: "Token active" } : { ok: false, detail: "Cloudflare token not accepted" };
+      // User tokens verify at /user/tokens/verify, account-owned tokens at /accounts/<id>/tokens/verify;
+      // as a last check, a real read (list accounts) — the same kind of call Sync makes.
+      const H = { Authorization: `Bearer ${sync.cloudflare.token}` }, cf = (u) => fetch(`https://api.cloudflare.com/client/v4${u}`, { headers: H }).then((r) => r.json()).catch(() => ({}));
+      if ((await cf("/user/tokens/verify"))?.success) return { ok: true, detail: "Token active" };
+      if (sync.cloudflare.accountId && (await cf(`/accounts/${sync.cloudflare.accountId}/tokens/verify`))?.success) return { ok: true, detail: "Account token active" };
+      const acc = await cf("/accounts?per_page=1");
+      if (acc?.success) return { ok: true, detail: `Token works (${acc.result?.[0]?.name || "account"})` };
+      return { ok: false, detail: `Cloudflare didn't accept the token${acc?.errors?.[0]?.message ? `: ${acc.errors[0].message}` : ""} — make a new API token in Cloudflare and paste it in Record Book → Sync` };
     }),
     t("namecheap", async () => cc.namecheap?.apiKey ? { ok: true, detail: `Saved for ${cc.namecheap.user}` } : { ok: false, detail: "Add username + API key on this page" }),
   ]);

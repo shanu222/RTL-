@@ -38,6 +38,7 @@ export default function App() {
   const [phase, setPhase] = useState(server ? "locked" : "setup");
   const [book, setBook] = useState(null);
   const [tab, setTab] = useState("home");
+  const [saving, setSaving] = useState(0);
   const [intro, setIntro] = useState(false), [voice, setVoice] = useState(false), [teamSel, setTeamSel] = useState(null);
   const [toast, setToast] = useState("");
   const bookRef = useRef(null); bookRef.current = book;
@@ -68,12 +69,13 @@ export default function App() {
   }, [phase]);
 
   async function persist(next) {
+    setSaving((n) => n + 1);
     try { await vault.save(next); setBook(next); return true; }
     catch (e) {
       if (e.status === 401) { lock("Session ended — unlock again."); return false; }
       if (e.status === 409) { const fresh = await vault.reload(); setBook(fresh); notify("Updated on another device — reloaded. Try again."); return false; }
       notify(e.message); return false;
-    }
+    } finally { setSaving((n) => Math.max(0, n - 1)); }
   }
   const cc = book?.settings?.commandCenter || {};
   CUSTOM = cc.customAgents || [];
@@ -94,6 +96,7 @@ export default function App() {
 
   return (
     <div className="shell">
+      {saving > 0 && <div className="savebar" role="status" aria-label="Saving" />}
       {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false && cc.voiceOnOpen === false} onDone={() => { setIntro(false); if (cc.voiceOnOpen !== false) setVoice("auto"); }} />}
       <VoiceStage open={!!voice} startWith={typeof voice === "string" && voice !== "auto" ? voice : null} greet={voice === "auto"} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
         queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
@@ -113,7 +116,7 @@ export default function App() {
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
-        {tab === "access" && <Access book={book} setCC={setCC} />}
+        {tab === "access" && <Access book={book} setCC={setCC} notify={notify} />}
         {tab === "set" && <Settings goAccess={() => setTab("access")} cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
       </main>
       <nav className="tabs">
