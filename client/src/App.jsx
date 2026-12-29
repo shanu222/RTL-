@@ -16,7 +16,7 @@ import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, isEmptyRepo, mergeRecords, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, isEmptyRepo, mergeRecords, playState, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -236,6 +236,7 @@ export default function App() {
     return [...list].sort((a, b) => gi(a) - gi(b) || (by || byOrder)(a, b));
   }, [pool, query, inclSecrets, filters, sort, byOrder, group, inAccounts]);
   // Section heading before the first record of each group (Records page only).
+  const hasWebPlatform = (r) => ["Web app + App", "Web app only"].includes(platformOf(r));
   const groupStart = (i) => !inAccounts && (i === 0 || groupOf(shown[i - 1]) !== groupOf(shown[i])) ? groupOf(shown[i]) : null;
   const groupCount = (g) => shown.filter((r) => groupOf(r) === g).length;
   // Sections open and close like folders (closed at first). While searching, every section opens.
@@ -375,7 +376,8 @@ export default function App() {
                 <button className="btn-primary" onClick={() => go({ name: "wizard" })}><Icon name="plus" size={16} /><span className="hide-mobile">New project</span><span className="only-mobile-inline">Project</span></button></div>
               {!inAccounts && <div className="kpis">
                 {stat("Total", pool.length)}
-                {stat("Live (deployed)", pool.filter(isLive).length, "ok")}
+                {stat("Live on web", pool.filter(isLive).length, "ok")}
+                {stat("Live on Play", pool.filter((r) => playState(r)?.label === "Live on Play").length, "ok")}
                 {stat("Repo only", pool.filter((r) => groupOf(r) === "Repo only").length)}
                 {stat("Empty repos", pool.filter((r) => groupOf(r) === "Empty repos").length)}
                 {stat("Open issues", poolOpen, poolOpen ? "bad" : "ok")}
@@ -414,7 +416,7 @@ export default function App() {
               ) : layout === "table" ? (<>
                 <div className="table-wrap">
                   <table className="rtable">
-                    <thead><tr>{sort === "order" && <th className="th-order" aria-label="Order" />}<th>Name</th><th>Platform</th><th>Live</th><th>Status</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
+                    <thead><tr>{sort === "order" && <th className="th-order" aria-label="Order" />}<th>Name</th><th>Platform</th><th title="Running on Vercel, Railway or Cloudflare (from the last sync)">Web (Vercel / Railway)</th><th title="Google Play state (from the last sync)">Android (Play)</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
                     <tbody>
                       {shown.map((r, i) => {
                         const ws = worstSeverity(r), n = openFindings(r).length, gs = groupStart(i);
@@ -424,8 +426,8 @@ export default function App() {
                             {sort === "order" && <td className="td-order"><Reorder r={r} i={i} /></td>}
                             <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
                             <td>{platformOf(r)}<small className="muted block">{r.kind}</small></td>
-                            <td>{isLive(r) ? <><Badge tone="ok">Live</Badge><small className="muted block">{liveOn(r).join(", ")}</small></> : isEmptyRepo(r) ? <Badge tone="neutral">Empty repo</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : <span className="muted">—</span>}</td>
-                            <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
+                            <td>{isLive(r) ? <><Badge tone="ok">Live</Badge><small className="muted block">on {liveOn(r).join(", ")}</small></> : hasWebPlatform(r) && !r.repo.url ? <Badge tone="neutral">Not deployed</Badge> : isEmptyRepo(r) ? <Badge tone="neutral">Empty repo</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : <span className="muted">—</span>}</td>
+                            <td>{playState(r) ? <Badge tone={playState(r).tone}>{playState(r).label}</Badge> : <span className="muted">No app</span>}</td>
                             <td className="hide-md">{r.repo.url ? <Badge tone={r.repo.visibility === "Public" ? "warn" : "neutral"}>{r.repo.visibility}</Badge> : "—"}</td>
                             <td>{n ? <Badge tone={sevTone(ws)}>{n} · {ws}</Badge> : <span className="ok-text">None</span>}</td>
                             <td className="hide-md muted">{new Date(r.updatedAt).toLocaleDateString()}</td>
@@ -466,7 +468,7 @@ export default function App() {
                       {groupOpen(groupOf(r)) && <div className="rcard-wrap">
                         <button className="rcard" onClick={() => go({ name: "record", id: r.id })}>
                           <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{platformOf(r)} · {r.kind}</small></div></div>
-                          <div className="rc-meta">{isLive(r) ? <Badge tone="ok">Live · {liveOn(r).join(", ")}</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : null}<Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
+                          <div className="rc-meta">{isLive(r) ? <Badge tone="ok">Live · {liveOn(r).join(", ")}</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : null}{playState(r) && <Badge tone={playState(r).tone}>{playState(r).label}</Badge>}{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
                         </button>
                         <Reorder r={r} i={i} compact />
                       </div>}

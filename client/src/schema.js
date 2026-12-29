@@ -105,21 +105,33 @@ export const onPlay = (r) => hasApp(r) && (/production/i.test(r.android?.playSta
 // An empty repo (no code pushed: GitHub reports size 0) that isn't deployed goes to "Empty repos".
 export const isEmptyRepo = (r) => r.sync?.github?.empty === true;
 export const groupOf = (r) => (isLive(r) || onPlay(r) ? platformOf(r) : isEmptyRepo(r) ? "Empty repos" : r.repo?.url ? "Repo only" : platformOf(r));
-// Where it runs. After a sync, only real deployments count (a Vercel project with no deployment is not live);
-// before any sync, the URLs typed into the record are used.
+// Where the web app / backend runs. After a sync only real, running deployments count: a deleted or paused Vercel
+// project, or one with no successful deployment, is not live. Before any sync, the URLs typed into the record are used.
+const SYNCED_HOSTS = ["Vercel", "Railway", "Cloudflare", "Google Play", "None", ""];
 export function liveOn(r) {
   const s = r.sync || {};
   if (s.lastSync) {
     const on = [];
-    if ((s.vercel || []).some((v) => v.state && v.state !== "ERROR")) on.push("Vercel");
-    if ((s.railway || []).some((v) => v.status && !/FAIL|CRASH|REMOVED/.test(v.status))) on.push("Railway");
-    if ((s.pages || []).some((p) => p.status !== "failure")) on.push("Cloudflare");
-    if (on.length) return on;
+    if ((s.vercel || []).some((v) => v.state === "READY" && !v.paused)) on.push("Vercel");
+    if ((s.railway || []).some((v) => /SUCCESS|DEPLOYING|BUILDING/.test(v.status || ""))) on.push("Railway");
+    if ((s.pages || []).some((p) => p.status === "success")) on.push("Cloudflare");
+    if (r.frontend?.url && !SYNCED_HOSTS.includes(r.frontend.host)) on.push(r.frontend.host);
+    return on;
   }
   const on = [];
-  if (r.frontend?.url) on.push(r.frontend.host && r.frontend.host !== "None" ? r.frontend.host : "Web");
+  if (r.frontend?.url && r.frontend.host !== "Google Play") on.push(r.frontend.host && r.frontend.host !== "None" ? r.frontend.host : "Web");
   if (r.backend?.has && r.backend?.url) on.push(r.backend.host || "Backend");
   return [...new Set(on)];
+}
+// Google Play state for the "Android (Play)" column.
+export function playState(r) {
+  if (!hasApp(r)) return null;
+  const ps = r.android?.playStatus || "";
+  if (/production/i.test(ps)) return { label: "Live on Play", tone: "ok" };
+  if (/^testing/i.test(ps)) return { label: ps.replace(/^Testing/, "Testing"), tone: "info" };
+  if (/draft/i.test(ps)) return { label: "Draft", tone: "neutral" };
+  if (r.status === "In review") return { label: "In review", tone: "warn" };
+  return { label: ps || r.status, tone: r.status === "Live" ? "ok" : "neutral" };
 }
 export const isLive = (r) => liveOn(r).length > 0;
 export const isAccount = (r) => ACCOUNT_KINDS.includes(r.kind) || !(r.repo.url || r.frontend.url || r.backend.url || r.android.packageId);

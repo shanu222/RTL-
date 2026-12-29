@@ -355,7 +355,7 @@ export function applySync(book, data, settings) {
     fill(r, "domains", custDomains, "domains");
     const s = ensureSync(r); s.vercel = (s.vercel || []).filter((v) => v.id !== p.id);
     s.vercel.push({ id: p.id, name: p.name, team: p._team.name, url, domains: p._domains, framework: p.framework, rootDirectory: p.rootDirectory || "",
-      state: p.latestDeployments?.[0]?.readyState || "", deployedAt: p.latestDeployments?.[0]?.createdAt ? new Date(p.latestDeployments[0].createdAt).toISOString() : "" });
+      state: p.latestDeployments?.[0]?.readyState || "", paused: p.paused === true, deployedAt: p.latestDeployments?.[0]?.createdAt ? new Date(p.latestDeployments[0].createdAt).toISOString() : "" });
     const source = `Vercel · ${p.name}`;
     for (const e of p._envs || []) mergeEnv(r, e.key, e.value, e._hidden, "Vercel", (e.target || []).length && !(e.target || []).includes("production") ? `${source} (${e.target.join("/")})` : source);
     markStale(r, source);
@@ -447,6 +447,20 @@ export function applySync(book, data, settings) {
 
   // Admin panel: fill empty Username / Password / URL from the project's own variables (Railway first, then Vercel).
   for (const r of next.records) fillAdminFromEnv(r, fill, touch, report);
+
+  // Projects deleted on Vercel / Railway / Cloudflare Pages disappear from the record too (only when that service synced fine).
+  const prune = (list, key, alive, label) => {
+    if (!alive) return;
+    for (const r of next.records) {
+      const before = r.sync?.[list];
+      if (!before?.length) continue;
+      const kept = before.filter((x) => alive.has(x[key]));
+      if (kept.length !== before.length) { r.sync[list] = kept; touch(r, `${before.length - kept.length} ${label} no longer exists`); }
+    }
+  };
+  if (data.vercel?.length && !report.errors.some((e) => /^vercel/i.test(e))) prune("vercel", "id", new Set(data.vercel.map((p) => p.id)), "Vercel project(s)");
+  if (data.railway?.length && !report.errors.some((e) => /^railway/i.test(e))) prune("railway", "serviceId", new Set(data.railway.map((x) => x.serviceId)), "Railway service(s)");
+  if (data.cloudflare?.pages && !report.errors.some((e) => /^cloudflare/i.test(e))) prune("pages", "name", new Set(data.cloudflare.pages.map((x) => x.name)), "Cloudflare Pages project(s)");
 
   // Join the app record and the web record of the same product (names like "Price Alerts – Smart Shopping" and
   // "price-alerts"). Nothing is lost: see mergeRecords. If both hold your own data, the report asks you to merge by hand.
