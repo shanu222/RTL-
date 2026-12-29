@@ -159,7 +159,7 @@ function Lock({ server, onOpen, onChangeServer }) {
       try { localStorage.setItem(USER_KEY, u); } catch {}
       // First code unlock on a phone with fingerprint/face: remember the code in the Keystore behind biometrics.
       let note = "";
-      if (!viaBio && !bioOn() && await bioAvailable()) { try { await bioSave(u, pw); note = "Next time, just use your fingerprint or face."; } catch {} }
+      if (!viaBio && localStorage.getItem("cc.bioOff") !== "1" && await bioAvailable()) { const was = bioOn(); try { await bioSave(u, pw); if (!was) note = "Next time, just use your phone lock (pattern, PIN or fingerprint)."; } catch {} }
       setCode(""); onOpen(b, note);
     } catch (ex) { if (viaBio && (ex.status === 401 || ex.status === 400)) await bioClear(); fail(ex); }
     finally { setBusy(false); }
@@ -167,7 +167,7 @@ function Lock({ server, onOpen, onChangeServer }) {
   async function useBio() {
     setErr("");
     try { const c = await bioLoad(); await open(c.username || saved, c.password, true); }
-    catch (ex) { if (!/cancel|negative|user/i.test(ex.message || "")) setErr("Fingerprint unlock didn't work — enter your secret code."); }
+    catch (ex) { if (/no saved code/i.test(ex.message || "")) { await bioClear(); setBio(false); return; } if (!/cancel|negative|user/i.test(ex.message || "")) setErr("Phone-lock unlock didn't work — enter your secret code."); }
   }
   useEffect(() => { (async () => { const ok = bioOn() && saved && await bioAvailable(); setBio(!!ok); if (ok) useBio(); })(); }, []);
   return (
@@ -177,7 +177,7 @@ function Lock({ server, onOpen, onChangeServer }) {
         <div className="orbit"><span className="o1" /><span className="o2" /><span className="o3" /><div className="logo big">◆</div></div>
         <h1 className="gate-title">RTL COMMAND CENTER</h1>
         <p className="gate-sub">{editUser ? "Secure access · first time on this phone" : `Secure access · ${saved}`}</p>
-        {bio && !busy && <button type="button" className="bio-btn" onClick={useBio}><span>◉</span>Unlock with fingerprint</button>}
+        {bio && !busy && <button type="button" className="bio-btn" onClick={useBio}><span>◉</span>Unlock with phone lock</button>}
         {editUser && <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="Record Book username" autoCapitalize="off" autoCorrect="off" />}
         <input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Secret code" />
         {show2fa && <input value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="2FA code" inputMode="numeric" maxLength={8} />}
@@ -357,11 +357,11 @@ function CostCompare({ cc, setCC, notify }) {
 function BioToggle({ notify }) {
   const [on, setOn] = useState(bioOn()), [avail, setAvail] = useState(null);
   useEffect(() => { bioAvailable().then(setAvail); }, []);
-  if (avail === false) return <p className="muted small">Add a fingerprint or face in your phone's settings to open this app without the secret code.</p>;
+  if (avail === false) return <p className="muted small">Set a screen lock (pattern, PIN or fingerprint) in your phone's settings to open this app without the secret code.</p>;
   return <label className="chk"><input type="checkbox" checked={on} onChange={async (e) => {
-    if (!e.target.checked) { await bioClear(); setOn(false); notify("Fingerprint unlock turned off."); }
-    else notify("Lock the app and enter your secret code once — fingerprint unlock turns on after that.");
-  }} /> Open with fingerprint / face (the secret code is kept in the phone's secure Keystore)</label>;
+    if (!e.target.checked) { await bioClear(); try { localStorage.setItem("cc.bioOff", "1"); } catch {} setOn(false); notify("Phone-lock unlock turned off."); }
+    else { try { localStorage.removeItem("cc.bioOff"); } catch {} notify("Lock the app and enter your secret code once — phone-lock unlock turns on after that."); }
+  }} /> Open with the phone lock — pattern, PIN, fingerprint or face (the secret code is kept in the phone's secure Keystore)</label>;
 }
 
 // Links to the DP360 and Growth Desk dashboards: taken from your Record Book records when not set by hand.
@@ -404,9 +404,14 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
-        <b>Google Flow</b>
+        <b>Google accounts</b>
         <label>Google account for Flow videos
           <select value={cc.flowAccount || ""} onChange={(e) => setCC({ flowAccount: e.target.value })}>
+            <option value="">First signed-in account</option>
+            {(cc.googleAccounts || []).map((g) => <option key={g} value={g}>{g}</option>)}
+          </select></label>
+        <label>Google account for Drive (sending you files)
+          <select value={cc.driveAccount || ""} onChange={(e) => setCC({ driveAccount: e.target.value })}>
             <option value="">First signed-in account</option>
             {(cc.googleAccounts || []).map((g) => <option key={g} value={g}>{g}</option>)}
           </select></label>

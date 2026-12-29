@@ -10,6 +10,8 @@ const SITES = [
   ["drive", "https://drive.google.com/drive/my-drive"],
   ["flow", "https://labs.google/fx/tools/flow"],
   ["play", "https://play.google.com/console/"],
+  ["firebase", "https://console.firebase.google.com/"],
+  ["admob", "https://admob.google.com/v2/home"],
   ["meta", "https://business.facebook.com/latest/home"],
   ["canva", "https://www.canva.com/"],
   ["secp", "https://eservices.secp.gov.pk/eServices/"],
@@ -50,6 +52,12 @@ async function tokens(sync, cc, planLoggedIn) {
       const acc = await cf("/accounts?per_page=1");
       if (acc?.success) return { ok: true, detail: `Token works (${acc.result?.[0]?.name || "account"})` };
       return { ok: false, detail: `Cloudflare didn't accept the token${acc?.errors?.[0]?.message ? `: ${acc.errors[0].message}` : ""} — make a new API token in Cloudflare and paste it in Record Book → Sync` };
+    }),
+    t("resend", async () => {
+      if (!cc.resend?.apiKey) return { ok: false, detail: "Add a Resend API key (Full access) on this page" };
+      const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${cc.resend.apiKey}` } });
+      const j = await r.json().catch(() => ({}));
+      return r.ok ? { ok: true, detail: `Key works — ${(j.data || []).length} domain(s)` } : { ok: false, detail: r.status === 401 || r.status === 403 ? "Resend key not accepted (needs Full access, not Sending only)" : `Resend said ${r.status}` };
     }),
     t("namecheap", async () => cc.namecheap?.apiKey ? { ok: true, detail: `Saved for ${cc.namecheap.user}` } : { ok: false, detail: "Add username + API key on this page" }),
   ]);

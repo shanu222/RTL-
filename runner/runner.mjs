@@ -125,6 +125,7 @@ function toolEnv() {
   if (s.railway?.token) e.RAILWAY_API_TOKEN = s.railway.token;
   if (s.cloudflare?.token) { e.CLOUDFLARE_API_TOKEN = s.cloudflare.token; if (s.cloudflare.accountId) e.CLOUDFLARE_ACCOUNT_ID = s.cloudflare.accountId; }
   if (c.namecheap?.apiKey) { e.NAMECHEAP_API_USER = c.namecheap.user; e.NAMECHEAP_API_KEY = c.namecheap.apiKey; }
+  if (c.resend?.apiKey) e.RESEND_API_KEY = c.resend.apiKey;
   return e;
 }
 
@@ -133,7 +134,8 @@ function rulesFor(agent, q) {
 You only do ${agent.role} work.${agent.lead ? " You are a lead: plan the project, split it into parts for the specialists (frontend, backend, database, login, deployment, Android, UI, AdMob, publisher, script, prompt, generator, voice, editor) and do those parts yourself in order, step by step." : ""}
 Your standard process: ${agent.steps.map((s, i) => `${i + 1}) ${s}`).join(" ")}
 Rules you must follow:
-- Work only inside this job folder and in the repos/projects this job is about. Tokens are in the environment: GH_TOKEN (GitHub), VERCEL_TOKEN, RAILWAY_API_TOKEN, CLOUDFLARE_API_TOKEN, NAMECHEAP_API_USER/KEY (when set). Use gh / vercel / railway CLIs or their HTTP APIs with these. Never print them.
+- Work only inside this job folder and in the repos/projects this job is about. Tokens are in the environment: GH_TOKEN (GitHub), VERCEL_TOKEN, RAILWAY_API_TOKEN, CLOUDFLARE_API_TOKEN, NAMECHEAP_API_USER/KEY, RESEND_API_KEY (when set).
+- To find a project's repo, hosting and links, or code Shahnawaz uploaded (zips), use the find_project and get_project_file tools first. Clone repos with gh into this job folder. Use gh / vercel / railway CLIs or their HTTP APIs with these. Never print them.
 - For websites (Play Console, Meta Business Suite, Gmail, SECP, Canva, Google Flow and other Google tools) use the browser tools; Shahnawaz signs in there himself (with "Sign in to websites" on the PC). If a site needs a sign-in, ask_owner to sign in on the PC and wait.
 - Google accounts: Shahnawaz has signed several of his own Google accounts into this browser${(cc().googleAccounts || []).length ? ` (${cc().googleAccounts.join(", ")})` : ""}. When the job names an account, switch to exactly that account with Google's account chooser (or ?authuser=<email>) and use only it; if none is named, use the first one and say which. Never hop between accounts to get around a tool's usage limits — if an account runs out of credits, stop and tell him.
 - BEFORE any purchase or payment, publishing or posting anything public, submitting to Google Play, sending an email or message, deleting a repo/project/data, making a repo private/public, or force-pushing: call the ask_owner tool with a clear one-line question (include prices). Do it only if the answer is yes.
@@ -177,6 +179,26 @@ async function runJob(q) {
   const owner = createSdkMcpServer({ name: "owner", version: "1.0.0", tools: [
     tool("ask_owner", "Ask Shahnawaz for a yes/no decision in his phone app and wait for the answer.", { question: z.string() },
       async ({ question }) => ({ content: [{ type: "text", text: (await askOwner(q.id, question)) ? "YES — approved by Shahnawaz." : "NO — declined. Do not do it." }] })),
+    // His projects as recorded in the RTL Record Book: repo, hosting, links, and the files he uploaded there
+    // (e.g. zipped app code). No passwords or secrets are returned.
+    tool("find_project", "Look up one of Shahnawaz's projects in the RTL Record Book by name (or part of it): repo, Vercel/Railway/Play links, and the files he uploaded for it.", { name: z.string() },
+      async ({ name }) => {
+        const n = name.toLowerCase(), recs = (book.records || []).filter((r) => `${r.name} ${r.repo?.url || ""}`.toLowerCase().includes(n)).slice(0, 5);
+        if (!recs.length) return { content: [{ type: "text", text: `No project matching "${name}". Projects: ${(book.records || []).map((r) => r.name).slice(0, 80).join(", ")}` }] };
+        const info = recs.map((r) => ({ name: r.name, kind: r.kind, status: r.status, repo: r.repo?.url, frontend: r.frontend?.url, frontendHost: r.frontend?.host,
+          backend: r.backend?.url, backendHost: r.backend?.host, vercel: (r.sync?.vercel || []).map((v) => v.name), railway: (r.sync?.railway || []).map((v) => v.name),
+          play: r.sync?.play?.name || undefined,
+          files: (r.attachments || []).map((f) => ({ id: f.id, name: f.name, size: f.size })) }));
+        return { content: [{ type: "text", text: JSON.stringify(info, null, 1) }] };
+      }),
+    tool("get_project_file", "Download a file Shahnawaz uploaded to a project in the RTL Record Book into ./inputs (decrypted). Use the file id from find_project.", { fileId: z.string() },
+      async ({ fileId }) => {
+        const f = (book.records || []).flatMap((r) => r.attachments || []).find((x) => x.id === fileId);
+        if (!f) return { content: [{ type: "text", text: "No file with that id." }] };
+        const blob = await downloadFile(f); fs.mkdirSync(path.join(dir, "inputs"), { recursive: true });
+        const out = path.join(dir, "inputs", f.name); fs.writeFileSync(out, Buffer.from(await blob.arrayBuffer()));
+        return { content: [{ type: "text", text: `Saved to ${out} (${f.size} bytes). If it is a .zip, unzip it before working.` }] };
+      }),
   ] });
   let lastProgress = 0, result = "", cost = 0;
   try {

@@ -13,6 +13,9 @@ export function accessItems(book) {
     { id: "cloudflare", title: "Cloudflare", who: "Domains, Storage", ok: !!s.cloudflare?.token, how: "Record Book → Sync → Cloudflare token." },
     { id: "play", title: "Google Play Console", who: "Play Publisher", ok: !!s.google?.serviceAccountJson && !!done.play, how: "Service account is in Sync. Also sign in to Play Console once with Sign in to websites.bat on the PC (start the runner, it opens the browser on the first Play job) and tick Done." },
     { id: "namecheap", title: "Namecheap", who: "Domain & DNS", ok: !!cc.namecheap?.apiKey, how: "Namecheap → Profile → Tools → API Access → enable, whitelist your PC's IP, then paste username + API key below.", input: "namecheap" },
+    { id: "resend", title: "Resend (app emails)", who: "Backend, Login & Firebase", ok: !!cc.resend?.apiKey, how: "resend.com → API Keys → Create API key → Permission: Full access → copy and paste it below.", input: "resend" },
+    { id: "firebase", title: "Firebase console", who: "Login & Firebase Specialist", ok: !!done.firebase, how: "Sign in with the Google account that owns your Firebase projects (Sign in from phone, or Sign in to websites.bat)." },
+    { id: "admob", title: "AdMob", who: "AdMob & Monetisation", ok: !!done.admob, how: "Sign in with the Google account that owns your AdMob apps." },
     { id: "meta", title: "Meta Business Suite (Facebook + Instagram)", who: "Social Media Manager", ok: !!done.meta, how: "Don't share passwords. In the runner's browser, sign in to business.facebook.com with your own account once — the portfolio 'Resilience Technologies Labs' already gives you admin on every Page and Instagram. Tick Done." },
     { id: "youtube", title: "YouTube / TikTok / LinkedIn", who: "Social Media Manager", ok: !!done.youtube, how: "Sign in once with Sign in to websites.bat on the PC (same Google account as the channel). Tick Done." },
     { id: "gmail", title: "Gmail inboxes", who: "Gmail Watcher", ok: !!done.gmail, how: "Sign in to each Gmail with Sign in to websites.bat on the PC (Google lets one browser hold several accounts). Tick Done." },
@@ -25,7 +28,7 @@ export function accessItems(book) {
 
 // Real status from the PC runner's connection check (tokens tested, websites opened in the team browser).
 const HEALTH_IDS = { claude: ["claude"], github: ["github"], vercel: ["vercel"], railway: ["railway"], cloudflare: ["cloudflare"], namecheap: ["namecheap"],
-  play: ["play"], meta: ["meta"], youtube: ["youtube"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
+  play: ["play"], meta: ["meta"], resend: ["resend"], firebase: ["firebase"], admob: ["admob"], youtube: ["youtube"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
 export function healthOf(cc, id) {
   const h = cc.health?.items; if (!h) return null;
   const parts = (HEALTH_IDS[id] || []).map((k) => h[k]).filter(Boolean);
@@ -38,6 +41,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
   const items = accessItems(book).map((i) => {
     const h = healthOf(cc, i.id);
     if (!h) return i;
+    if (i.id === "resend" && i.ok && h.ok !== true) return { ...i, checked: { ok: null, detail: "Saved — press Check to test it" } };
     if (i.id === "namecheap" && i.ok) return { ...i, checked: { ok: true, detail: `Saved for ${cc.namecheap.user}` } };
     return { ...i, ok: h.ok === true, checked: h };
   });
@@ -46,7 +50,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
   const run = async (id, fn, done) => { setBusy(id); try { const ok = await fn(); if (ok !== false && done) notify(done); } finally { setBusy(""); } };
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
-  const [ga, setGa] = useState((cc.googleAccounts || []).join("\n"));
+  const [ga, setGa] = useState((cc.googleAccounts || []).join("\n")), [rs, setRs] = useState("");
   const mark = (id, v) => setCC({ accessDone: { ...(cc.accessDone || {}), [id]: v } });
   const okCount = items.filter((i) => i.ok).length;
   return (
@@ -66,10 +70,13 @@ export default function Access({ book, setCC, notify = () => {} }) {
             <button className={`primary sm ${busy === "nc" ? "busy" : ""}`} disabled={!nc.user || !nc.apiKey || !!busy} onClick={() => run("nc", () => setCC({ namecheap: { user: nc.user.trim(), apiKey: nc.apiKey.trim() } }), "Namecheap saved ✓")}>{busy === "nc" ? "Saving…" : "Save"}</button></div>}
           {SIGNIN_SITES[i.id] && <button className="ghost xs signin-btn" onClick={() => setSignin(SIGNIN_SITES[i.id])}>📱 Sign in from phone</button>}
           {i.id === "google" && <button className="ghost xs signin-btn" onClick={() => setSignin(SIGNIN_SITES.flow)}>📱 Open Google Flow</button>}
+          {i.input === "resend" && !i.ok && <div className="form">
+            <input type="password" value={rs} onChange={(e) => setRs(e.target.value)} placeholder="Resend API key (re_…)" />
+            <button className={`primary sm ${busy === "rs" ? "busy" : ""}`} disabled={!rs.startsWith("re_") || !!busy} onClick={() => run("rs", () => setCC({ resend: { apiKey: rs.trim() } }), "Resend key saved ✓")}>Save</button></div>}
           {i.input === "google" && <div className="form">
             <textarea rows={3} value={ga} onChange={(e) => setGa(e.target.value)} placeholder={"one email per line, e.g.\nshanu1998end@gmail.com"} />
             <button className={`primary sm ${busy === "ga" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("ga", () => setCC({ googleAccounts: ga.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /@/.test(x)) }), "Google accounts saved ✓")}>{busy === "ga" ? "Saving…" : "Save accounts"}</button></div>}
-          {["play", "meta", "youtube", "gmail", "drive", "secp", "canva"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
+          {["play", "meta", "youtube", "gmail", "drive", "secp", "canva", "firebase", "admob"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
         </div>))}
     </>
   );
