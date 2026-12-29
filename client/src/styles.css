@@ -326,3 +326,12 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .uploads-panel .up-sub { font-size: 12px; } .uploads-panel .meter { margin: 0; } .uploads-panel .up-item.cancelled .up-name { color: var(--muted); }
 .uploads-panel .linkish { background: none; border: 0; padding: 0; color: var(--brand-600); cursor: pointer; font: inherit; }
 @media (max-width: 640px) { .uploads-panel { right: 12px; bottom: 12px; } }
+/* Collapsible record cards */
+.fold-bar { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+.card.fold > :first-child { cursor: pointer; position: relative; padding-right: 26px; user-select: none; }
+.card.fold > :first-child::after { content: ""; position: absolute; right: 4px; top: 50%; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-70%) rotate(45deg); transition: transform .15s; }
+.card.fold.closed > :first-child::after { transform: translateY(-40%) rotate(-45deg); }
+.card.fold > :first-child:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 3px; border-radius: 4px; }
+.card.fold.closed > :not(:first-child) { display: none; }
+.card.fold.closed > :first-child { margin-bottom: 0; }
+.card.fold.closed { padding-top: 14px; padding-bottom: 14px; }

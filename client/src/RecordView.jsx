@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Badge, LinkValue, Row, SecretValue, sevTone, statusTone, copyText } from "./ui.jsx";
 const fmtPct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
 import Icon from "./icons.jsx";
@@ -6,6 +6,26 @@ import { sevRank, isAccount } from "./schema.js";
 import { downloadFile, deleteFile, formatSize, storageStatus } from "./files.js";
 import * as uploads from "./uploads.js";
 import { downloadReport } from "./report.js";
+
+// Collapsible cards: closed by default; click the heading to open. Open/closed state is kept while you
+// move between records (in memory only), and "Expand all / Collapse all" sets every card at once.
+const FoldCtx = createContext(null);
+const openCards = new Set();
+function Fold({ id, className, children }) {
+  const { open, toggle } = useContext(FoldCtx);
+  const isOpen = open.has(id);
+  const ref = useRef(null);
+  useEffect(() => {
+    const head = ref.current?.firstElementChild; if (!head) return;
+    head.tabIndex = 0; head.setAttribute("role", "button"); head.setAttribute("aria-expanded", String(isOpen));
+  });
+  const onClick = (e) => {
+    const head = e.currentTarget.firstElementChild;
+    if (head?.contains(e.target) && !e.target.closest("button, a, label, input, select")) toggle(id);
+  };
+  const onKey = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget.firstElementChild) { e.preventDefault(); toggle(id); } };
+  return <section className={`${className} fold ${isOpen ? "open" : "closed"}`} onClick={onClick} onKeyDown={onKey} data-fold={id} ref={ref}>{children}</section>;
+}
 
 function FilesCard({ r, notify, onUpdate }) {
   const [status, setStatus] = useState(null);
@@ -37,7 +57,7 @@ function FilesCard({ r, notify, onUpdate }) {
   }
 
   return (
-    <section className="card">
+    <Fold id="Files" className="card">
       <div className="card-head"><h3>Files <span className="count">{r.attachments.length || ""}</span></h3>
         {status?.enabled !== false && <label className="ghost sm filebtn"><Icon name="upload" size={14} />Upload files<input type="file" multiple hidden onChange={onPick} /></label>}</div>
       {!r.attachments.length && <p className="muted small">Encrypted keystores, archives and documents.</p>}
@@ -61,7 +81,7 @@ function FilesCard({ r, notify, onUpdate }) {
       {status?.enabled === false
         ? <p className="error small">File storage is not configured.</p>
         : null}
-    </section>
+    </Fold>
   );
 }
 
@@ -73,7 +93,13 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
   const nOpen = r.findings.filter((f) => grp(f) === 0).length, nMuted = r.findings.filter((f) => grp(f) === 1).length;
   const hasFront = !!(r.frontend.url || r.frontend.stack || r.frontend.project || r.domains);
   const empty = [!r.repo.url && "Repository", !hasFront && "Frontend", !r.backend.has && "Backend", !(r.android.packageId || r.android.playStatus) && /android|game/i.test(r.kind) && "Google Play", !r.credentials.length && "Credentials", !r.env.length && "Variables"].filter(Boolean);
+  const [open, setOpenState] = useState(() => new Set(openCards));
+  const setOpen = (next) => { openCards.clear(); next.forEach((x) => openCards.add(x)); setOpenState(new Set(next)); };
+  const toggle = (id) => { const n = new Set(open); n.has(id) ? n.delete(id) : n.add(id); setOpen(n); };
+  const allIds = () => [...document.querySelectorAll(".detail [data-fold]")].map((el) => el.dataset.fold);
+  const anyOpen = open.size > 0;
   return (
+    <FoldCtx.Provider value={{ open, toggle }}>
     <div className="detail">
       <nav className="crumbs"><button onClick={onBack}>{backLabel}</button><Icon name="chevron" size={14} /><span>{r.name || "Untitled"}</span></nav>
       <div className="detail-title">
@@ -96,52 +122,53 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         </div>
       </div>
       {r.summary && <p className="summary">{r.summary}</p>}
+      <div className="fold-bar"><button className="ghost sm" onClick={() => setOpen(anyOpen ? new Set() : new Set(allIds()))}>{anyOpen ? "Collapse all" : "Expand all"}</button></div>
 
       <div className="grid2">
-        {r.repo.url && <section className="card">
+        {r.repo.url && <Fold id="Source code" className="card">
           <h3>Source code</h3>
           <Row label="Repository"><LinkValue url={r.repo.url} notify={notify} /></Row>
           <Row label="Visibility">{r.repo.visibility}</Row>
           <Row label="Branch">{r.repo.branch || "—"}</Row>
-        </section>}
-        {hasFront && <section className="card">
+        </Fold>}
+        {hasFront && <Fold id="Frontend" className="card">
           <h3>Frontend</h3>
           {r.frontend.stack && <Row label="Stack">{r.frontend.stack}</Row>}
           {r.frontend.host && r.frontend.host !== "None" && <Row label="Host">{r.frontend.host}</Row>}
           {r.frontend.url && <Row label="Live URL"><LinkValue url={r.frontend.url} notify={notify} /></Row>}
           {r.frontend.project && <Row label="Project">{r.frontend.project}</Row>}
           {r.domains && <Row label="Domains">{r.domains}</Row>}
-        </section>}
-        {r.backend.has && <section className="card">
+        </Fold>}
+        {r.backend.has && <Fold id="Backend" className="card">
           <h3>Backend</h3>
           {r.backend.stack && <Row label="Stack">{r.backend.stack}</Row>}
           {r.backend.host && <Row label="Host">{r.backend.host}</Row>}
           {r.backend.url && <Row label="API URL"><LinkValue url={r.backend.url} notify={notify} /></Row>}
           {r.backend.project && <Row label="Project">{r.backend.project}</Row>}
           {r.backend.database && <Row label="Database">{r.backend.database}</Row>}
-        </section>}
-        {(r.android.packageId || r.android.playStatus) && <section className="card">
+        </Fold>}
+        {(r.android.packageId || r.android.playStatus) && <Fold id="Google Play" className="card">
           <h3>Google Play</h3>
           {r.android.packageId && <Row label="Package"><code>{r.android.packageId}</code></Row>}
           {r.android.playStatus && <Row label="Status">{r.android.playStatus}</Row>}
           {r.android.playUrl && <Row label="Store"><LinkValue url={r.android.playUrl} notify={notify} /></Row>}
-        </section>}
-        {r.admin.has && <section className="card">
+        </Fold>}
+        {r.admin.has && <Fold id="Admin panel" className="card">
           <h3>Admin panel</h3>
           <Row label="URL"><LinkValue url={r.admin.url} notify={notify} /></Row>
           <Row label="Username"><SecretValue value={r.admin.username} notify={notify} /></Row>
           <Row label="Password"><SecretValue value={r.admin.password} notify={notify} /></Row>
           {r.admin.notes && <Row label="Notes"><span className="pre">{r.admin.notes}</span></Row>}
-        </section>}
-        {!r.admin.has && !isAccount(r) && <section className="card">
+        </Fold>}
+        {!r.admin.has && !isAccount(r) && <Fold id="Admin panel" className="card">
           <h3>Admin panel</h3>
           <p className="no-admin">No admin panel for this project.</p>
-        </section>}
+        </Fold>}
       </div>
       {empty.length > 0 && <p className="not-set">Not set: {empty.join(" · ")}</p>}
 
       {r.tasks.length > 0 && (
-        <section className="card setup-card">
+        <Fold id="Setup" className="card setup-card">
           <h3>Setup <span className="count">{r.tasks.filter((t) => t.done).length}/{r.tasks.length}</span></h3>
           <div className="meter"><div className="good" style={{ width: `${(100 * r.tasks.filter((t) => t.done).length) / r.tasks.length}%` }} /></div>
           {r.tasks.map((t) => (
@@ -150,11 +177,11 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
               <span>{t.label}</span>
             </label>
           ))}
-        </section>
+        </Fold>
       )}
 
       {r.sync?.play && (
-        <section className="card">
+        <Fold id="Google Play stats" className="card">
           <h3>Google Play <span className="count">{r.android.packageId}</span></h3>
           <div className="kpis mini">
             <div className="kpi"><span>Crash rate (28d)</span><b className={r.sync.play.crash?.userPerceived > 0.0109 ? "bad-text" : ""}>{fmtPct(r.sync.play.crash?.userPerceived)}</b></div>
@@ -169,11 +196,11 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
               )))}
             </tbody></table>
           )}
-        </section>
+        </Fold>
       )}
 
       {r.sync && (r.sync.vercel?.length || r.sync.railway?.length || r.sync.github || r.sync.cloudflare || r.sync.pages?.length) && (
-        <section className="card live-card">
+        <Fold id="Live infrastructure" className="card live-card">
           <h3>Live infrastructure <span className="count">{r.sync.lastSync ? `Synced ${new Date(r.sync.lastSync).toLocaleString()}` : ""}</span></h3>
           {r.sync.scan && <Row label="Last code scan">{new Date(r.sync.scan.at).toLocaleString()} · {r.sync.scan.files} files · {r.sync.scan.open} issue(s)</Row>}
           {r.sync.github && <Row label="GitHub">{r.sync.github.fullName} · {r.sync.github.private ? "private" : "public"}{r.sync.github.archived ? " · archived" : ""}{r.sync.github.language ? ` · ${r.sync.github.language}` : ""} · last push {new Date(r.sync.github.pushedAt).toLocaleDateString()}</Row>}
@@ -195,11 +222,11 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             {r.sync.cloudflare.pages?.length > 0 && <Row label="Pages projects">{r.sync.cloudflare.pages.map((p) => p.name).join(", ")}</Row>}
             {r.sync.cloudflare.workers?.length > 0 && <Row label="Workers">{r.sync.cloudflare.workers.map((w) => w.name).join(", ")}</Row>}
           </>}
-        </section>
+        </Fold>
       )}
 
       {r.socials.length > 0 && (
-        <section className="card">
+        <Fold id="Social media accounts" className="card">
           <h3>Social media accounts <span className="count">{r.socials.length}</span></h3>
           {r.socials.map((x) => (
             <div className="cred" key={x.id}>
@@ -212,10 +239,10 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
               {x.notes && <Row label="Notes"><span className="pre">{x.notes}</span></Row>}
             </div>
           ))}
-        </section>
+        </Fold>
       )}
 
-      {r.credentials.length > 0 && <section className="card">
+      {r.credentials.length > 0 && <Fold id="Accounts & credentials" className="card">
         <h3>Accounts & credentials <span className="count">{r.credentials.length}</span></h3>
         {r.credentials.length ? r.credentials.map((c) => (
           <div className="cred" key={c.id}>
@@ -226,9 +253,9 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             {c.notes && <Row label="Notes"><span className="pre">{c.notes}</span></Row>}
           </div>
         )) : null}
-      </section>}
+      </Fold>}
 
-      {r.env.length > 0 && <section className="card">
+      {r.env.length > 0 && <Fold id="Environment variables" className="card">
         <h3>Environment variables <span className="count">{r.env.length}</span></h3>
         {r.env.length > 0 && <div className="btnrow env-copy">{[...new Set(r.env.map((e) => e.where || "Other"))].map((w) => (
           <button key={w} className="ghost sm" onClick={() => copyText(r.env.filter((e) => (e.where || "Other") === w && !e.stale).map((e) => `${e.key}=${/[\s#"'$]/.test(e.value) ? JSON.stringify(e.value) : e.value}`).join("\n"), notify, true)}><Icon name="copy" size={14} />{w}</button>
@@ -241,9 +268,9 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             ))}</tbody>
           </table>
         ) : null}
-      </section>}
+      </Fold>}
 
-      {findings.length > 0 && <section className="card">
+      {findings.length > 0 && <Fold id="Security findings" className="card">
         <h3>Security findings <span className="count">{nOpen} open{nMuted ? ` · ${nMuted} accepted or ignored` : ""}</span></h3>
         {findings.map((f) => {
           const g = grp(f);
@@ -262,12 +289,13 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
             </div>
           );
         })}
-      </section>}
+      </Fold>}
 
       <FilesCard r={r} notify={notify} onUpdate={onUpdate} />
 
-      {r.notes && <section className="card"><h3>Notes</h3><p className="pre">{r.notes}</p></section>}
+      {r.notes && <Fold id="Notes" className="card"><h3>Notes</h3><p className="pre">{r.notes}</p></Fold>}
       <p className="muted tiny meta-foot">Created {new Date(r.createdAt).toLocaleString()} · Updated {new Date(r.updatedAt).toLocaleString()}</p>
     </div>
+    </FoldCtx.Provider>
   );
 }
