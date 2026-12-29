@@ -16,7 +16,7 @@ import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -230,6 +230,16 @@ export default function App() {
   // Section heading before the first record of each group (Records page only).
   const groupStart = (i) => !inAccounts && (i === 0 || groupOf(shown[i - 1]) !== groupOf(shown[i])) ? groupOf(shown[i]) : null;
   const groupCount = (g) => shown.filter((r) => groupOf(r) === g).length;
+  // Sections open and close like folders (closed at first). While searching, every section opens.
+  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const groupOpen = (g) => inAccounts || !!query || !!group || openGroups.has(g);
+  const toggleGroup = (g) => setOpenGroups((s0) => { const s1 = new Set(s0); s1.has(g) ? s1.delete(g) : s1.add(g); return s1; });
+  const GroupHead = ({ g, as = "h4", className = "group-head" }) => {
+    const Tag = as;
+    return <Tag className={`${className} fold-head ${groupOpen(g) ? "open" : ""}`} role="button" tabIndex={0} aria-expanded={groupOpen(g)}
+      onClick={() => toggleGroup(g)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleGroup(g); } }}>
+      <Icon name="chevron" size={15} className="fold-chev" />{g} <span className="count">{groupCount(g)}</span></Tag>;
+  };
 
   // Restore the list preferences saved in the (encrypted) record book.
   const prefSort = book?.settings?.listSort, prefLayout = book?.settings?.listLayout;
@@ -368,6 +378,7 @@ export default function App() {
                     {g || "All"} <span className="count">{g ? pool.filter((r) => groupOf(r) === g).length : pool.length}</span>
                   </button>
                 ))}
+                {!group && !query && <button className="ghost sm expand-groups" onClick={() => setOpenGroups(openGroups.size ? new Set() : new Set(GROUPS))}>{openGroups.size ? "Collapse all" : "Expand all"}</button>}
               </div>}
               <div className={`toolbar ${showFilters ? "open" : ""}`}>
                 <button className="btn-ghost only-mobile filter-toggle" onClick={() => setShowFilters(!showFilters)}><Icon name="filter" size={15} />Filters{activeFilters ? ` (${activeFilters})` : ""}</button>
@@ -399,17 +410,17 @@ export default function App() {
                       {shown.map((r, i) => {
                         const ws = worstSeverity(r), n = openFindings(r).length, gs = groupStart(i);
                         return (<Fragment key={r.id}>
-                          {gs && <tr className="group-row"><td colSpan={sort === "order" ? 8 : 7}>{gs} <span className="count">{groupCount(gs)}</span></td></tr>}
-                          <tr onClick={() => go({ name: "record", id: r.id })}>
+                          {gs && <tr className="group-row"><td colSpan={sort === "order" ? 8 : 7}><GroupHead g={gs} as="span" className="" /></td></tr>}
+                          {groupOpen(groupOf(r)) && <tr onClick={() => go({ name: "record", id: r.id })}>
                             {sort === "order" && <td className="td-order"><Reorder r={r} i={i} /></td>}
                             <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
-                            <td>{groupOf(r)}<small className="muted block">{r.kind}</small></td>
+                            <td>{platformOf(r)}<small className="muted block">{r.kind}</small></td>
                             <td>{isLive(r) ? <><Badge tone="ok">Live</Badge><small className="muted block">{liveOn(r).join(", ")}</small></> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : <span className="muted">—</span>}</td>
                             <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
                             <td className="hide-md">{r.repo.url ? <Badge tone={r.repo.visibility === "Public" ? "warn" : "neutral"}>{r.repo.visibility}</Badge> : "—"}</td>
                             <td>{n ? <Badge tone={sevTone(ws)}>{n} · {ws}</Badge> : <span className="ok-text">None</span>}</td>
                             <td className="hide-md muted">{new Date(r.updatedAt).toLocaleDateString()}</td>
-                          </tr>
+                          </tr>}
                         </Fragment>);
                       })}
                     </tbody>
@@ -422,8 +433,8 @@ export default function App() {
                     const ws = worstSeverity(r), n = openFindings(r).length;
                     const gs = groupStart(i);
                     return (<Fragment key={r.id}>
-                      {gs && <h4 className="group-head">{gs} <span className="count">{groupCount(gs)}</span></h4>}
-                      <div className="mrow-wrap">
+                      {gs && <GroupHead g={gs} />}
+                      {groupOpen(groupOf(r)) && <div className="mrow-wrap">
                         <button className="mrow" onClick={() => go({ name: "record", id: r.id })}>
                           <span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span>
                           <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{isLive(r) ? `Live · ${liveOn(r).join(", ")}` : r.repo.url ? "Repo only" : r.status} · {groupOf(r)}</small></span>
@@ -431,7 +442,7 @@ export default function App() {
                           {sort !== "order" && <Icon name="chevron" size={16} className="muted" />}
                         </button>
                         <Reorder r={r} i={i} compact />
-                      </div>
+                      </div>}
                     </Fragment>);
                   })}
                 </div>
@@ -442,14 +453,14 @@ export default function App() {
                     const ws = worstSeverity(r), n = openFindings(r).length;
                     const gs = groupStart(i);
                     return (<Fragment key={r.id}>
-                      {gs && <h4 className="group-head cards-head">{gs} <span className="count">{groupCount(gs)}</span></h4>}
-                      <div className="rcard-wrap">
+                      {gs && <GroupHead g={gs} className="group-head cards-head" />}
+                      {groupOpen(groupOf(r)) && <div className="rcard-wrap">
                         <button className="rcard" onClick={() => go({ name: "record", id: r.id })}>
-                          <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{groupOf(r)} · {r.kind}</small></div></div>
+                          <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{platformOf(r)} · {r.kind}</small></div></div>
                           <div className="rc-meta">{isLive(r) ? <Badge tone="ok">Live · {liveOn(r).join(", ")}</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : null}<Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
                         </button>
                         <Reorder r={r} i={i} compact />
-                      </div>
+                      </div>}
                     </Fragment>);
                   })}
                 </div>

@@ -57,11 +57,14 @@ export const mutedFindings = (r) => r.findings.filter(isMuted);
 const ACCOUNT_KINDS = ["Company / brand", "Social media", "Infrastructure"];
 /** Accounts (Cloudflare, Firebase, social profiles…) are kept apart from repos and apps. */
 // Records page: what each project is (platform) and whether it is deployed anywhere (live).
-export const GROUPS = ["Web app + App", "Web app only", "App only", "Other"];
+// Sections on the Records page, in this order. "Repo only" = on GitHub but not deployed anywhere and not on Google Play.
+export const GROUPS = ["Web app + App", "Web app only", "App only", "Repo only", "Other"];
 const WEB_KINDS = ["Web app", "Website", "Game", "Internal tool"];
 export const hasApp = (r) => r.kind === "Android app" || !!(r.android?.packageId || r.android?.playStatus);
 export const hasWeb = (r) => WEB_KINDS.includes(r.kind) || (["Android app", "Other"].includes(r.kind) && !!(r.frontend?.url || r.sync?.vercel?.length || r.sync?.pages?.length));
-export const groupOf = (r) => (hasApp(r) && hasWeb(r) ? "Web app + App" : hasApp(r) ? "App only" : hasWeb(r) ? "Web app only" : "Other");
+export const platformOf = (r) => (hasApp(r) && hasWeb(r) ? "Web app + App" : hasApp(r) ? "App only" : hasWeb(r) ? "Web app only" : "Other");
+export const onPlay = (r) => hasApp(r) && (/production/i.test(r.android?.playStatus || "") || !!r.android?.playUrl);
+export const groupOf = (r) => (r.repo?.url && !isLive(r) && !onPlay(r) ? "Repo only" : platformOf(r));
 // Where it runs. After a sync, only real deployments count (a Vercel project with no deployment is not live);
 // before any sync, the URLs typed into the record are used.
 export function liveOn(r) {

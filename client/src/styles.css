@@ -346,3 +346,10 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .cards .cards-head { grid-column: 1 / -1; margin: 6px 2px 0; }
 .rtable small.block, .cell small.block { display: block; width: auto; margin-top: 3px; font-size: 12px; }
 .kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.fold-head { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
+.fold-head .fold-chev { transition: transform .15s; color: var(--muted); }
+.fold-head.open .fold-chev { transform: rotate(90deg); }
+.fold-head:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; border-radius: 4px; }
+.rtable tr.group-row td .fold-head { width: 100%; }
+.group-tabs .expand-groups { margin-left: auto; border-radius: 9px; padding: 6px 12px; }
+.mlist .group-head, .cards .cards-head { display: flex; }
