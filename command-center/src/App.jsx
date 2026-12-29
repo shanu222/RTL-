@@ -4,7 +4,7 @@ import * as vault from "@rb/vault.js";
 import { groupOf, platformOf, liveOn, isLive, playState, openFindings, sevRank, isAccount, uid } from "@rb/schema.js";
 import { fixGuide } from "@rb/fixguide.js";
 import { uploadFile, formatSize } from "@rb/files.js";
-import { SERVER_KEY, getServer } from "./boot.js";
+import { SERVER_KEY, USER_KEY, getServer, getUser } from "./boot.js";
 
 const SEV_TONE = { Critical: "danger", High: "danger", Medium: "warn", Low: "info", Info: "neutral" };
 const Badge = ({ tone = "neutral", children }) => <span className={`badge ${tone}`}>{children}</span>;
@@ -105,23 +105,35 @@ function Setup({ onSave }) {
 }
 
 function Lock({ server, onOpen, onChangeServer }) {
-  const [user, setUser] = useState(""), [code, setCode] = useState(""), [totp, setTotp] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const saved = getUser();
+  const [user, setUser] = useState(saved), [code, setCode] = useState(""), [totp, setTotp] = useState(""), [show2fa, setShow2fa] = useState(false);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [editUser, setEditUser] = useState(!saved);
   async function go(e) {
     e.preventDefault(); setBusy(true); setErr("");
-    try { const b = await vault.unlock({ user: user.trim(), password: code, totp: totp.trim() }); setCode(""); onOpen(b); }
-    catch (ex) { setErr(ex.status === 401 || ex.status === 400 ? "Wrong name, secret code or 2FA code." : /fetch/i.test(ex.message || "") ? "Can't reach the server — check the address and your internet." : ex.message); }
-    finally { setBusy(false); }
+    try {
+      const b = await vault.unlock({ user: user.trim(), password: code, totp: totp.trim() });
+      try { localStorage.setItem(USER_KEY, user.trim()); } catch {}
+      setCode(""); onOpen(b);
+    } catch (ex) {
+      const m = ex.message || "";
+      if (/2fa|totp|authenticator|code required/i.test(m)) { setShow2fa(true); setErr("Enter the 6-digit code from your authenticator app."); }
+      else setErr(ex.status === 401 || ex.status === 400 ? "Wrong secret code." : /fetch/i.test(m) ? "Can't reach the server — check your internet." : m);
+    } finally { setBusy(false); }
   }
   return (
     <div className="center"><form className="card lockcard" onSubmit={go} autoComplete="off">
       <div className="logo">◆</div><h1>RTL Command Center</h1>
-      <p className="muted">Your secret code unlocks everything on this phone only. It is never stored or sent — the server only gets a proof derived from it.</p>
-      <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="Record Book username" autoCapitalize="off" autoCorrect="off" />
-      <input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Secret code (master password)" />
-      <input value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="2FA code (if turned on)" inputMode="numeric" maxLength={8} />
+      <p className="muted">{editUser ? "First time on this phone: your Record Book username, then your secret code." : `Welcome back, ${saved}. Enter your secret code.`}</p>
+      {editUser && <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="Record Book username" autoCapitalize="off" autoCorrect="off" />}
+      <input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Secret code" autoFocus={!editUser} />
+      {show2fa && <input value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="2FA code" inputMode="numeric" maxLength={8} />}
       {err && <p className="error">{err}</p>}
       <button className="primary" disabled={busy || !user || !code}>{busy ? "Unlocking…" : "Unlock"}</button>
-      <button type="button" className="link" onClick={onChangeServer}>Server: {server.replace(/^https:\/\//, "")}</button>
+      <div className="lock-links">
+        {!show2fa && <button type="button" className="link" onClick={() => setShow2fa(true)}>I use a 2FA code</button>}
+        {!editUser && <button type="button" className="link" onClick={() => setEditUser(true)}>Not {saved}?</button>}
+        <button type="button" className="link" onClick={onChangeServer}>Server</button>
+      </div>
     </form></div>
   );
 }

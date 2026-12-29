@@ -29,7 +29,7 @@ const ask = (q, hidden = false) => new Promise((resolve) => {
 const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-if (!cfg.server) { cfg.server = (await ask("Record Book server address (https://…): ")).replace(/\/$/, ""); }
+cfg.server ||= "https://rtl-production.up.railway.app";
 if (!cfg.user) { cfg.user = await ask("Record Book username: "); }
 fs.writeFileSync(CONFIG, JSON.stringify({ server: cfg.server, user: cfg.user }, null, 2));
 globalThis.RTL_API_BASE = cfg.server;

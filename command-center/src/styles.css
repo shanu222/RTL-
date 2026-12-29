@@ -80,3 +80,4 @@ input:focus, textarea:focus { border-color: var(--brand); }
 .acc .acc-head { display: flex; gap: 10px; align-items: center; } .acc small { display: block; color: var(--muted); font-size: 12px; } .acc p { margin: 8px 0; color: #c8dbe7; }
 .tick { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #1e3a4f; color: var(--muted); font-weight: 800; } .acc.ok .tick { background: #0f3d2a; color: #6ee7a6; } .acc.ok { opacity: .8; }
 .acc .form { margin-top: 6px; }
+.lock-links { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; } .lock-links .link { font-size: 13px; }
