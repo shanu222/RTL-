@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain } from "./voice.js";
+import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
 import { checkScope } from "./team.js";
 
 // Talk to the team: tap the mic, say a name ("Hira", "Bilal aa jao") and that member steps forward,
@@ -22,9 +22,10 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context }) {
+export function VoiceStage({ open, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
-  const [started, setStarted] = useState([]);
+  const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
+  const online = useRef(false);
   const [agent, setAgent] = useState(null), [said, setSaid] = useState(""), [heard, setHeard] = useState(""), [pending, setPending] = useState(null);
   const st = useRef({ agent: null, pending: null, awaiting: null, alive: true });
   const lang = settings.voiceLang || "ur-PK";
@@ -35,7 +36,12 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
     st.current.alive = open;
     if (open) { setAgent(null); setPending(null); setHeard(""); setStarted([]); st.current = { agent: null, pending: null, awaiting: null, alive: true };
       setSaid(urdu ? "کسی کا نام لیں یا سیدھا کام بتائیں — جیسے “حرا آ جاؤ” یا “ابھی کون کس کام پر ہے؟”" : "Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”.");
-      (async () => { if (urdu && !(await ttsSupports("ur-PK"))) tts.current = { lang: "hi-IN", alt: true }; talk(); })(); }
+      (async () => {
+        online.current = brainOnline;
+        try { const fresh = await refresh(); online.current = fresh; } catch {}
+        if (urdu && !(await ttsSupports("ur-PK"))) { tts.current = { lang: "hi-IN", alt: true }; setNeedVoice(true); }
+        talk();
+      })(); }
     else { stopListening(); stopSpeaking(); }
     return () => { stopListening(); stopSpeaking(); };
   }, [open]);
@@ -43,22 +49,28 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
   const choose = (a) => { st.current.agent = a; setAgent(a); if (a) wake(a); };
   const ask = (job) => { st.current.pending = { agent: st.current.agent, job }; setPending(st.current.pending); st.current.awaiting = "confirm"; };
 
-  async function say(text, spoken) { if (!st.current.alive) return; setSaid(text); setPhase("speaking"); await speak(spoken || text, tts.current.lang); setPhase("idle"); }
+  async function say(text, alt) {
+    if (!st.current.alive) return; setSaid(text); setPhase("speaking");
+    const ok = tts.current.alt && alt ? await speak(alt, "hi-IN") : await speak(text, tts.current.lang, alt ? { text: alt, lang: "hi-IN" } : null);
+    if (!ok && urdu) setNeedVoice(true);
+    setPhase("idle");
+  }
   // Claude on the PC understands free speech (Urdu, Hindi, English) and answers as the right team member.
-  async function brain(t) {
+  async function brain(t, ms) {
     setPhase("thinking");
-    const o = await askBrain(t, { lang, wantAlt: tts.current.alt, agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() });
+    const o = await askBrain(t, { lang, wantAlt: urdu, agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() }, ms);
     const a = o.agent && team.find((x) => x.id === o.agent);
     if (a) choose(a);
     if (o.action === "job" && o.job && (a || st.current.agent)) {
       const who = a || st.current.agent; await queue(who.id, o.job);
       setStarted((x) => [...x, `${who.name}: ${o.job}`]);
     }
-    await say(o.say || "…", tts.current.alt && o.say_alt ? o.say_alt : null);
+    await say(o.say || "…", o.say_alt || null);
     return !o.end && !o.error;
   }
   async function hear() {
     if (!st.current.alive) return null;
+    window.dispatchEvent(new Event("cc-activity"));
     setPhase("listening"); setHeard("");
     try { const t = (await listen(lang)) || ""; setHeard(t); setPhase("idle"); return t; }
     catch (e) { setPhase("idle"); setSaid(e.message || "I couldn't hear you."); return null; }
@@ -70,8 +82,9 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
       if (t === null) return;
       if (!t.trim()) { if (turn === 0) await say(urdu ? "آواز نہیں آئی۔ مائیک دبا کر دوبارہ بولیں۔" : "I didn't catch that. Tap the mic and say a team member's name."); return; }
       let more;
-      if (brainOnline) { try { more = await brain(t.trim()); } catch { setPhase("idle"); more = await act(t.trim()); } }
-      else more = await act(t.trim());
+      // Always ask Claude on the PC first (the heartbeat on this phone can be a few minutes old); simple replies only if it doesn't answer.
+      try { more = await brain(t.trim(), online.current ? 30000 : 10000); online.current = true; }
+      catch { online.current = false; setPhase("idle"); more = await act(t.trim()); }
       if (!more) return;
     }
   }
@@ -132,7 +145,8 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
           {phase === "listening" ? <span className="bars"><i /><i /><i /><i /></span> : "🎙"}
         </button>
         <small>{phase === "listening" ? "Listening…" : phase === "thinking" ? "Thinking…" : phase === "speaking" ? "Tap to stop" : "Tap and speak"}</small>
-        {!brainOnline && <small className="warn-t">PC runner offline — simple replies only. Start the runner for full conversation.</small>}
+        {!online.current && phase === "idle" && <small className="warn-t">PC runner didn't answer — simple replies only. Keep the runner window open on the PC.</small>}
+        {needVoice && <button className="link" onClick={installVoices}>Phone has no Urdu voice — tap to install it (Google → Urdu)</button>}
         {a && <button className="link" onClick={() => { onClose(); openAgent(a.id); }}>Open {a.name}'s page</button>}
       </div>
     </div>

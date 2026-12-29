@@ -48,9 +48,17 @@ export default function App() {
     const mins = book?.settings?.commandCenter?.autoLock || 5;
     let t = setTimeout(() => lock("Locked after inactivity."), mins * 60000);
     const reset = () => { clearTimeout(t); t = setTimeout(() => lock("Locked after inactivity."), mins * 60000); };
-    ["pointerdown", "keydown", "scroll", "touchstart"].forEach((e) => window.addEventListener(e, reset, { passive: true }));
-    return () => { clearTimeout(t); sub.then((s) => s.remove()).catch(() => {}); ["pointerdown", "keydown", "scroll", "touchstart"].forEach((e) => window.removeEventListener(e, reset)); };
+    const EV = ["pointerdown", "keydown", "scroll", "touchstart", "cc-activity"]; // cc-activity: talking to the team counts as use
+    EV.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    return () => { clearTimeout(t); sub.then((s) => s.remove()).catch(() => {}); EV.forEach((e) => window.removeEventListener(e, reset)); };
   }, [phase, book?.settings?.commandCenter?.autoLock, lock]);
+
+  // Keep jobs, progress and the PC-online light fresh while the app is open.
+  useEffect(() => {
+    if (phase !== "open") return;
+    const t = setInterval(async () => { try { const fresh = await vault.reload(); setBook(fresh); } catch {} }, 30000);
+    return () => clearInterval(t);
+  }, [phase]);
 
   async function persist(next) {
     try { await vault.save(next); setBook(next); return true; }
@@ -83,7 +91,9 @@ export default function App() {
       <VoiceStage open={voice} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
         queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
-        brainOnline={!!pcOnline} context={() => ({
+        brainOnline={!!pcOnline}
+        refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
+        context={() => ({
           roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
           status: [pcOnline ? "PC runner: online" : "PC runner: offline",
             ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 120)}${q.progress ? ` [now: ${String(q.progress).slice(0, 80)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 100)}]` : ""}`; })].join("\n") || "No jobs yet.",

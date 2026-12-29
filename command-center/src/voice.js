@@ -27,13 +27,18 @@ export async function listen(lang = "en-IN") {
 }
 export async function stopListening() { if (native) try { await SpeechRecognition.stop(); } catch {} }
 
-export async function speak(text, lang = "en-IN") {
-  if (!text) return;
+// Speaks; if the phone has no voice for that language, tries the fallback (e.g. the same sentence in Hindi script).
+export async function speak(text, lang = "en-IN", fallback = null) {
+  if (!text) return true;
   try {
-    if (native) { await TextToSpeech.stop().catch(() => {}); await TextToSpeech.speak({ text, lang, rate: 1.0, pitch: 1.0, volume: 1.0 }); return; }
-    if (globalThis.speechSynthesis) await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.onend = res; u.onerror = res; speechSynthesis.cancel(); speechSynthesis.speak(u); });
-  } catch {}
+    if (native) { await TextToSpeech.stop().catch(() => {}); await TextToSpeech.speak({ text, lang, rate: 1.0, pitch: 1.0, volume: 1.0, category: "playback" }); return true; }
+    if (globalThis.speechSynthesis) { await new Promise((res, rej) => { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.onend = res; u.onerror = rej; speechSynthesis.cancel(); speechSynthesis.speak(u); }); return true; }
+  } catch {
+    if (fallback?.text) return speak(fallback.text, fallback.lang);
+  }
+  return false;
 }
+export const installVoices = () => (native ? TextToSpeech.openInstall().catch(() => {}) : Promise.resolve());
 export async function stopSpeaking() { try { native ? await TextToSpeech.stop() : globalThis.speechSynthesis?.cancel(); } catch {} }
 
 // How each name may come back from recognition: English, Urdu script and Hindi script.
@@ -69,7 +74,7 @@ export function findAgent(text, team) {
 
 export const isYes = (t) => /^\s*(yes|yeah|yep|haan|han|ha|haa|ji|jee|ok|okay|sure|send|start|kar ?do|bhej ?do|theek|thik|ہاں|جی|ٹھیک|بھیج|کر دو|हाँ|हां|जी|ठीक|भेज|कर दो)/i.test(t);
 export const isNo = (t) => /^\s*(no|nope|nahi|nahin|cancel|ruk|mat|نہیں|رک|مت|नहीं|रुको|मत)/i.test(t);
-export const isStatus = (t) => /update|status|report|kya (ho )?raha|kaam kahan|اپڈیٹ|اپ ڈیٹ|کیا ہو رہا|رپورٹ|अपडेट|क्या हो रहा|रिपोर्ट/i.test(t);
+export const isStatus = (t) => /update|status|report|who is working|kaun|kis kaam|kya (ho )?raha|kaam kahan|اپڈیٹ|اپ ڈیٹ|کون|کس کام|کیا ہو رہا|کیا چل رہا|رپورٹ|अपडेट|कौन|किस काम|क्या हो रहा|क्या चल रहा|रिपोर्ट/i.test(t);
 export const isGoodbye = (t) => /^\s*(bye|that'?s all|bas|khuda hafiz|allah hafiz|بس|خدا حافظ|अल्लाह हाफ़िज़|बस)\b/i.test(t);
 
 export async function ttsSupports(lang) {
