@@ -203,7 +203,7 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         <Fold id="Live infrastructure" className="card live-card">
           <h3>Live infrastructure <span className="count">{r.sync.lastSync ? `Synced ${new Date(r.sync.lastSync).toLocaleString()}` : ""}</span></h3>
           {r.sync.scan && <Row label="Last code scan">{new Date(r.sync.scan.at).toLocaleString()} · {r.sync.scan.files} files · {r.sync.scan.open} issue(s)</Row>}
-          {r.sync.github && <Row label="GitHub">{r.sync.github.fullName} · {r.sync.github.private ? "private" : "public"}{r.sync.github.archived ? " · archived" : ""}{r.sync.github.language ? ` · ${r.sync.github.language}` : ""} · last push {new Date(r.sync.github.pushedAt).toLocaleDateString()}</Row>}
+          {r.sync.github && <Row label="GitHub">{r.sync.github.fullName} · {r.sync.github.private ? "private" : "public"}{r.sync.github.archived ? " · archived" : ""}{r.sync.github.empty ? " · empty (no code)" : ""}{r.sync.github.language ? ` · ${r.sync.github.language}` : ""} · last push {new Date(r.sync.github.pushedAt).toLocaleDateString()}</Row>}
           {(r.sync.vercel || []).map((v) => (
             <Row key={v.id} label={`Vercel · ${v.name}`}><LinkValue url={v.url} notify={notify} /> <Badge tone={v.state === "READY" ? "ok" : v.state === "ERROR" ? "danger" : "neutral"}>{v.state || "no deploys"}</Badge>
               {v.deployedAt && <span className="muted tiny"> deployed {new Date(v.deployedAt).toLocaleString()}</span>}

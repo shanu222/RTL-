@@ -16,7 +16,7 @@ import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, isEmptyRepo, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -368,7 +368,8 @@ export default function App() {
               {!inAccounts && <div className="kpis">
                 {stat("Total", pool.length)}
                 {stat("Live (deployed)", pool.filter(isLive).length, "ok")}
-                {stat("Repo only", pool.filter((r) => !isLive(r) && r.repo.url).length)}
+                {stat("Repo only", pool.filter((r) => groupOf(r) === "Repo only").length)}
+                {stat("Empty repos", pool.filter((r) => groupOf(r) === "Empty repos").length)}
                 {stat("Open issues", poolOpen, poolOpen ? "bad" : "ok")}
                 {stat("Public repos", pool.filter((r) => r.repo.visibility === "Public").length, pool.some((r) => r.repo.visibility === "Public") ? "warn" : "ok")}
               </div>}
@@ -415,7 +416,7 @@ export default function App() {
                             {sort === "order" && <td className="td-order"><Reorder r={r} i={i} /></td>}
                             <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
                             <td>{platformOf(r)}<small className="muted block">{r.kind}</small></td>
-                            <td>{isLive(r) ? <><Badge tone="ok">Live</Badge><small className="muted block">{liveOn(r).join(", ")}</small></> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : <span className="muted">—</span>}</td>
+                            <td>{isLive(r) ? <><Badge tone="ok">Live</Badge><small className="muted block">{liveOn(r).join(", ")}</small></> : isEmptyRepo(r) ? <Badge tone="neutral">Empty repo</Badge> : r.repo.url ? <Badge tone="neutral">Repo only</Badge> : <span className="muted">—</span>}</td>
                             <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
                             <td className="hide-md">{r.repo.url ? <Badge tone={r.repo.visibility === "Public" ? "warn" : "neutral"}>{r.repo.visibility}</Badge> : "—"}</td>
                             <td>{n ? <Badge tone={sevTone(ws)}>{n} · {ws}</Badge> : <span className="ok-text">None</span>}</td>

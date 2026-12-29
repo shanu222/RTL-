@@ -296,7 +296,7 @@ export function applySync(book, data, settings) {
     if (g.default_branch && r.repo.branch !== g.default_branch) { r.repo.branch = g.default_branch; touch(r, `branch → ${g.default_branch}`); }
     fill(r, "summary", g.description, "description");
     fill(r, "frontend.url", g.homepage, "website");
-    ensureSync(r).github = { fullName: g.full_name, private: g.private, archived: g.archived, language: g.language, pushedAt: g.pushed_at, alerts: g._alerts || null };
+    ensureSync(r).github = { fullName: g.full_name, private: g.private, archived: g.archived, language: g.language, pushedAt: g.pushed_at, size: g.size, empty: g.size === 0, alerts: g._alerts || null };
     if (g._alerts) {
       const a = g._alerts, total = a.critical + a.high + a.medium + a.low;
       let f = r.findings.find((x) => x.autoId === "dependabot");
