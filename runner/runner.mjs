@@ -213,6 +213,107 @@ async function runJob(q) {
   }
 }
 
+
+// ── Voice brain ──────────────────────────────────────────────────────────────────────────────
+// The phone sends what you said (sealed with the vault key) through the server's relay; Claude here answers
+// as the right team member, in natural Urdu, and can start a job straight away. One warm Claude session is
+// kept for the conversation (fast replies, remembers what was said), reset after 20 idle minutes.
+const { api: rbApi } = await import("./rb/api.js");
+const VOICE_SYSTEM = `You are the live voice of "RTL Command Center", the team of Resilience Technologies Labs (RTL), talking by voice with Shahnawaz, the CEO, on his phone.
+Each message gives you: what he just said (speech-to-text, may have small mistakes), the team roster, the current work status, and the reply language.
+How to talk:
+- Talk like a real colleague on a phone call: warm, natural, short (1–3 spoken sentences). No lists, no markdown, no emojis.
+- When he calls someone by name (or asks for a role), answer AS that member in first person ("جی سر، میں حرا ہوں…"): who you are in one line, where your work stands from the status, and ask what to do.
+- When he gives clear work, pick the member whose job it is, say in one sentence what you'll do, and start it (action "job"). Write "job" as a clear English instruction for the developer, keeping every detail he gave (project names, URLs, wording).
+- If the work belongs to another member, say so and hand it to them (set "agent" to that member). If nobody in the roster does that kind of work, say nobody in the team does it yet and he can add a member for it in the Team page; no job.
+- If what he wants is unclear, ask one short question instead of guessing (action "none").
+- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. Never invent progress, never say something is done unless the status says Done.
+- Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
+- If he says bye / that's all, say a short goodbye and set "end": true.
+Reply with ONLY one JSON object, no other text:
+{"agent":"<member id or empty>","say":"<what to speak, in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job","job":"<English instruction or empty>","end":false}`;
+
+let warm = null, warmAt = 0, voiceBusy = Promise.resolve();
+function openWarm(env) {
+  const inbox = []; let wake = null, closed = false;
+  async function* gen() { for (;;) { while (!inbox.length) { if (closed) return; await new Promise((r) => (wake = r)); } yield inbox.shift(); } }
+  const q = query({ prompt: gen(), options: {
+    model: "haiku", systemPrompt: VOICE_SYSTEM, tools: [], settingSources: [], cwd: os.tmpdir(), env,
+    canUseTool: async () => ({ behavior: "deny", message: "No tools in voice." }),
+  } });
+  const it = q[Symbol.asyncIterator]();
+  return {
+    async ask(text) {
+      inbox.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }); wake?.();
+      let out = "";
+      for (;;) {
+        const { value: m, done } = await it.next();
+        if (done) throw new Error("Claude session ended");
+        if (m.type === "assistant") for (const b of m.message?.content || []) if (b.type === "text") out += b.text;
+        if (m.type === "result") { if (m.subtype !== "success") throw new Error(m.subtype); return out || m.result || ""; }
+      }
+    },
+    close() { closed = true; wake?.(); try { q.close?.(); } catch {} },
+  };
+}
+const apiHistory = [];
+async function think(text, ce) {
+  if (ce.mode === "api") {
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    const client = new Anthropic({ apiKey: ce.env.ANTHROPIC_API_KEY });
+    apiHistory.push({ role: "user", content: text });
+    while (apiHistory.length > 16) apiHistory.shift();
+    const r = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 600, system: VOICE_SYSTEM, messages: apiHistory });
+    const out = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+    apiHistory.push({ role: "assistant", content: out });
+    return out;
+  }
+  if (!warm || Date.now() - warmAt > 20 * 60000) { warm?.close(); warm = openWarm(ce.env); }
+  warmAt = Date.now();
+  try { return await warm.ask(text); } catch (e) { warm?.close(); warm = null; throw e; }
+}
+function parseReply(raw) {
+  const m = String(raw).match(/\{[\s\S]*\}/);
+  try { return JSON.parse(m ? m[0] : raw); } catch { return { say: String(raw).slice(0, 400), action: "none" }; }
+}
+async function voiceTurn(msg) {
+  const ce = claudeEnv();
+  if (ce.error) return { say: msg.lang?.startsWith("ur") ? "PC پر Claude ابھی سیٹ نہیں ہے۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude is not set up on the PC yet. Run Log in to Claude once in the PC Runner folder.", action: "none", error: true };
+  const text = [
+    `He said: "${msg.text}"`,
+    `Reply language: ${msg.lang?.startsWith("ur") ? "Urdu in Urdu script" : msg.lang?.startsWith("hi") ? "Urdu/Hindi in Urdu script" : "English"}${msg.wantAlt ? '; also fill "say_alt" in Hindi Devanagari script' : ""}.`,
+    msg.agent ? `He is currently talking with: ${msg.agent}.` : "",
+    `Team roster (id | name | role | does):\n${msg.roster}`,
+    `Status now:\n${msg.status}`,
+  ].filter(Boolean).join("\n\n");
+  return parseReply(await think(text, ce));
+}
+async function voiceLoop() {
+  let cursor = 0;
+  for (;;) {
+    try {
+      const r = await rbApi(`/api/relay?box=runner&after=${cursor}&wait=25`);
+      if (!cursor) { cursor = r.cursor; if (!r.messages.length) continue; }
+      for (const m of r.messages) {
+        cursor = Math.max(cursor, m.id);
+        let msg; try { msg = await vault.openSealed(m.data); } catch { continue; }
+        if (!msg?.id || Date.now() - (msg.at || 0) > 60000) continue;
+        log(`🎙 "${String(msg.text).slice(0, 120)}"`);
+        const started = Date.now();
+        let reply;
+        try { reply = await voiceTurn(msg); } catch (e) { reply = { say: msg.lang?.startsWith("ur") ? "معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔" : "Sorry, I couldn't answer that — please say it again.", action: "none", error: e.message }; }
+        log(`   ↳ ${String(reply.say || "").slice(0, 120)} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+        await rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal({ re: msg.id, ...reply }) } });
+      }
+    } catch (e) {
+      if (e.status === 401) { await relock(); } else { log("⚠ voice:", e.message); await sleep(5000); }
+    }
+  }
+}
+let relocking = null;
+const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
+voiceLoop();
+
 // Main loop: one job at a time, oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0;
 for (;;) {
@@ -222,7 +323,7 @@ for (;;) {
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
     if (next) await runJob(next);
   } catch (e) {
-    if (e.status === 401) { log("Session ended — unlock again."); await unlock(); } else log("⚠", e.message);
+    if (e.status === 401) { log("Session ended — unlocking again."); await relock(); } else log("⚠", e.message);
   }
   await sleep(15000);
 }

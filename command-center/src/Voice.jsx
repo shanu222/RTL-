@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye } from "./voice.js";
+import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain } from "./voice.js";
 import { checkScope } from "./team.js";
 
 // Talk to the team: tap the mic, say a name ("Hira", "Bilal aa jao") and that member steps forward,
@@ -22,16 +22,20 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent }) {
-  const [phase, setPhase] = useState("idle"); // idle | listening | speaking
+export function VoiceStage({ open, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context }) {
+  const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
+  const [started, setStarted] = useState([]);
   const [agent, setAgent] = useState(null), [said, setSaid] = useState(""), [heard, setHeard] = useState(""), [pending, setPending] = useState(null);
   const st = useRef({ agent: null, pending: null, awaiting: null, alive: true });
-  const lang = settings.voiceLang || "en-IN";
+  const lang = settings.voiceLang || "ur-PK";
+  const urdu = lang.startsWith("ur") || lang.startsWith("hi");
+  const tts = useRef({ lang: urdu ? "ur-PK" : "en-IN", alt: false });
 
   useEffect(() => {
     st.current.alive = open;
-    if (open) { setAgent(null); setPending(null); setHeard(""); st.current = { agent: null, pending: null, awaiting: null, alive: true };
-      setSaid("Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”."); talk(); }
+    if (open) { setAgent(null); setPending(null); setHeard(""); setStarted([]); st.current = { agent: null, pending: null, awaiting: null, alive: true };
+      setSaid(urdu ? "کسی کا نام لیں یا سیدھا کام بتائیں — جیسے “حرا آ جاؤ” یا “ابھی کون کس کام پر ہے؟”" : "Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”.");
+      (async () => { if (urdu && !(await ttsSupports("ur-PK"))) tts.current = { lang: "hi-IN", alt: true }; talk(); })(); }
     else { stopListening(); stopSpeaking(); }
     return () => { stopListening(); stopSpeaking(); };
   }, [open]);
@@ -39,7 +43,20 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
   const choose = (a) => { st.current.agent = a; setAgent(a); if (a) wake(a); };
   const ask = (job) => { st.current.pending = { agent: st.current.agent, job }; setPending(st.current.pending); st.current.awaiting = "confirm"; };
 
-  async function say(text) { if (!st.current.alive) return; setSaid(text); setPhase("speaking"); await speak(text, settings.voiceTts || "en-IN"); setPhase("idle"); }
+  async function say(text, spoken) { if (!st.current.alive) return; setSaid(text); setPhase("speaking"); await speak(spoken || text, tts.current.lang); setPhase("idle"); }
+  // Claude on the PC understands free speech (Urdu, Hindi, English) and answers as the right team member.
+  async function brain(t) {
+    setPhase("thinking");
+    const o = await askBrain(t, { lang, wantAlt: tts.current.alt, agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() });
+    const a = o.agent && team.find((x) => x.id === o.agent);
+    if (a) choose(a);
+    if (o.action === "job" && o.job && (a || st.current.agent)) {
+      const who = a || st.current.agent; await queue(who.id, o.job);
+      setStarted((x) => [...x, `${who.name}: ${o.job}`]);
+    }
+    await say(o.say || "…", tts.current.alt && o.say_alt ? o.say_alt : null);
+    return !o.end && !o.error;
+  }
   async function hear() {
     if (!st.current.alive) return null;
     setPhase("listening"); setHeard("");
@@ -48,11 +65,13 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
   }
   // One conversation: listen → act → (if a question is open) listen again, up to a few turns.
   async function talk() {
-    for (let turn = 0; turn < 6 && st.current.alive; turn++) {
+    for (let turn = 0; turn < 12 && st.current.alive; turn++) {
       const t = await hear();
       if (t === null) return;
-      if (!t.trim()) { if (turn === 0) await say("I didn't catch that. Tap the mic and say a team member's name."); return; }
-      const more = await act(t.trim());
+      if (!t.trim()) { if (turn === 0) await say(urdu ? "آواز نہیں آئی۔ مائیک دبا کر دوبارہ بولیں۔" : "I didn't catch that. Tap the mic and say a team member's name."); return; }
+      let more;
+      if (brainOnline) { try { more = await brain(t.trim()); } catch { setPhase("idle"); more = await act(t.trim()); } }
+      else more = await act(t.trim());
       if (!more) return;
     }
   }
@@ -101,16 +120,19 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
         <span className="face-xl">{a ? a.name[0] : "◆"}</span>
       </div>
       <h2 className="stage-name">{a ? a.name : "Your team"}</h2>
-      <p className="stage-role">{a ? a.role : "Listening for a name"}</p>
-      <div className="stage-bubble" aria-live="polite">{said}</div>
+      <p className="stage-role">{a ? a.role : urdu ? "آپ کی ٹیم سن رہی ہے" : "Listening for a name"}</p>
+      <div className="stage-bubble" dir="auto" aria-live="polite">{said}</div>
       {heard && <p className="stage-heard">You: “{heard}”</p>}
+      {phase === "thinking" && <p className="stage-think"><i /><i /><i /></p>}
+      {started.length > 0 && <div className="stage-started">{started.map((x, i) => <span key={i}>✓ Job started — {x}</span>)}</div>}
       {pending && phase !== "listening" && <div className="actions center-a">
         <button className="primary" onClick={() => act("yes")}>Yes, start</button><button className="ghost" onClick={() => act("no")}>No</button></div>}
       <div className="stage-bottom">
-        <button className={`mic-xl ${phase}`} aria-label={phase === "listening" ? "Stop listening" : "Talk"} onClick={() => phase === "listening" ? stopListening() : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
+        <button className={`mic-xl ${phase}`} aria-label={phase === "listening" ? "Stop listening" : "Talk"} disabled={phase === "thinking"} onClick={() => phase === "listening" ? stopListening() : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
           {phase === "listening" ? <span className="bars"><i /><i /><i /><i /></span> : "🎙"}
         </button>
-        <small>{phase === "listening" ? "Listening…" : phase === "speaking" ? "Tap to stop" : "Tap and speak"}</small>
+        <small>{phase === "listening" ? "Listening…" : phase === "thinking" ? "Thinking…" : phase === "speaking" ? "Tap to stop" : "Tap and speak"}</small>
+        {!brainOnline && <small className="warn-t">PC runner offline — simple replies only. Start the runner for full conversation.</small>}
         {a && <button className="link" onClick={() => { onClose(); openAgent(a.id); }}>Open {a.name}'s page</button>}
       </div>
     </div>

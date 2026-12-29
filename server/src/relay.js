@@ -1,0 +1,45 @@
+import express from "express";
+
+// Short-lived, end-to-end encrypted message relay between the owner's phone app and PC runner
+// (voice conversations). The server only sees ciphertext sealed with the vault key; messages live in
+// memory for 10 minutes and are never written to disk. GET supports long-polling (wait up to 25 s).
+const BOXES = new Set(["runner", "phone"]);
+const TTL = 10 * 60 * 1000, MAX = 50;
+
+export function relayRouter(requireAuth, limiter) {
+  const r = express.Router();
+  const boxes = new Map(), waiters = new Map();
+  let seq = Date.now();
+  const key = (u, b) => `${u}:${b}`;
+  const fresh = (k) => (boxes.get(k) || []).filter((m) => Date.now() - m.at < TTL);
+
+  r.post("/", limiter, requireAuth, (req, res) => {
+    const { box, data } = req.body || {};
+    if (!BOXES.has(box) || typeof data !== "string" || !data || data.length > 200_000) return res.status(400).json({ error: "Invalid message." });
+    const k = key(req.user.id, box), m = { id: ++seq, data, at: Date.now() };
+    const list = [...fresh(k), m].slice(-MAX);
+    boxes.set(k, list);
+    for (const f of waiters.get(k) || []) f();
+    res.json({ id: m.id });
+  });
+
+  r.get("/", limiter, requireAuth, (req, res) => {
+    const box = String(req.query.box || "");
+    if (!BOXES.has(box)) return res.status(400).json({ error: "Invalid box." });
+    const k = key(req.user.id, box), after = Number(req.query.after) || 0;
+    const wait = Math.max(0, Math.min(Number(req.query.wait) || 0, 25)) * 1000;
+    const pick = () => fresh(k).filter((m) => m.id > after).map(({ id, data }) => ({ id, data }));
+    const now = pick();
+    if (now.length || !wait) return res.json({ messages: now, cursor: seq });
+    let done = false;
+    const finish = () => {
+      if (done) return; done = true; clearTimeout(t);
+      waiters.set(k, (waiters.get(k) || []).filter((f) => f !== finish));
+      if (!res.writableEnded) res.json({ messages: pick(), cursor: seq });
+    };
+    const t = setTimeout(finish, wait);
+    waiters.set(k, [...(waiters.get(k) || []), finish]);
+    res.on("close", () => { if (!done) { done = true; clearTimeout(t); waiters.set(k, (waiters.get(k) || []).filter((f) => f !== finish)); } });
+  });
+  return r;
+}

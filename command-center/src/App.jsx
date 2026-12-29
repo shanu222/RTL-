@@ -82,7 +82,12 @@ export default function App() {
       {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false} onDone={() => setIntro(false)} />}
       <VoiceStage open={voice} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
         queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
-        openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} />
+        openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
+        brainOnline={!!pcOnline} context={() => ({
+          roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
+          status: [pcOnline ? "PC runner: online" : "PC runner: offline",
+            ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 120)}${q.progress ? ` [now: ${String(q.progress).slice(0, 80)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 100)}]` : ""}`; })].join("\n") || "No jobs yet.",
+        })} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} />}
@@ -339,9 +344,9 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
         <b>Voice</b>
         <label>I speak in
-          <select value={cc.voiceLang || "en-IN"} onChange={(e) => setCC({ voiceLang: e.target.value })}>
-            <option value="en-IN">English / Roman Urdu mix (best for names)</option>
-            <option value="ur-PK">Urdu</option>
+          <select value={cc.voiceLang || "ur-PK"} onChange={(e) => setCC({ voiceLang: e.target.value })}>
+            <option value="ur-PK">Urdu (team answers in Urdu)</option>
+            <option value="en-IN">English / Roman Urdu mix</option>
             <option value="hi-IN">Hindi</option>
             <option value="en-US">English (US)</option>
           </select></label>

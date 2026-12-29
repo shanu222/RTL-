@@ -71,3 +71,29 @@ export const isYes = (t) => /^\s*(yes|yeah|yep|haan|han|ha|haa|ji|jee|ok|okay|su
 export const isNo = (t) => /^\s*(no|nope|nahi|nahin|cancel|ruk|mat|نہیں|رک|مت|नहीं|रुको|मत)/i.test(t);
 export const isStatus = (t) => /update|status|report|kya (ho )?raha|kaam kahan|اپڈیٹ|اپ ڈیٹ|کیا ہو رہا|رپورٹ|अपडेट|क्या हो रहा|रिपोर्ट/i.test(t);
 export const isGoodbye = (t) => /^\s*(bye|that'?s all|bas|khuda hafiz|allah hafiz|بس|خدا حافظ|अल्लाह हाफ़िज़|बस)\b/i.test(t);
+
+export async function ttsSupports(lang) {
+  try {
+    if (native) return (await TextToSpeech.isLanguageSupported({ lang })).supported;
+    return (globalThis.speechSynthesis?.getVoices() || []).some((v) => v.lang?.toLowerCase().startsWith(lang.slice(0, 2)));
+  } catch { return false; }
+}
+
+// Ask the PC runner's Claude (through the server's encrypted relay). Resolves with its reply or throws on timeout.
+import { api } from "@rb/api.js";
+import * as vault from "@rb/vault.js";
+export async function askBrain(text, ctx, ms = 45000) {
+  const id = globalThis.crypto.randomUUID();
+  let { cursor } = await api("/api/relay?box=phone");
+  await api("/api/relay", { method: "POST", body: { box: "runner", data: await vault.seal({ id, at: Date.now(), text, ...ctx }) } });
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const r = await api(`/api/relay?box=phone&after=${cursor}&wait=${Math.min(20, Math.ceil((end - Date.now()) / 1000))}`);
+    for (const m of r.messages) {
+      cursor = Math.max(cursor, m.id);
+      const o = await vault.openSealed(m.data).catch(() => null);
+      if (o?.re === id) return o;
+    }
+  }
+  throw new Error("The PC didn't answer in time.");
+}

@@ -141,3 +141,9 @@ select { width: 100%; background: var(--bg2); border: 1px solid var(--line); bor
 .bars i:nth-child(2) { animation-delay: .15s; } .bars i:nth-child(3) { animation-delay: .3s; } .bars i:nth-child(4) { animation-delay: .45s; }
 @keyframes bar { 50% { height: 28px; } }
 @media (prefers-reduced-motion: reduce) { .intro, .intro *, .stage, .stage *, .talk-mic { animation: none !important; } .intro { display: none; } }
+.stage-think { display: flex; gap: 6px; justify-content: center; margin: 12px 0 0; } .stage-think i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); animation: bar2 1s ease-in-out infinite; }
+.stage-think i:nth-child(2) { animation-delay: .15s; } .stage-think i:nth-child(3) { animation-delay: .3s; }
+@keyframes bar2 { 50% { transform: translateY(-6px); opacity: .5; } }
+.stage-started { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; max-width: 460px; width: 100%; } .stage-started span { font-size: 13px; background: #052e2b; border: 1px solid #14b8a655; border-radius: 10px; padding: 8px 10px; text-align: left; }
+.warn-t { color: #fbbf24 !important; max-width: 300px; }
+.stage-bubble:lang(ur), .stage-bubble { unicode-bidi: plaintext; }

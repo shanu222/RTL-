@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { filesRouter } from "./files.js";
 import { syncRouter } from "./sync.js";
 import { monitorRouter } from "./monitor.js";
+import { relayRouter } from "./relay.js";
 import { scanRepo } from "./scanner.js";
 import { store } from "./store.js";
 import {
@@ -77,7 +78,7 @@ export function createApp(opts = {}) {
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: config.authRateLimit, standardHeaders: "draft-7", legacyHeaders: false,
     message: { error: "Too many attempts. Wait 15 minutes and try again." } });
   const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false,
-    skip: (req) => req.path.startsWith("/files/") || req.path.startsWith("/sync/") || req.path.startsWith("/scan/") });
+    skip: (req) => req.path.startsWith("/files/") || req.path.startsWith("/sync/") || req.path.startsWith("/scan/") || req.path.startsWith("/relay") });
   const filesLimiter = rateLimit({ windowMs: 60 * 1000, limit: 900, standardHeaders: "draft-7", legacyHeaders: false });
   app.use("/api", apiLimiter);
   // Strict limit on endpoints that check a password or code (per IP), on top of the per-account lockout.
@@ -257,6 +258,7 @@ export function createApp(opts = {}) {
     try { res.json(await scanRepo({ token, repo: String(repo || ""), fetchImpl: opts.fetchImpl })); }
     catch (e) { bad(res, e.message, 502); }
   }));
+  app.use("/api/relay", relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false })));
   app.use("/api/monitor", monitorRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }), opts.fetchImpl));
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));

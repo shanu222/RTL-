@@ -109,3 +109,6 @@ export async function readHistory(v) {
 }
 export const listHistory = () => api("/api/vault/history");
 export const currentUser = () => username;
+// Seal/open small messages with the vault key (used by the phone ↔ PC runner voice relay).
+export const seal = (obj) => encryptJSON(obj, vaultKey);
+export const openSealed = (blob) => decryptJSON(blob, vaultKey);
