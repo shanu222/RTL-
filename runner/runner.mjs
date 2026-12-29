@@ -204,11 +204,11 @@ async function runJob(q) {
       if (!fs.statSync(p).isFile()) continue;
       try { outs.push(await uploadFile(new File([fs.readFileSync(p)], name))); } catch (e) { log(`  could not upload ${name}: ${e.message}`); }
     }
-    if (AUTH_ERR.test(result) && result.length < 400) throw new Error(`auth: ${result}`);
+    if (AUTH_ERR.test(result) && result.length < 300) throw new Error(`auth: ${result}`);
     await patchJob(q.id, { status: result.startsWith("Stopped") ? "Failed" : "Done", result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
     log(`✔ ${agent.name} finished ($${cost.toFixed(2)}): ${result.slice(0, 160)}`);
   } catch (e) {
-    const msg = /auth|log ?in|credential|401|api key/i.test(e.message) ? `Claude is not logged in on the PC. Double-click "Log in to Claude.bat" in the PC Runner folder, then send the job again. (${e.message.slice(0, 200)})` : e.message.slice(0, 500);
+    const msg = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? `Claude is not logged in on the PC. Double-click "Log in to Claude.bat" in the PC Runner folder, then send the job again. (${e.message.slice(0, 200)})` : e.message.slice(0, 500);
     await patchJob(q.id, { status: "Failed", result: msg, progress: null });
     log(`✖ ${agent.name}: ${e.message}`);
   }
@@ -234,7 +234,8 @@ How to talk:
 Reply with ONLY one JSON object, no other text:
 {"agent":"<member id or empty>","say":"<what to speak, in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job","job":"<English instruction or empty>","end":false}`;
 
-const AUTH_ERR = /authentication error|not signed in|not logged in|please run \/login|invalid api key|oauth token|credit balance/i;
+// Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
+const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
 let warm = null, warmAt = 0, voiceBusy = Promise.resolve();
 function openWarm(env) {
   const inbox = []; let wake = null, closed = false;
@@ -307,7 +308,7 @@ async function voiceLoop() {
         log(`🎙 "${String(msg.text).slice(0, 120)}"`);
         const started = Date.now();
         let reply;
-        try { reply = await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = /auth|log ?in|credential|401|api key/i.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? "معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔" : "Sorry, I couldn't answer that — please say it again.", action: "none", error: e.message }; }
+        try { reply = await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? "معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔" : "Sorry, I couldn't answer that — please say it again.", action: "none", error: e.message }; }
         log(`   ↳ ${String(reply.say || "").slice(0, 120)} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
         await rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal({ re: msg.id, ...reply }) } });
       }
