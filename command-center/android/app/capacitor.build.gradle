@@ -14,6 +14,7 @@ dependencies {
     implementation project(':capacitor-app')
     implementation project(':capacitor-filesystem')
     implementation project(':capacitor-status-bar')
+    implementation project(':capgo-capacitor-native-biometric')
 
 }
 

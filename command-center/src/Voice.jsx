@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
-import { checkScope } from "./team.js";
+import { checkScope, agentOfJob } from "./team.js";
+import { Desk } from "./Desk.jsx";
 
 // Talk to the team: tap the mic, say a name ("Hira", "Bilal aa jao") and that member steps forward,
 // says what they do and where their work stands, and takes the job by voice ("…shall I start?" → "yes").
@@ -22,7 +23,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh }) {
+export function VoiceStage({ open, startWith, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -34,8 +35,9 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
 
   useEffect(() => {
     st.current.alive = open;
-    if (open) { setAgent(null); setPending(null); setHeard(""); setStarted([]); st.current = { agent: null, pending: null, awaiting: null, alive: true };
-      setSaid(urdu ? "کسی کا نام لیں یا سیدھا کام بتائیں — جیسے “حرا آ جاؤ” یا “ابھی کون کس کام پر ہے؟”" : "Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”.");
+    if (open) { const first = startWith ? team.find((x) => x.id === startWith) || null : null;
+      setAgent(first); setPending(null); setHeard(""); setStarted([]); st.current = { agent: first, pending: null, awaiting: first ? "task" : null, alive: true };
+      setSaid(first ? (urdu ? `${first.name} سن رہا ہے — بتائیں کیا کرنا ہے۔` : `${first.name} is listening — what should I do?`) : urdu ? "کسی کا نام لیں یا سیدھا کام بتائیں — جیسے “حرا آ جاؤ” یا “ابھی کون کس کام پر ہے؟”" : "Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”.");
       (async () => {
         online.current = brainOnline;
         try { const fresh = await refresh(); online.current = fresh; } catch {}
@@ -125,13 +127,15 @@ export function VoiceStage({ open, onClose, team, items, custom, settings, queue
 
   if (!open) return null;
   const a = agent;
+  const running = (x) => items.find((q) => q.status === "Running" && agentOfJob(q, custom)?.id === x.id);
   return (
     <div className={`stage ${phase}`} style={{ "--c": a?.color || "#2dd4bf" }}>
       <button className="stage-x" aria-label="Close" onClick={onClose}>✕</button>
+      {a && running(a) && phase !== "speaking" ? <div className="stage-desk"><Desk a={a} state="working" job={running(a)} /></div> :
       <div className="stage-face" key={a?.id || "team"}>
         <span className="halo" /><span className="halo h2" />
         <span className="face-xl">{a ? a.name[0] : "◆"}</span>
-      </div>
+      </div>}
       <h2 className="stage-name">{a ? a.name : "Your team"}</h2>
       <p className="stage-role">{a ? a.role : urdu ? "آپ کی ٹیم سن رہی ہے" : "Listening for a name"}</p>
       <div className="stage-bubble" dir="auto" aria-live="polite">{said}</div>

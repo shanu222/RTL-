@@ -13,6 +13,8 @@ import { DEPTS, teamWith, agentById as agentByIdRaw, agentOfJob as agentOfJobRaw
 import SecureDocs from "./SecureDocs.jsx";
 import Access, { accessItems } from "./Access.jsx";
 import { Intro, VoiceStage } from "./Voice.jsx";
+import { Desk } from "./Desk.jsx";
+import { bioAvailable, bioOn, bioSave, bioLoad, bioClear } from "./bio.js";
 let CUSTOM = [];
 const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
 const teamNow = () => teamWith(CUSTOM);
@@ -44,7 +46,9 @@ export default function App() {
   // Lock when the app goes to the background and after inactivity: the decrypted copy never stays in memory.
   useEffect(() => {
     if (phase !== "open") return;
-    const sub = CapApp.addListener("appStateChange", ({ isActive }) => { if (!isActive) lock(); });
+    // Going to another app and back within 2 minutes keeps it open; longer away locks it (fingerprint opens it again).
+    let away = 0;
+    const sub = CapApp.addListener("appStateChange", ({ isActive }) => { if (!isActive) away = Date.now(); else if (away && Date.now() - away > 120000) lock(); else away = 0; });
     const mins = book?.settings?.commandCenter?.autoLock || 5;
     let t = setTimeout(() => lock("Locked after inactivity."), mins * 60000);
     const reset = () => { clearTimeout(t); t = setTimeout(() => lock("Locked after inactivity."), mins * 60000); };
@@ -77,7 +81,7 @@ export default function App() {
   };
 
   if (phase === "setup") return <Setup onSave={(u) => { try { localStorage.setItem(SERVER_KEY, u); } catch {} globalThis.RTL_API_BASE = u; setServerState(u); location.reload(); }} />;
-  if (phase === "locked") return <Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b) => { setBook(b); setPhase("open"); setIntro(true); }} />;
+  if (phase === "locked") return <Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b, note) => { setBook(b); setPhase("open"); setIntro(true); if (note) setTimeout(() => notify(note), 2800); }} />;
   const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
   const summary = () => {
     const q = cc.queue || [], n = (s) => q.filter((x) => x.status === s).length, yes = n("Needs your yes");
@@ -88,7 +92,7 @@ export default function App() {
   return (
     <div className="shell">
       {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false} onDone={() => setIntro(false)} />}
-      <VoiceStage open={voice} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
+      <VoiceStage open={!!voice} startWith={typeof voice === "string" ? voice : null} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
         queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
@@ -102,7 +106,7 @@ export default function App() {
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
-        {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} />}
+        {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
         {tab === "access" && <Access book={book} setCC={setCC} />}
@@ -135,34 +139,50 @@ function Setup({ onSave }) {
 function Lock({ server, onOpen, onChangeServer }) {
   const saved = getUser();
   const [user, setUser] = useState(saved), [code, setCode] = useState(""), [totp, setTotp] = useState(""), [show2fa, setShow2fa] = useState(false);
-  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [editUser, setEditUser] = useState(!saved);
-  async function go(e) {
-    e.preventDefault(); setBusy(true); setErr("");
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [editUser, setEditUser] = useState(!saved), [bio, setBio] = useState(false);
+  const fail = (ex) => {
+    const m = ex.message || "";
+    if (/2fa|totp|authenticator|code required/i.test(m)) { setShow2fa(true); setErr("Enter the 6-digit code from your authenticator app."); }
+    else setErr(ex.status === 401 || ex.status === 400 ? "Wrong secret code." : /fetch/i.test(m) ? "Can't reach the server — check your internet." : m);
+  };
+  async function open(u, pw, viaBio) {
+    setBusy(true); setErr("");
     try {
-      const b = await vault.unlock({ user: user.trim(), password: code, totp: totp.trim() });
-      try { localStorage.setItem(USER_KEY, user.trim()); } catch {}
-      setCode(""); onOpen(b);
-    } catch (ex) {
-      const m = ex.message || "";
-      if (/2fa|totp|authenticator|code required/i.test(m)) { setShow2fa(true); setErr("Enter the 6-digit code from your authenticator app."); }
-      else setErr(ex.status === 401 || ex.status === 400 ? "Wrong secret code." : /fetch/i.test(m) ? "Can't reach the server — check your internet." : m);
-    } finally { setBusy(false); }
+      const b = await vault.unlock({ user: u, password: pw, totp: totp.trim() });
+      try { localStorage.setItem(USER_KEY, u); } catch {}
+      // First code unlock on a phone with fingerprint/face: remember the code in the Keystore behind biometrics.
+      let note = "";
+      if (!viaBio && !bioOn() && await bioAvailable()) { try { await bioSave(u, pw); note = "Next time, just use your fingerprint or face."; } catch {} }
+      setCode(""); onOpen(b, note);
+    } catch (ex) { if (viaBio && (ex.status === 401 || ex.status === 400)) await bioClear(); fail(ex); }
+    finally { setBusy(false); }
   }
+  async function useBio() {
+    setErr("");
+    try { const c = await bioLoad(); await open(c.username || saved, c.password, true); }
+    catch (ex) { if (!/cancel|negative|user/i.test(ex.message || "")) setErr("Fingerprint unlock didn't work — enter your secret code."); }
+  }
+  useEffect(() => { (async () => { const ok = bioOn() && saved && await bioAvailable(); setBio(!!ok); if (ok) useBio(); })(); }, []);
   return (
-    <div className="center"><form className="card lockcard" onSubmit={go} autoComplete="off">
-      <div className="logo">◆</div><h1>RTL Command Center</h1>
-      <p className="muted">{editUser ? "First time on this phone: your Record Book username, then your secret code." : `Welcome back, ${saved}. Enter your secret code.`}</p>
-      {editUser && <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="Record Book username" autoCapitalize="off" autoCorrect="off" />}
-      <input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Secret code" autoFocus={!editUser} />
-      {show2fa && <input value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="2FA code" inputMode="numeric" maxLength={8} />}
-      {err && <p className="error">{err}</p>}
-      <button className="primary" disabled={busy || !user || !code}>{busy ? "Unlocking…" : "Unlock"}</button>
-      <div className="lock-links">
-        {!show2fa && <button type="button" className="link" onClick={() => setShow2fa(true)}>I use a 2FA code</button>}
-        {!editUser && <button type="button" className="link" onClick={() => setEditUser(true)}>Not {saved}?</button>}
-        <button type="button" className="link" onClick={onChangeServer}>Server</button>
-      </div>
-    </form></div>
+    <div className="space">
+      <div className="stars s1" /><div className="stars s2" /><div className="stars s3" />
+      <form className="gate" onSubmit={(e) => { e.preventDefault(); open(user.trim(), code); }} autoComplete="off">
+        <div className="orbit"><span className="o1" /><span className="o2" /><span className="o3" /><div className="logo big">◆</div></div>
+        <h1 className="gate-title">RTL COMMAND CENTER</h1>
+        <p className="gate-sub">{editUser ? "Secure access · first time on this phone" : `Secure access · ${saved}`}</p>
+        {bio && !busy && <button type="button" className="bio-btn" onClick={useBio}><span>◉</span>Unlock with fingerprint</button>}
+        {editUser && <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="Record Book username" autoCapitalize="off" autoCorrect="off" />}
+        <input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Secret code" />
+        {show2fa && <input value={totp} onChange={(e) => setTotp(e.target.value)} placeholder="2FA code" inputMode="numeric" maxLength={8} />}
+        {err && <p className="error">{err}</p>}
+        <button className="primary launch" disabled={busy || !user || !code}>{busy ? "Connecting…" : "Enter"}</button>
+        <div className="lock-links">
+          {!show2fa && <button type="button" className="link" onClick={() => setShow2fa(true)}>2FA code</button>}
+          {!editUser && <button type="button" className="link" onClick={() => setEditUser(true)}>Not {saved}?</button>}
+          <button type="button" className="link" onClick={onChangeServer}>Server</button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -327,6 +347,16 @@ function CostCompare({ cc, setCC, notify }) {
   );
 }
 
+function BioToggle({ notify }) {
+  const [on, setOn] = useState(bioOn()), [avail, setAvail] = useState(null);
+  useEffect(() => { bioAvailable().then(setAvail); }, []);
+  if (avail === false) return <p className="muted small">Add a fingerprint or face in your phone's settings to open this app without the secret code.</p>;
+  return <label className="chk"><input type="checkbox" checked={on} onChange={async (e) => {
+    if (!e.target.checked) { await bioClear(); setOn(false); notify("Fingerprint unlock turned off."); }
+    else notify("Lock the app and enter your secret code once — fingerprint unlock turns on after that.");
+  }} /> Open with fingerprint / face (the secret code is kept in the phone's secure Keystore)</label>;
+}
+
 function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
   const [f, setF] = useState({ claudeAccount: cc.claudeAccount || "", anthropicKey: "", dp360Url: cc.dp360Url || "", growthDeskUrl: cc.growthDeskUrl || "", autoLock: cc.autoLock || 5 });
   const upd = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -352,6 +382,8 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
+        <b>Unlock</b>
+        <BioToggle notify={notify} />
         <b>Voice</b>
         <label>I speak in
           <select value={cc.voiceLang || "ur-PK"} onChange={(e) => setCC({ voiceLang: e.target.value })}>
@@ -380,70 +412,87 @@ function Avatar({ a, state = "asleep", big }) {
   return <span className={`avatar ${state} ${big ? "big" : ""}`} style={{ "--c": a.color }}>{a.name[0]}<i /></span>;
 }
 
-function Team({ cc, queue, setCC, sel, setSel }) {
-  const [text, setText] = useState(""), [said, setSaid] = useState({});
+function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
+  const [text, setText] = useState(""), [said, setSaid] = useState({}), [compose, setCompose] = useState(false), [open, setOpen] = useState(null), [about, setAbout] = useState(false);
   const [files, setFiles] = useState([]), [sendTo, setSendTo] = useState(""), [busy, setBusy] = useState("");
   const items = cc.queue || [], awake = cc.awake || [];
-  const stateOf = (a) => (items.some((q) => agentOfJob(q).id === a.id && q.status === "Running") ? "working" : awake.includes(a.id) ? "awake" : "asleep");
+  const runningOf = (a) => items.find((q) => agentOfJob(q).id === a.id && q.status === "Running");
+  const stateOf = (a) => (runningOf(a) ? "working" : awake.includes(a.id) ? "awake" : "asleep");
   const wake = (a) => setCC({ awake: [...new Set([...awake, a.id])] }).then((ok) => ok && setSaid({ ...said, [a.id]: `I am up! ${a.hello || `Ready for ${a.role} work.`}` }));
   const sleep = (a) => setCC({ awake: awake.filter((x) => x !== a.id) });
   if (sel) {
-    const a = teamNow().find((x) => x.id === sel), s = a, st = stateOf(a);
+    const a = teamNow().find((x) => x.id === sel), s = a;
+    if (!a) return <button className="link back" onClick={() => setSel(null)}>‹ Team</button>;
+    const st = stateOf(a);
     const mine = items.filter((q) => agentOfJob(q).id === a.id);
+    const waiting = mine.filter((q) => q.status === "Waiting for PC runner").length;
     return (
-      <>
-        <button className="link back" onClick={() => { setSel(null); setSaid({}); }}>‹ Team</button>
-        <div className="agent-head"><Avatar a={a} state={st} big /><div><h2>{a.name}</h2><small>{a.role} · {st === "working" ? "Working" : st === "awake" ? "Awake" : "Sleeping"}</small></div>
-          {a.custom && <button className="ghost xs" style={{ marginLeft: "auto" }} onClick={() => window.confirm(`Remove ${a.name} from the team?`) && setCC({ customAgents: (cc.customAgents || []).filter((x) => x.id !== a.id) }).then(() => setSel(null))}>Remove</button>}</div>
-        <div className="bubble" style={{ "--c": a.color }}>{said[a.id] || (st === "asleep" ? `Zzz… wake me up when you need me. (${a.role})` : updateFrom(a, items))}</div>
-        {said[`route-${a.id}`] && <div className="actions"><button className="primary sm" onClick={() => { const o = agentById(said[`route-${a.id}`]); setSaid({}); setSel(o.id); setText(text); }}>Give it to {agentById(said[`route-${a.id}`]).name}</button></div>}
-        <div className="actions">
-          {st === "asleep" ? <button className="primary sm" onClick={() => wake(a)}>Wake up {a.name}</button> : <button className="ghost sm" onClick={() => sleep(a)}>Let {a.name} rest</button>}
-          <button className="ghost sm" onClick={() => setSaid({ ...said, [a.id]: updateFrom(a, items) })}>Give me an update</button>
+      <div className="ws" style={{ "--c": a.color }}>
+        <div className="ws-top">
+          <button className="link back" onClick={() => { setSel(null); setSaid({}); setCompose(false); }}>‹ Team</button>
+          {a.custom && <button className="ghost xs" onClick={() => window.confirm(`Remove ${a.name} from the team?`) && setCC({ customAgents: (cc.customAgents || []).filter((x) => x.id !== a.id) }).then(() => setSel(null))}>Remove</button>}
         </div>
-        <div className="card"><b>How {a.name} works</b><ol className="steps">{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={s.placeholder} />
-          <label className="attach">＋ Attach files<input type="file" multiple hidden onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = ""; }} /></label>
+        <Desk a={a} state={st} job={runningOf(a)} />
+        <h2 className="ws-name">{a.name}</h2>
+        <p className="ws-role">{a.role}{waiting ? ` · ${waiting} in line` : ""}</p>
+        {said[a.id] && <div className="bubble" style={{ "--c": a.color }}>{said[a.id]}</div>}
+        {said[`route-${a.id}`] && <div className="actions center-a"><button className="primary sm" onClick={() => { const o = agentById(said[`route-${a.id}`]); setSaid({}); setSel(o.id); }}>Give it to {agentById(said[`route-${a.id}`]).name}</button></div>}
+        <div className="ws-actions">
+          <button className="ws-btn main" onClick={() => talkTo(a.id)}><span>🎙</span>Talk</button>
+          <button className={`ws-btn ${compose ? "on" : ""}`} onClick={() => setCompose(!compose)}><span>✎</span>Type a job</button>
+          <button className="ws-btn" onClick={() => setSaid({ ...said, [a.id]: updateFrom(a, items) })}><span>↻</span>Update</button>
+          {st === "asleep" ? <button className="ws-btn" onClick={() => wake(a)}><span>☀</span>Wake</button> : <button className="ws-btn" onClick={() => sleep(a)}><span>☾</span>Rest</button>}
+        </div>
+        {compose && <div className="card ws-compose">
+          <textarea rows={3} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={s.placeholder} />
+          <div className="ws-row">
+            <label className="attach">＋ Files<input type="file" multiple hidden onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = ""; }} /></label>
+            <input value={sendTo} onChange={(e) => setSendTo(e.target.value)} placeholder="Send result to (optional)" />
+          </div>
           {files.map((f, i) => <div key={i} className="file-chip">{f.name} <small>{formatSize(f.size)}</small><button className="link" onClick={() => setFiles(files.filter((_, j) => j !== i))}>✕</button></div>)}
-          <input value={sendTo} onChange={(e) => setSendTo(e.target.value)} placeholder="Send the result to (email or WhatsApp number) — optional" />
           {busy && <p className="muted small">{busy}</p>}
           <button className="primary wide" disabled={text.trim().length < 5 || !!busy} onClick={async () => {
             const job = text.trim(); let metas = [];
             const sc = checkScope(a, job, CUSTOM);
-            if (sc.other) { setSaid({ ...said, [a.id]: `Sorry, I only do ${a.role} work. This looks like a job for ${sc.other.name} (${sc.other.role}).`, [`route-${a.id}`]: sc.other.id }); return; }
-            if (sc.none) { setSaid({ ...said, [a.id]: `Sorry, I only do ${a.role} work — and nobody in the team does this kind of job yet. Add a new team member for it (Team → Add a team member).` }); return; }
-            try { for (const f of files) { setBusy(`Encrypting & uploading ${f.name}…`); metas.push(await uploadFile(f)); } }
-            catch (ex) { setBusy(""); setSaid({ ...said, [a.id]: `I couldn't receive ${files.length > 1 ? "the files" : "the file"}: ${ex.message}` }); return; }
+            if (sc.other) { setSaid({ ...said, [a.id]: `That's ${sc.other.name}'s work (${sc.other.role}), not mine.`, [`route-${a.id}`]: sc.other.id }); return; }
+            if (sc.none) { setSaid({ ...said, [a.id]: `Nobody in the team does this yet — add a team member for it.` }); return; }
+            try { for (const f of files) { setBusy(`Uploading ${f.name}…`); metas.push(await uploadFile(f)); } }
+            catch (ex) { setBusy(""); setSaid({ ...said, [a.id]: `I couldn't receive the file: ${ex.message}` }); return; }
             setBusy("");
             await queue(a.id, job, { files: metas, sendTo: sendTo.trim() || undefined });
             if (!awake.includes(a.id)) setCC({ awake: [...awake, a.id] });
-            setSaid({ ...said, [a.id]: `Got it — "${job}"${metas.length ? ` with ${metas.length} file${metas.length > 1 ? "s" : ""}` : ""}. I'll start as soon as your PC runner is online${sendTo.trim() ? ` and send the result to ${sendTo.trim()}` : ""}.` });
-            setText(""); setFiles([]); setSendTo("");
+            setSaid({ ...said, [a.id]: `Got it. I'm on it.` });
+            setText(""); setFiles([]); setSendTo(""); setCompose(false);
           }}>Give {a.name} this job</button>
-          <p className="muted small">Files are encrypted on this phone before upload; only your vault holds the key.</p>
-          <p className="muted small">Publishing, payments, domain purchases and Play Store submit always wait for your yes.</p>
-        </div>
+        </div>}
         <Approvals cc={{ ...cc, queue: mine }} setCC={(p) => setCC({ queue: items.map((x) => p.queue.find((y) => y.id === x.id) || x) })} />
-        <h3 className="sec">{a.name}'s jobs <span className="count">{mine.length}</span></h3>
-        {mine.map((c) => (
-          <div key={c.id} className="row cmd"><Badge tone={c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"}>{c.status === "Waiting for PC runner" ? "Waiting" : c.status}</Badge>
-            <div><small>{c.text}</small><small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? ` · plan (API value $${c.costUsd})` : ` · $${c.costUsd} API`) : ""}</small>{c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}{c.outputs?.length > 0 && <small>📎 {c.outputs.map((o) => o.name).join(", ")} — also in {c.workDir}\outputs on your PC</small>}</div>
-            {c.status !== "Running" && <button className="ghost xs" onClick={() => setCC({ queue: items.filter((x) => x.id !== c.id) })}>✕</button>}
-          </div>))}
-      </>
+        {mine.length > 0 && <h3 className="sec">Work <span className="count">{mine.length}</span></h3>}
+        <div className="ws-jobs">{mine.map((c) => { const tone = c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"; return (
+          <button key={c.id} className={`ws-job ${tone}`} onClick={() => setOpen(open === c.id ? null : c.id)}>
+            <span className="dot" /><span className="t">{c.text}</span><span className="s">{c.status === "Waiting for PC runner" ? "In line" : c.status}</span>
+            {open === c.id && <span className="more">
+              {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}
+              {c.outputs?.length > 0 && <small>📎 {c.outputs.map((o) => o.name).join(", ")}</small>}
+              <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
+              {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC({ queue: items.filter((x) => x.id !== c.id) }); }}>Remove</span>}
+            </span>}
+          </button>); })}</div>
+        <button className="link ws-about" onClick={() => setAbout(!about)}>{about ? "Hide" : `What ${a.name} does`}</button>
+        {about && <ol className="steps">{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
+      </div>
     );
   }
   return (
     <>
       <h2 className="title">Your team</h2>
-      <p className="muted small">{teamNow().length} team members, each with one job. Leads take a whole project and hand parts to their specialists. Every member is Claude working through your PC.</p>
+      <p className="muted small">{teamNow().length} people · {items.filter((q) => q.status === "Running").length} working now</p>
       <AddMember cc={cc} setCC={setCC} />
       {DEPTS.map((d) => { const members = teamNow().filter((a) => a.dept === d.id); if (!members.length) return null; return (
         <div key={d.id} className="dept"><h3 className="sec">{d.title} <span className="count">{members.length}</span></h3>
           <div className="team-grid">{members.map((a) => { const st = stateOf(a); const n = items.filter((q) => agentOfJob(q).id === a.id && q.status !== "Done").length; return (
             <button key={a.id} className="card agent" onClick={() => setSel(a.id)} style={{ "--c": a.color }}>
-              <Avatar a={a} state={st} big /><b>{a.name}</b><small>{a.role}{a.lead ? " · Lead" : ""}</small>
-              <span className={`state ${st}`}>{st === "working" ? "● Working" : st === "awake" ? "● Awake" : "◌ Sleeping"}</span>{n > 0 && <span className="jobs">{n} job{n > 1 ? "s" : ""}</span>}
+              <Desk a={a} state={st} small /><b>{a.name}</b><small>{a.role}</small>
+              {st === "working" ? <span className="state working on1">● {String(runningOf(a)?.text || "").slice(0, 38)}</span> : <span className={`state ${st}`}>{st === "awake" ? "● Ready" : "◌ Resting"}</span>}{n > 0 && <span className="jobs">{n}</span>}
             </button>); })}</div></div>); })}
     </>
   );
