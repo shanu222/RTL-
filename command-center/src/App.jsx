@@ -91,8 +91,8 @@ export default function App() {
 
   return (
     <div className="shell">
-      {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false} onDone={() => setIntro(false)} />}
-      <VoiceStage open={!!voice} startWith={typeof voice === "string" ? voice : null} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
+      {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false && cc.voiceOnOpen === false} onDone={() => { setIntro(false); if (cc.voiceOnOpen !== false) setVoice("auto"); }} />}
+      <VoiceStage open={!!voice} startWith={typeof voice === "string" && voice !== "auto" ? voice : null} greet={voice === "auto"} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
         queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
@@ -392,6 +392,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="hi-IN">Hindi</option>
             <option value="en-US">English (US)</option>
           </select></label>
+        <label className="chk"><input type="checkbox" checked={cc.voiceOnOpen !== false} onChange={(e) => setCC({ voiceOnOpen: e.target.checked })} /> Start listening as soon as the app opens (works with "Hey Google, open RTL Command Center")</label>
         <label className="chk"><input type="checkbox" checked={cc.voiceGreeting !== false} onChange={(e) => setCC({ voiceGreeting: e.target.checked })} /> Say "Welcome back" when the app opens</label>
         <b>Dashboards</b>
         <label>Digital Performance 360 link<input value={f.dp360Url} onChange={upd("dp360Url")} placeholder="https://…" inputMode="url" /></label>

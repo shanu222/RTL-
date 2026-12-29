@@ -23,7 +23,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -42,6 +42,7 @@ export function VoiceStage({ open, startWith, onClose, team, items, custom, sett
         online.current = brainOnline;
         try { const fresh = await refresh(); online.current = fresh; } catch {}
         if (urdu && !(await ttsSupports("ur-PK"))) { tts.current = { lang: "hi-IN", alt: true }; setNeedVoice(true); }
+        if (greet && !first) await say(urdu ? "جی، کمانڈ سینٹر حاضر ہے۔ بتائیں کیا کرنا ہے؟" : "Command Center here. What should we do?", urdu ? "जी, कमांड सेंटर हाज़िर है। बताइए क्या करना है?" : null);
         talk();
       })(); }
     else { stopListening(); stopSpeaking(); }
