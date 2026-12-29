@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
 import * as vault from "./vault.js";
 import LockScreen from "./LockScreen.jsx";
@@ -16,7 +16,7 @@ import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -31,6 +31,7 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [layout, setLayoutState] = useState("table");
+  const [group, setGroup] = useState(""); // "" = all sections, or one of GROUPS
   const searchRef = useRef(null);
   const bookRef = useRef(null);
   bookRef.current = book;
@@ -209,6 +210,7 @@ export default function App() {
   const shown = useMemo(() => {
     const list = pool.filter((r) =>
       matches(r, query, inclSecrets) &&
+      (inAccounts || !group || groupOf(r) === group) &&
       (!filters.kind || r.kind === filters.kind) &&
       (!filters.status || r.status === filters.status) &&
       (!filters.owner || r.owner === filters.owner) &&
@@ -221,8 +223,12 @@ export default function App() {
       updated: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
       risk: (a, b) => sevRank(worstSeverity(a) || "zz") - sevRank(worstSeverity(b) || "zz") || a.name.localeCompare(b.name),
     }[sort];
-    return [...list].sort(by || byOrder);
-  }, [pool, query, inclSecrets, filters, sort, byOrder]);
+    const gi = (r) => (inAccounts ? 0 : GROUPS.indexOf(groupOf(r)));
+    return [...list].sort((a, b) => gi(a) - gi(b) || (by || byOrder)(a, b));
+  }, [pool, query, inclSecrets, filters, sort, byOrder, group, inAccounts]);
+  // Section heading before the first record of each group (Records page only).
+  const groupStart = (i) => !inAccounts && (i === 0 || groupOf(shown[i - 1]) !== groupOf(shown[i])) ? groupOf(shown[i]) : null;
+  const groupCount = (g) => shown.filter((r) => groupOf(r) === g).length;
 
   // Restore the list preferences saved in the (encrypted) record book.
   const prefSort = book?.settings?.listSort, prefLayout = book?.settings?.listLayout;
@@ -354,6 +360,13 @@ export default function App() {
                 {stat("Open issues", poolOpen, poolOpen ? "bad" : "ok")}
                 {stat("Public repos", pool.filter((r) => r.repo.visibility === "Public").length, pool.some((r) => r.repo.visibility === "Public") ? "warn" : "ok")}
               </div>}
+              {!inAccounts && <div className="group-tabs" role="tablist">
+                {["", ...GROUPS].map((g) => (
+                  <button key={g || "all"} role="tab" aria-selected={group === g} className={group === g ? "on" : ""} onClick={() => setGroup(g)}>
+                    {g || "All"} <span className="count">{g ? pool.filter((r) => groupOf(r) === g).length : pool.length}</span>
+                  </button>
+                ))}
+              </div>}
               <div className={`toolbar ${showFilters ? "open" : ""}`}>
                 <button className="btn-ghost only-mobile filter-toggle" onClick={() => setShowFilters(!showFilters)}><Icon name="filter" size={15} />Filters{activeFilters ? ` (${activeFilters})` : ""}</button>
                 <select value={filters.kind} onChange={(e) => setF("kind", e.target.value)}><option value="">All types</option>{KINDS.filter((k) => records.some((r) => r.kind === k)).map((k) => <option key={k}>{k}</option>)}</select>
@@ -381,9 +394,10 @@ export default function App() {
                     <thead><tr>{sort === "order" && <th className="th-order" aria-label="Order" />}<th>Name</th><th>Type</th><th>Status</th><th className="hide-md">Hosting</th><th className="hide-md">Repo</th><th>Issues</th><th className="hide-md">Updated</th></tr></thead>
                     <tbody>
                       {shown.map((r, i) => {
-                        const ws = worstSeverity(r), n = openFindings(r).length;
-                        return (
-                          <tr key={r.id} onClick={() => go({ name: "record", id: r.id })}>
+                        const ws = worstSeverity(r), n = openFindings(r).length, gs = groupStart(i);
+                        return (<Fragment key={r.id}>
+                          {gs && <tr className="group-row"><td colSpan={sort === "order" ? 8 : 7}>{gs} <span className="count">{groupCount(gs)}</span></td></tr>}
+                          <tr onClick={() => go({ name: "record", id: r.id })}>
                             {sort === "order" && <td className="td-order"><Reorder r={r} i={i} /></td>}
                             <td><div className="cell-name"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.frontend.url ? r.frontend.url.replace(/^https?:\/\//, "") : r.android.packageId || "—"}</small></div></div></td>
                             <td>{r.kind}</td>
@@ -393,7 +407,7 @@ export default function App() {
                             <td>{n ? <Badge tone={sevTone(ws)}>{n} · {ws}</Badge> : <span className="ok-text">None</span>}</td>
                             <td className="hide-md muted">{new Date(r.updatedAt).toLocaleDateString()}</td>
                           </tr>
-                        );
+                        </Fragment>);
                       })}
                     </tbody>
                   </table>
@@ -403,8 +417,10 @@ export default function App() {
                 <div className="mlist">
                   {shown.map((r, i) => {
                     const ws = worstSeverity(r), n = openFindings(r).length;
-                    return (
-                      <div key={r.id} className="mrow-wrap">
+                    const gs = groupStart(i);
+                    return (<Fragment key={r.id}>
+                      {gs && <h4 className="group-head">{gs} <span className="count">{groupCount(gs)}</span></h4>}
+                      <div className="mrow-wrap">
                         <button className="mrow" onClick={() => go({ name: "record", id: r.id })}>
                           <span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span>
                           <span className="mrow-main"><b>{r.name}</b><small><i className={`sdot s-${statusTone(r.status)}`} />{r.status} · {r.kind}</small></span>
@@ -413,7 +429,7 @@ export default function App() {
                         </button>
                         <Reorder r={r} i={i} compact />
                       </div>
-                    );
+                    </Fragment>);
                   })}
                 </div>
               )}
@@ -421,15 +437,17 @@ export default function App() {
                 <div className="cards">
                   {shown.map((r, i) => {
                     const ws = worstSeverity(r), n = openFindings(r).length;
-                    return (
-                      <div key={r.id} className="rcard-wrap">
+                    const gs = groupStart(i);
+                    return (<Fragment key={r.id}>
+                      {gs && <h4 className="group-head cards-head">{gs} <span className="count">{groupCount(gs)}</span></h4>}
+                      <div className="rcard-wrap">
                         <button className="rcard" onClick={() => go({ name: "record", id: r.id })}>
                           <div className="rc-top"><span className={`dot k-${r.kind.split(" ")[0].toLowerCase()}`}>{r.name.slice(0, 1)}</span><div><b>{r.name}</b><small>{r.kind}</small></div></div>
                           <div className="rc-meta"><Badge tone={statusTone(r.status)}>{r.status}</Badge>{n > 0 && <Badge tone={sevTone(ws)}>{n} {n === 1 ? "issue" : "issues"}</Badge>}{r.admin.has && <Badge>Admin</Badge>}</div>
                         </button>
                         <Reorder r={r} i={i} compact />
                       </div>
-                    );
+                    </Fragment>);
                   })}
                 </div>
               )}

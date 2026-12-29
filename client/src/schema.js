@@ -56,6 +56,12 @@ export const isMuted = (f) => f.status === "Accepted risk" || f.status === "Igno
 export const mutedFindings = (r) => r.findings.filter(isMuted);
 const ACCOUNT_KINDS = ["Company / brand", "Social media", "Infrastructure"];
 /** Accounts (Cloudflare, Firebase, social profiles…) are kept apart from repos and apps. */
+// Records page sections: mobile apps (Android / Google Play), web apps without a mobile app, and everything else.
+export const GROUPS = ["Mobile apps", "Web apps", "Other"];
+export const groupOf = (r) =>
+  r.kind === "Android app" || r.android?.packageId || r.android?.playStatus ? "Mobile apps"
+  : ["Web app", "Website", "Game", "Internal tool"].includes(r.kind) || (r.kind === "Other" && r.frontend?.url) ? "Web apps"
+  : "Other";
 export const isAccount = (r) => ACCOUNT_KINDS.includes(r.kind) || !(r.repo.url || r.frontend.url || r.backend.url || r.android.packageId);
 export const openFindings = (r) => r.findings.filter((f) => f.status === "Open" || f.status === "In progress");
 export function worstSeverity(r) {

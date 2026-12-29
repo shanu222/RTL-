@@ -335,3 +335,12 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .card.fold.closed > :not(:first-child) { display: none; }
 .card.fold.closed > :first-child { margin-bottom: 0; }
 .card.fold.closed { padding-top: 14px; padding-bottom: 14px; }
+/* Records page sections: Mobile apps / Web apps / Other */
+.group-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.group-tabs button { background: var(--surface); border: 1px solid var(--line-2); color: var(--text-2); padding: 7px 14px; border-radius: 999px; font-weight: 500; font-size: 13.5px; }
+.group-tabs button.on { background: var(--brand-600); border-color: var(--brand-600); color: #fff; }
+.group-tabs button.on .count { color: rgba(255,255,255,.85); }
+.rtable tr.group-row td { background: var(--surface-2); font-weight: 600; color: var(--text); padding: 9px 16px; cursor: default; }
+.rtable tr.group-row:hover td { background: var(--surface-2); }
+.group-head { margin: 14px 2px 6px; font-size: 13px; font-weight: 600; color: var(--text); } .mlist .group-head:first-child { margin-top: 0; }
+.cards .cards-head { grid-column: 1 / -1; margin: 6px 2px 0; }
