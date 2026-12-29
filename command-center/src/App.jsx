@@ -20,15 +20,16 @@ const SECTIONS = {
 // The team: each agent is Claude working through the PC runner, shown as a team member with its own job.
 const AGENTS = [
   { id: "app", name: "Zara", role: "App Developer", color: "#22c55e", section: "app", hello: "Ready to build. Tell me the app idea and I'll take it from repo to Play Console." },
-  { id: "web", name: "Bilal", role: "Web Developer", color: "#38bdf8", section: "web", hello: "Give me the site you need — I'll build it and put it live on Vercel." },
+  { id: "web", name: "Bilal", role: "Web Developer", color: "#38bdf8", section: "web", hello: "Give me the site you need — I'll build it and put it live on Vercel. I also move projects to new domains." },
   { id: "maint", name: "Hamza", role: "Maintenance Engineer", color: "#f59e0b", section: "maintenance", hello: "I watch every project after each sync and fix what's safe to fix." },
   { id: "video", name: "Ayesha", role: "Video Producer", color: "#f472b6", section: "video", hello: "Tell me the topic — script, clips, edit, and a Drive link at the end." },
   { id: "social", name: "Sana", role: "Social Media Manager", color: "#a78bfa", section: "social", hello: "I prepare posts and upload them to your pages — I always ask before anything goes public." },
   { id: "office", name: "Usman", role: "NDMA Office Assistant", color: "#fb923c", section: "office", hello: "Give me your everyday office work — slides, letters, summaries. I'll send the file to the email or WhatsApp you choose." },
 ];
+SECTIONS.domain = { title: "Domain change", icon: "◎", steps: ["Check the project's current address and where it runs", "New domain: show you the price first — buy only after your yes; or use the domain you already bought", "Add it to the Vercel project and set DNS (Namecheap API, or give you the exact records)", "Wait until the site opens on the new address with HTTPS", "Check everything tied to the old address: Resend sender, Google/Firebase sign-in domains, APP_URL / CORS variables, Play listing privacy link, AdSense, Search Console", "Fix what it can, and list what you need to do"], placeholder: "e.g. Move Spendly to spendly.pk (already bought)" };
 SECTIONS.office = { title: "NDMA Office Work", icon: "▤", steps: ["Read your instructions and any file you attach", "Make the document / slides / summary", "Check it once more", "Send it to the email or WhatsApp number you choose", "Report here with the file name"], placeholder: "e.g. Make 6 slides on Vision 2027 flood measures for Monday's seminar" };
 SECTIONS.social = { title: "Social Media", icon: "✉", steps: ["Take the finished video / post from the team or your Drive", "Write the caption and hashtags", "Open the page in your PC browser (already signed in)", "Show you the post — publish only after your yes", "Report the link"], placeholder: "e.g. Post Ayesha's NET360 video on Instagram and Facebook" };
-const agentOf = (section) => AGENTS.find((a) => a.section === section) || AGENTS[2];
+const agentOf = (section) => (section === "domain" ? AGENTS[1] : AGENTS.find((a) => a.section === section) || AGENTS[2]);
 function updateFrom(agent, items) {
   const mine = items.filter((q) => (q.agent || agentOf(q.section).id) === agent.id);
   if (!mine.length) return `Salam! I'm ${agent.name}, your ${agent.role}. No jobs with me right now. ${agent.hello}`;
@@ -88,7 +89,7 @@ export default function App() {
         {tab === "home" && <Home book={book} cc={cc} go={setTab} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} />}
-        {tab === "upd" && <Updates book={book} cc={cc} />}
+        {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "set" && <Settings cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
       </main>
       <nav className="tabs">
@@ -197,7 +198,21 @@ function Maintenance({ book, persist, queue }) {
   );
 }
 
-function Updates({ book, cc }) {
+function DomainList({ book, queue }) {
+  const [edit, setEdit] = useState(null), [dom, setDom] = useState(""), [bought, setBought] = useState(true);
+  const recs = book.records.filter((r) => !isAccount(r) && (r.frontend.url || r.domains || r.sync?.vercel?.length)).sort((a, b) => a.name.localeCompare(b.name));
+  const addr = (r) => (r.domains || r.frontend.url || "").replace(/^https?:\/\//, "").split(/[,/]/)[0] || "—";
+  return recs.map((r) => (
+    <div key={r.id} className="row dom"><div className="grow"><b>{r.name}</b><small>{addr(r)}{/vercel\.app|railway\.app/.test(addr(r)) ? " · free address" : ""}</small>
+      {edit === r.id && <div className="dom-edit">
+        <input value={dom} onChange={(e) => setDom(e.target.value.trim().toLowerCase())} placeholder="new domain, e.g. spendly.pk" autoCapitalize="off" />
+        <label className="chk"><input type="checkbox" checked={bought} onChange={(e) => setBought(e.target.checked)} /> I already bought it</label>
+        <button className="primary sm" disabled={!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dom)} onClick={() => { queue("domain", `Move ${r.name} to ${dom}${bought ? " (already bought)" : " (buy it — show me the price first)"}`, { recordId: r.id, domain: dom, purchase: !bought }); setEdit(null); setDom(""); }}>Give Bilal this job</button>
+      </div>}</div>
+      {edit !== r.id && <button className="ghost xs" onClick={() => { setEdit(r.id); setDom(""); }}>Change</button>}</div>));
+}
+
+function Updates({ book, cc, queue }) {
   const apps = book.records.filter((r) => r.sync?.play);
   const web = book.records.filter((r) => !isAccount(r) && isLive(r));
   const pct = (x) => (x == null ? "—" : `${(x * 100).toFixed(2)}%`);
@@ -217,6 +232,8 @@ function Updates({ book, cc }) {
         <div key={r.id} className="row"><div className="grow"><b>{r.name}</b><small>Crash {pct(p.crash?.userPerceived)} · ANR {pct(p.anr?.userPerceived)} · Users/day {p.crash?.users != null ? Math.round(p.crash.users) : "—"} · Rating {p.reviews?.avg ? p.reviews.avg.toFixed(1) + "★" : "—"}</small></div>
           {ps && <Badge tone={ps.tone}>{ps.label}</Badge>}</div>); })}
       {!apps.length && <p className="muted small">Run Sync in the Record Book to load Play data.</p>}
+      <h3 className="sec">Domains</h3>
+      <DomainList book={book} queue={queue} />
       <h3 className="sec">Live websites <span className="count">{web.length}</span></h3>
       {web.map((r) => <div key={r.id} className="row"><div className="grow"><b>{r.name}</b><small>{platformOf(r)} · on {liveOn(r).join(", ")}</small></div>{r.frontend.url && <a className="ghost xs" href={r.frontend.url} target="_blank" rel="noreferrer">Open</a>}</div>)}
     </>
