@@ -50,6 +50,43 @@ export function normalize(r) {
   };
 }
 
+/** Join two records of the same product into `keep` without losing anything from `drop`:
+ * empty fields are filled, lists are combined, a second repo or differing note is kept in Notes. */
+export function mergeRecords(keepIn, dropIn) {
+  const keep = normalize(structuredClone(keepIn)), drop = normalize(structuredClone(dropIn));
+  const fillObj = (a, b) => { for (const [k, v] of Object.entries(b)) if ((a[k] === "" || a[k] == null || a[k] === false) && v !== "" && v != null) a[k] = v; };
+  for (const part of ["frontend", "backend", "android", "admin"]) fillObj(keep[part], drop[part]);
+  if (!keep.backend.has && drop.backend.has) keep.backend.has = true;
+  if (!keep.admin.has && drop.admin.has) keep.admin = { ...drop.admin };
+  for (const f of ["summary", "domains", "owner"]) if (!keep[f] && drop[f]) keep[f] = drop[f];
+  const extra = [];
+  if (!keep.repo.url) keep.repo = { ...drop.repo };
+  else if (drop.repo.url && drop.repo.url !== keep.repo.url) extra.push(`Second repository (${drop.name}): ${drop.repo.url}`);
+  if (drop.frontend.url && keep.frontend.url && drop.frontend.url !== keep.frontend.url) extra.push(`Other live URL (${drop.name}): ${drop.frontend.url}`);
+  if (drop.notes && drop.notes !== keep.notes) extra.push(drop.notes);
+  if (extra.length) keep.notes = [keep.notes, ...extra].filter(Boolean).join("\n");
+  const byId = (a, b, same) => [...a, ...b.filter((x) => !a.some((y) => same(x, y)))];
+  keep.credentials = byId(keep.credentials, drop.credentials, (x, y) => x.label === y.label && x.username === y.username && x.password === y.password);
+  keep.socials = byId(keep.socials, drop.socials, (x, y) => x.platform === y.platform && x.handle === y.handle);
+  keep.env = byId(keep.env, drop.env, (x, y) => x.key === y.key && (x.source || x.where) === (y.source || y.where));
+  keep.findings = byId(keep.findings, drop.findings, (x, y) => (x.autoId && x.autoId === y.autoId) || x.title === y.title);
+  keep.attachments = byId(keep.attachments, drop.attachments, (x, y) => x.id === y.id);
+  keep.tasks = byId(keep.tasks, drop.tasks, (x, y) => x.label === y.label);
+  keep.tags = [...new Set([...keep.tags, ...drop.tags])];
+  if (drop.status === "Live" && keep.status !== "Live" && !["Paused", "Retired"].includes(keep.status)) keep.status = "Live";
+  if (keep.kind !== drop.kind && [keep.kind, drop.kind].includes("Android app")) keep.kind = keep.kind === "Android app" ? drop.kind : keep.kind;
+  const ks = keep.sync || {}, ds = drop.sync || {};
+  if (Object.keys(ds).length) {
+    const list = (a = [], b = [], key) => [...a, ...b.filter((x) => !a.some((y) => y[key] === x[key]))];
+    keep.sync = { ...ds, ...ks, vercel: list(ks.vercel, ds.vercel, "id"), railway: list(ks.railway, ds.railway, "serviceId"), pages: list(ks.pages, ds.pages, "name"),
+      play: ks.play || ds.play, github: ks.github || ds.github, scan: ks.scan || ds.scan };
+  }
+  keep.updatedAt = new Date().toISOString();
+  return keep;
+}
+/** How much of your own (typed) data a record holds — the record with more is kept when two are joined. */
+export const ownDataScore = (r) => r.credentials.length + (r.socials?.length || 0) + r.attachments.length + (r.admin.has ? 1 : 0) + (r.notes ? 1 : 0) + r.env.filter((e) => !e.auto && e.value).length + r.tasks.length;
+
 const SEV_RANK = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
 export const sevRank = (s) => SEV_RANK[s] ?? 9;
 export const isMuted = (f) => f.status === "Accepted risk" || f.status === "Ignored";

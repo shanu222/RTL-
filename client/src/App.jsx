@@ -16,7 +16,7 @@ import { mergeScan, infraChecks, importMonitorReport, repoKey } from "./security
 import { api as apiCall } from "./api.js";
 import { Badge, sevTone, statusTone } from "./ui.jsx";
 import Icon from "./icons.jsx";
-import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, isEmptyRepo, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
+import { KINDS, STATUSES, OWNERS, GROUPS, groupOf, platformOf, isEmptyRepo, mergeRecords, liveOn, isLive, blankRecord, matches, openFindings, worstSeverity, sevRank, isAccount } from "./schema.js";
 
 export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | setup | locked | open | offline
@@ -193,6 +193,14 @@ export default function App() {
       notify(status === "Open" ? "Issue reopened." : status === "Ignored" ? "Issue ignored." : "Risk accepted.");
       syncMutedToServer(next);
     }
+  }
+  // Join another record into this one (app + web app of the same product); the other record is removed.
+  async function mergeInto(keepId, dropId) {
+    const cur = bookRef.current, keep = cur.records.find((r) => r.id === keepId), drop = cur.records.find((r) => r.id === dropId);
+    if (!keep || !drop || !window.confirm(`Merge "${drop.name}" into "${keep.name}"? "${drop.name}" will be removed after its data is copied. (Undo: Settings → version history.)`)) return;
+    const merged = mergeRecords(keep, drop);
+    const next = { ...cur, records: cur.records.filter((r) => r.id !== dropId).map((r) => (r.id === keepId ? merged : r)) };
+    if (await persist(next)) { bookRef.current = next; setBook(next); notify(`Merged ${drop.name} into ${keep.name}.`); }
   }
   async function deleteRecord(rec) {
     if (!window.confirm(`Delete "${rec.name}" from the record book? (You can restore it from version history in Settings.)`)) return;
@@ -471,6 +479,7 @@ export default function App() {
           {view.name === "record" && current && (
             <RecordView r={current} notify={notify} onBack={() => go({ name: isAccount(current) ? "accounts" : "list" })} backLabel={isAccount(current) ? "Accounts" : "Records"} onFindingStatus={(fid, st) => setFindingStatus(current.id, fid, st)}
               onEdit={() => go({ name: "edit", rec: current })} onDelete={() => deleteRecord(current)} onUpdate={updateRecord}
+              others={records.filter((x) => x.id !== current.id && !isAccount(x))} onMerge={(id) => mergeInto(current.id, id)}
               onScan={() => runCheck([current.id])} checking={checking} />
           )}
           {view.name === "wizard" && <ProjectWizard onCancel={() => go({ name: "list" })} onCreate={(rec) => saveRecord(rec)} />}

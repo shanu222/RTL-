@@ -3,7 +3,7 @@
 // Rules: facts it detected itself are kept up to date; anything you typed is never overwritten
 // (a different value is reported as a conflict instead).
 import { api } from "./api.js";
-import { blankRecord, normalize, uid, liveOn } from "./schema.js";
+import { blankRecord, normalize, uid, liveOn, mergeRecords, ownDataScore } from "./schema.js";
 
 export const defaultSyncSettings = () => ({
   github: { token: "", owner: "shanu222" },
@@ -251,11 +251,20 @@ const SKIP_VAR = /^(RAILWAY_|VERCEL_|NIXPACKS_)/;
 const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const head = (x) => norm(String(x || "").split(/\s[-–—:|]\s|[(:|]/)[0]);
 const nameKeys = (r) => [r.name, r.repo?.url?.split("/").pop(), r.frontend?.project?.split("/").pop()].filter(Boolean).flatMap((n) => [norm(n), head(n)]).filter((k) => k.length >= 4);
+// Word sets too: "Blood Donors Pakistan" ↔ "pakistan-blood" (all words of the shorter name, at least two, are in the other).
+const STOP = new Set(["app", "the", "pk", "web", "official", "and", "for", "online"]);
+const words = (n) => String(n || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w))
+  .map((w) => w.replace(/s$/, ""));
+const wordSets = (r) => [r.name, r.repo?.url?.split("/").pop(), r.frontend?.project?.split("/").pop()].filter(Boolean).map((n) => new Set(words(n))).filter((x) => x.size >= 2);
 export function sameProduct(a, b) {
-  const ka = new Set(nameKeys(a)), kb = nameKeys(b);
-  return kb.some((k) => ka.has(k));
+  const ka = new Set(nameKeys(a));
+  if (nameKeys(b).some((k) => ka.has(k))) return true;
+  for (const x of wordSets(a)) for (const y of wordSets(b)) {
+    const [small, big] = x.size <= y.size ? [x, y] : [y, x];
+    if ([...small].every((w) => big.has(w))) return true;
+  }
+  return false;
 }
-const hasOwnData = (r) => r.credentials.length || r.socials?.length || r.attachments.length || r.admin.has || r.notes || r.env.some((e) => !e.auto && e.value);
 
 export function applySync(book, data, settings) {
   const next = structuredClone(book);
@@ -439,18 +448,17 @@ export function applySync(book, data, settings) {
   // Admin panel: fill empty Username / Password / URL from the project's own variables (Railway first, then Vercel).
   for (const r of next.records) fillAdminFromEnv(r, fill, touch, report);
 
-  // Join a Play-only record (made by an earlier sync, no repo) with the web record of the same product.
+  // Join the app record and the web record of the same product (names like "Price Alerts – Smart Shopping" and
+  // "price-alerts"). Nothing is lost: see mergeRecords. If both hold your own data, the report asks you to merge by hand.
   for (const app of [...next.records]) {
-    if (!app.android.packageId || app.repo.url) continue;
-    const web = next.records.find((x) => x !== app && !x.android.packageId && (x.repo.url || x.frontend.url) && sameProduct(x, app));
+    if (!next.records.includes(app) || !app.android.packageId || app.frontend.url || app.sync?.vercel?.length) continue;
+    const web = next.records.find((x) => x !== app && !x.android.packageId && (x.frontend.url || x.sync?.vercel?.length || x.sync?.pages?.length) && sameProduct(x, app));
     if (!web) continue;
-    if (hasOwnData(app)) { report.conflicts.push(`${app.name} and ${web.name} look like the same product (app + web). Merge them by hand — the app record has your own data.`); continue; }
-    web.android = { ...web.android, ...app.android };
-    const ws = ensureSync(web); if (app.sync?.play) ws.play = app.sync.play;
-    for (const f of app.findings) if (!web.findings.some((x) => x.autoId && x.autoId === f.autoId)) web.findings.push(f);
-    if (app.status === "Live" && ["Repo only", "Draft", "In review"].includes(web.status)) web.status = "Live";
-    next.records = next.records.filter((x) => x !== app);
-    touch(web, `joined with Google Play record "${app.name}" (${app.android.packageId})`);
+    if (ownDataScore(app) && ownDataScore(web)) { report.conflicts.push(`${app.name} and ${web.name} look like the same product (app + web). Use "Merge with…" on one of them.`); continue; }
+    const [keep, drop] = ownDataScore(app) > ownDataScore(web) ? [app, web] : [web, app];
+    const merged = mergeRecords(keep, drop);
+    next.records = next.records.filter((x) => x !== drop).map((x) => (x === keep ? merged : x));
+    touch(merged, `joined with "${drop.name}" (app + web of the same product)`);
   }
   for (const r of next.records) if (r.sync && Object.keys(r.sync).length) r.sync.lastSync = now;
   // A "Repo only" record that now has a running deployment (Vercel / Railway / Cloudflare) becomes Live.

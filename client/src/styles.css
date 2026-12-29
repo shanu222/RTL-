@@ -353,3 +353,4 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .rtable tr.group-row td .fold-head { width: 100%; }
 .group-tabs .expand-groups { margin-left: auto; border-radius: 9px; padding: 6px 12px; }
 .mlist .group-head, .cards .cards-head { display: flex; }
+.merge-box .btnrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .merge-box select { min-width: 260px; }

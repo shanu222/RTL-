@@ -87,7 +87,24 @@ function FilesCard({ r, notify, onUpdate }) {
 
 const roleOf = (s, r) => /postgres/i.test(`${s.image} ${s.service}`) ? "Database (Postgres)" : /redis/i.test(`${s.image} ${s.service}`) ? "Redis" : /mongo/i.test(`${s.image} ${s.service}`) ? "MongoDB" : /mysql/i.test(`${s.image} ${s.service}`) ? "MySQL" : /worker|cron|job/i.test(s.service) ? "Worker" : r.sync?.vercel?.length ? "API" : "Web + API";
 
-export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate, onScan, checking, backLabel = "Records", onFindingStatus }) {
+function MergeBox({ r, others, onMerge, onClose }) {
+  const [pick, setPick] = useState("");
+  const list = [...others].sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <section className="card merge-box">
+      <h3>Merge with another record</h3>
+      <p className="muted small">Use this when the app and the web app of one product are two records. Everything from the other record (links, logins, variables, files, notes, sync data) is added to <b>{r.name}</b>, then the other record is removed. A second repo or URL is kept in Notes. You can undo from version history in Settings.</p>
+      <div className="btnrow">
+        <select value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Choose a record…</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name} — {x.kind}</option>)}</select>
+        <button className="primary" disabled={!pick} onClick={() => onMerge(pick)}>Merge into {r.name}</button>
+        <button className="ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </section>
+  );
+}
+
+export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpdate, onScan, checking, backLabel = "Records", onFindingStatus, others = [], onMerge }) {
+  const [merging, setMerging] = useState(false);
   const grp = (f) => (f.status === "Open" || f.status === "In progress" ? 0 : f.status === "Fixed" ? 2 : 1);
   const findings = [...r.findings].sort((a, b) => grp(a) - grp(b) || sevRank(a.severity) - sevRank(b.severity));
   const nOpen = r.findings.filter((f) => grp(f) === 0).length, nMuted = r.findings.filter((f) => grp(f) === 1).length;
@@ -117,11 +134,13 @@ export default function RecordView({ r, notify, onEdit, onDelete, onBack, onUpda
         <div className="dt-actions">
           <button className="ghost" disabled={checking || !r.repo.url} onClick={onScan} title="Security scan"><Icon name="scan" size={16} /><span className="hide-mobile">{checking ? "Scanning…" : "Scan"}</span></button>
           <button className="ghost" onClick={() => downloadReport([r], { title: `${r.name} report` })} title="Download report"><Icon name="download" size={16} /><span className="hide-mobile">Report</span></button>
+          {onMerge && <button className="ghost" onClick={() => setMerging((m) => !m)} title="Merge with another record"><Icon name="copy" size={16} /><span className="hide-mobile">Merge</span></button>}
           <button className="ghost danger" onClick={onDelete} title="Delete record" aria-label="Delete record"><Icon name="trash" size={16} /></button>
           <button className="primary" onClick={onEdit}><Icon name="edit" size={16} />Edit</button>
         </div>
       </div>
       {r.summary && <p className="summary">{r.summary}</p>}
+      {merging && <MergeBox r={r} others={others} onMerge={(id) => { setMerging(false); onMerge(id); }} onClose={() => setMerging(false)} />}
       <div className="fold-bar"><button className="ghost sm" onClick={() => setOpen(anyOpen ? new Set() : new Set(allIds()))}>{anyOpen ? "Collapse all" : "Expand all"}</button></div>
 
       <div className="grid2">
