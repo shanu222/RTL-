@@ -3,7 +3,7 @@
 // Rules: facts it detected itself are kept up to date; anything you typed is never overwritten
 // (a different value is reported as a conflict instead).
 import { api } from "./api.js";
-import { blankRecord, normalize, uid } from "./schema.js";
+import { blankRecord, normalize, uid, liveOn } from "./schema.js";
 
 export const defaultSyncSettings = () => ({
   github: { token: "", owner: "shanu222" },
@@ -397,6 +397,8 @@ export function applySync(book, data, settings) {
     const live = prod?.releases.find((x) => x.status === "completed" || x.status === "inProgress");
     const status = live ? "Production" : a.tracks.some((t) => t.releases.some((x) => x.status === "completed")) ? `Testing (${a.tracks.filter((t) => t.releases.some((x) => x.status === "completed")).map((t) => t.track).join(", ")})` : a.tracks.some((t) => t.releases.some((x) => x.status === "draft")) ? "Draft" : r.android.playStatus;
     if (a.tracks.length && status && r.android.playStatus !== status) { touch(r, `Play status → ${status}`); r.android.playStatus = status; }
+    // Published to production on Google Play → the record's status becomes Live (never downgraded; Paused/Retired kept).
+    if (live && ["In review", "Draft", "Repo only"].includes(r.status)) { touch(r, `Status ${r.status} → Live (published on Google Play)`); r.status = "Live"; }
     if (live && !r.android.playUrl) { r.android.playUrl = `https://play.google.com/store/apps/details?id=${a.pkg}`; touch(r, "Play Store link"); }
     const s = ensureSync(r);
     s.play = { name: a.name, tracks: a.tracks, crash: a.crash, anr: a.anr, reviews: a.reviews, at: now };
@@ -415,6 +417,8 @@ export function applySync(book, data, settings) {
   for (const r of next.records) fillAdminFromEnv(r, fill, touch, report);
 
   for (const r of next.records) if (r.sync && Object.keys(r.sync).length) r.sync.lastSync = now;
+  // A "Repo only" record that now has a running deployment (Vercel / Railway / Cloudflare) becomes Live.
+  for (const r of next.records) if (r.status === "Repo only" && r.sync?.lastSync && liveOn(r).length) { touch(r, `Status Repo only → Live (deployed on ${liveOn(r).join(", ")})`); r.status = "Live"; }
   return { book: next, report };
 }
 
