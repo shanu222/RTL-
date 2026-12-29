@@ -101,9 +101,19 @@ export default function SecurityView({ onFindingStatus, book, setBook, persist, 
       {publicRepos.length > 0 && (
         <section className="card">
           <h3>Public repositories <span className="count">{publicRepos.length}</span></h3>
-          <p className="small"><Badge tone="ok">Safe to make private</Badge> {safeRepos.length} repo(s): Vercel and Railway keep deploying, Play apps are not affected.</p>
-          {safeRepos.length > 0 && <pre className="script">{makePrivateScript}</pre>}
-          {pagesRepos.length > 0 && <p className="small"><Badge tone="danger">Not safe yet</Badge> {pagesRepos.map((r) => r.name).join(", ")} — a site runs on GitHub Pages; on the free plan it stops when the repo is private. Move the site to Vercel first.</p>}
+          <div className="priv-cols">
+            <div>
+              <h4><Badge tone="ok">Safe to make private</Badge> <span className="count">{safeRepos.length}</span></h4>
+              <p className="muted small">Vercel and Railway keep deploying; Play apps are not affected.</p>
+              <ul className="priv-list">{safeRepos.map((r) => <li key={r.id}><button className="linkish" onClick={() => onOpen(r.id)}>{r.name}</button> <small className="muted">{repoKey(r.repo.url)}</small></li>)}</ul>
+            </div>
+            <div>
+              <h4><Badge tone="danger">Keep public for now — GitHub Pages</Badge> <span className="count">{pagesRepos.length}</span></h4>
+              <p className="muted small">A site runs on GitHub Pages; on the free plan it stops when the repo is private. Move the site to Vercel first.</p>
+              {pagesRepos.length ? <ul className="priv-list">{pagesRepos.map((r) => <li key={r.id}><button className="linkish" onClick={() => onOpen(r.id)}>{r.name}</button> <small className="muted">{repoKey(r.repo.url)}</small></li>)}</ul> : <p className="small muted">None found (run Sync after the update to check every repo).</p>}
+            </div>
+          </div>
+          {safeRepos.length > 0 && <details><summary className="small">Commands to make the safe ones private (GitHub CLI)</summary><pre className="script">{makePrivateScript}</pre></details>}
           <button className="ghost sm" onClick={() => copyText(makePrivateScript, notify)}><Icon name="copy" size={14} />Copy commands</button>
         </section>
       )}

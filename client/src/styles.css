@@ -355,3 +355,7 @@ code.masked { letter-spacing: .08em; color: var(--muted); }
 .mlist .group-head, .cards .cards-head { display: flex; }
 .merge-box .btnrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .merge-box select { min-width: 260px; }
 .fixguide { margin: 6px 0 4px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 3px; } .fixguide .badge { margin-right: 6px; } .fixguide p { margin: 0; }
+.priv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 8px 0 12px; } .priv-cols h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 13.5px; }
+.priv-list { list-style: none; padding: 0; margin: 6px 0 0; max-height: 260px; overflow-y: auto; } .priv-list li { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+@media (max-width: 760px) { .priv-cols { grid-template-columns: 1fr; } }
+.priv-list .linkish { background: none; border: 0; padding: 0; color: var(--brand-600); cursor: pointer; font: inherit; font-weight: 600; }
