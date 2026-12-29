@@ -6,10 +6,12 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 import { query, tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+// fileURLToPath handles Windows drive letters and spaces in folder names ("RTL Command Center").
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.join(HERE, "config.json");
 const WORK = process.env.RTL_WORK_DIR || path.join(os.homedir(), "RTL-Work");
 const cfg = fs.existsSync(CONFIG) ? JSON.parse(fs.readFileSync(CONFIG, "utf8")) : {};
