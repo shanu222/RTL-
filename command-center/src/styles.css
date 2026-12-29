@@ -81,3 +81,63 @@ input:focus, textarea:focus { border-color: var(--brand); }
 .tick { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #1e3a4f; color: var(--muted); font-weight: 800; } .acc.ok .tick { background: #0f3d2a; color: #6ee7a6; } .acc.ok { opacity: .8; }
 .acc .form { margin-top: 6px; }
 .lock-links { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; } .lock-links .link { font-size: 13px; }
+
+/* Select */
+select { width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: var(--text); font: inherit; }
+
+/* Wider screens (tablets, landscape): keep a readable column */
+.body > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+@media (min-width: 600px) { .team-grid { grid-template-columns: repeat(3, 1fr); } .tiles { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 360px) { .tiles { grid-template-columns: repeat(2, 1fr); } .tabs button { font-size: 10px; } .body { padding: 12px 12px 90px; } }
+.top { padding-top: calc(14px + env(safe-area-inset-top)); }
+
+/* Talk button on Home */
+.talk { margin-top: 14px; width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 16px; border: 1px solid #2dd4bf66; background: #062a33cc; color: var(--text); position: relative; z-index: 1; cursor: pointer; }
+.talk b { display: block; font-size: 15px; } .talk small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.talk-mic { flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 21px; background: linear-gradient(135deg, #2dd4bf, #0ea5e9); box-shadow: 0 0 0 0 #2dd4bf66; animation: invite 2.6s ease-out infinite; }
+@keyframes invite { 0% { box-shadow: 0 0 0 0 #2dd4bf66; } 70%, 100% { box-shadow: 0 0 0 14px #2dd4bf00; } }
+.mic-fab { position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%; border: 0; font-size: 24px; background: linear-gradient(135deg, #2dd4bf, #0ea5e9); box-shadow: 0 10px 30px #0009, 0 0 0 4px #071521; z-index: 20; cursor: pointer; }
+.toast { z-index: 30; }
+
+/* Opening sequence */
+.intro { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px;
+  background: radial-gradient(circle at 50% 40%, #0f3d4f 0%, #071521 62%); animation: introOut .45s ease-in 2.2s forwards; }
+.intro-core { position: relative; width: 150px; height: 150px; display: grid; place-items: center; margin-bottom: 8px; }
+.logo.big { width: 84px; height: 84px; font-size: 40px; border-radius: 26px; animation: logoIn .7s cubic-bezier(.2,1.4,.4,1) both; }
+.ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: #2dd4bf; border-right-color: #0ea5e955; animation: spin 1.6s linear infinite, fadeIn .5s both; }
+.ring.r2 { inset: 14px; border-top-color: #0ea5e9; border-left-color: #2dd4bf55; animation-duration: 2.3s; animation-direction: reverse; }
+.intro-title { margin: 0; font-size: 24px; letter-spacing: .4px; animation: rise .6s .35s both; }
+.intro-sub { margin: 0; color: var(--muted); font-size: 13.5px; animation: rise .6s .6s both; }
+.intro-faces { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; max-width: 320px; }
+.face { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #04202a; background: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 60%, transparent); animation: pop .4s var(--d) cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes spin { to { transform: rotate(360deg); } } @keyframes fadeIn { from { opacity: 0; } }
+@keyframes logoIn { from { transform: scale(.3) rotate(-30deg); opacity: 0; } }
+@keyframes rise { from { transform: translateY(12px); opacity: 0; } }
+@keyframes pop { from { transform: scale(0); opacity: 0; } }
+@keyframes introOut { to { opacity: 0; visibility: hidden; } }
+
+/* Voice stage: the team member steps forward */
+.stage { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; padding: calc(56px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom)); text-align: center; overflow-y: auto;
+  background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--c) 28%, #071521) 0%, #071521 60%); animation: fadeIn .25s both; }
+.stage-x { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 14px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: #0b1d2acc; color: var(--text); font-size: 16px; }
+.stage-face { position: relative; width: 168px; height: 168px; display: grid; place-items: center; margin: 10px 0 14px; animation: stepIn .55s cubic-bezier(.2,1.3,.4,1) both; }
+.face-xl { position: relative; z-index: 1; width: 124px; height: 124px; border-radius: 50%; display: grid; place-items: center; font-size: 52px; font-weight: 800; color: #04202a; background: var(--c);
+  box-shadow: 0 0 0 5px #071521, 0 0 0 8px color-mix(in srgb, var(--c) 50%, transparent), 0 20px 60px color-mix(in srgb, var(--c) 45%, transparent); }
+.halo { position: absolute; inset: 10px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--c) 60%, transparent); opacity: 0; }
+.stage.speaking .halo { animation: halo 1.6s ease-out infinite; } .stage.speaking .halo.h2 { animation-delay: .8s; }
+.stage.listening .face-xl { animation: breathe 1.2s ease-in-out infinite; }
+@keyframes halo { from { transform: scale(.75); opacity: .9; } to { transform: scale(1.25); opacity: 0; } }
+@keyframes breathe { 50% { transform: scale(1.05); } }
+@keyframes stepIn { from { transform: translateY(40px) scale(.6); opacity: 0; } }
+.stage-name { margin: 0; font-size: 28px; } .stage-role { margin: 2px 0 14px; color: var(--muted); font-size: 14px; }
+.stage-bubble { width: 100%; max-width: 460px; background: #0b1d2acc; border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 18px; padding: 14px 16px; font-size: 15.5px; line-height: 1.5; text-align: left; }
+.stage-heard { margin: 10px 0 0; color: var(--muted); font-size: 13px; max-width: 460px; }
+.center-a { justify-content: center; }
+.stage-bottom { margin-top: auto; padding-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.stage-bottom small { color: var(--muted); }
+.mic-xl { width: 82px; height: 82px; border-radius: 50%; border: 0; font-size: 32px; background: linear-gradient(135deg, #2dd4bf, #0ea5e9); box-shadow: 0 12px 40px #0009; cursor: pointer; display: grid; place-items: center; }
+.mic-xl.listening { background: #ef4444; animation: invite 1.4s ease-out infinite; }
+.bars { display: flex; gap: 4px; align-items: center; height: 30px; } .bars i { width: 5px; height: 12px; border-radius: 3px; background: #fff; animation: bar .9s ease-in-out infinite; }
+.bars i:nth-child(2) { animation-delay: .15s; } .bars i:nth-child(3) { animation-delay: .3s; } .bars i:nth-child(4) { animation-delay: .45s; }
+@keyframes bar { 50% { height: 28px; } }
+@media (prefers-reduced-motion: reduce) { .intro, .intro *, .stage, .stage *, .talk-mic { animation: none !important; } .intro { display: none; } }

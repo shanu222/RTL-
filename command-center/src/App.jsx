@@ -12,6 +12,7 @@ const Badge = ({ tone = "neutral", children }) => <span className={`badge ${tone
 import { DEPTS, teamWith, agentById as agentByIdRaw, agentOfJob as agentOfJobRaw, checkScope } from "./team.js";
 import SecureDocs from "./SecureDocs.jsx";
 import Access, { accessItems } from "./Access.jsx";
+import { Intro, VoiceStage } from "./Voice.jsx";
 let CUSTOM = [];
 const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
 const teamNow = () => teamWith(CUSTOM);
@@ -33,6 +34,7 @@ export default function App() {
   const [phase, setPhase] = useState(server ? "locked" : "setup");
   const [book, setBook] = useState(null);
   const [tab, setTab] = useState("home");
+  const [intro, setIntro] = useState(false), [voice, setVoice] = useState(false), [teamSel, setTeamSel] = useState(null);
   const [toast, setToast] = useState("");
   const bookRef = useRef(null); bookRef.current = book;
   const notify = useCallback((m) => { setToast(m); setTimeout(() => setToast((t) => (t === m ? "" : t)), 3500); }, []);
@@ -67,15 +69,25 @@ export default function App() {
   };
 
   if (phase === "setup") return <Setup onSave={(u) => { try { localStorage.setItem(SERVER_KEY, u); } catch {} globalThis.RTL_API_BASE = u; setServerState(u); location.reload(); }} />;
-  if (phase === "locked") return <Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b) => { setBook(b); setPhase("open"); }} />;
+  if (phase === "locked") return <Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b) => { setBook(b); setPhase("open"); setIntro(true); }} />;
+  const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
+  const summary = () => {
+    const q = cc.queue || [], n = (s) => q.filter((x) => x.status === s).length, yes = n("Needs your yes");
+    return `${pcOnline ? "Your PC runner is online." : "Your PC runner is offline, so no job can start until you turn it on."} ${n("Running")} job${n("Running") === 1 ? " is" : "s are"} running, ${n("Waiting for PC runner")} waiting${yes ? `, and ${yes} need${yes === 1 ? "s" : ""} your yes in the app` : ""}. Say a team member's name to talk to them.`;
+  };
+  const wakeAgent = (a) => { const aw = cc.awake || []; if (!aw.includes(a.id)) setCC({ awake: [...aw, a.id] }); };
 
   return (
     <div className="shell">
+      {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false} onDone={() => setIntro(false)} />}
+      <VoiceStage open={voice} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
+        queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
+        openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
-        {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} />}
+        {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
-        {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} />}
+        {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
         {tab === "access" && <Access book={book} setCC={setCC} />}
@@ -86,6 +98,7 @@ export default function App() {
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
+      {!voice && <button className="mic-fab" aria-label="Talk to your team" onClick={() => setVoice(true)}>🎙</button>}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -138,7 +151,7 @@ function Lock({ server, onOpen, onChangeServer }) {
   );
 }
 
-function Home({ book, cc, go, setCC }) {
+function Home({ book, cc, go, setCC, talk }) {
   const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
   const recs = book.records.filter((r) => !isAccount(r));
   const open = recs.flatMap((r) => openFindings(r).map((f) => ({ r, f })));
@@ -153,7 +166,8 @@ function Home({ book, cc, go, setCC }) {
   return (
     <>
       <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
-        <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● PC runner online (${cc.runner.host})` : "◌ PC runner offline — start it on your PC to run jobs"}</p></section>
+        <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● PC runner online (${cc.runner.host})` : "◌ PC runner offline — start it on your PC to run jobs"}</p>
+        <button className="talk" onClick={talk}><span className="talk-mic">🎙</span><span><b>Talk to your team</b><small>Say a name: “Hira”, “Bilal aa jao”, or “Hamza, fix the Spendly issues”</small></span></button></section>
       {(() => { const a = accessItems(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
       <Approvals cc={cc} setCC={setCC} />
       <div className="tiles">{tiles.map(([l, n, t]) => <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
@@ -323,6 +337,15 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
+        <b>Voice</b>
+        <label>I speak in
+          <select value={cc.voiceLang || "en-IN"} onChange={(e) => setCC({ voiceLang: e.target.value })}>
+            <option value="en-IN">English / Roman Urdu mix (best for names)</option>
+            <option value="ur-PK">Urdu</option>
+            <option value="hi-IN">Hindi</option>
+            <option value="en-US">English (US)</option>
+          </select></label>
+        <label className="chk"><input type="checkbox" checked={cc.voiceGreeting !== false} onChange={(e) => setCC({ voiceGreeting: e.target.checked })} /> Say "Welcome back" when the app opens</label>
         <b>Dashboards</b>
         <label>Digital Performance 360 link<input value={f.dp360Url} onChange={upd("dp360Url")} placeholder="https://…" inputMode="url" /></label>
         <label>Growth Desk link<input value={f.growthDeskUrl} onChange={upd("growthDeskUrl")} placeholder="https://…" inputMode="url" /></label>
@@ -342,8 +365,8 @@ function Avatar({ a, state = "asleep", big }) {
   return <span className={`avatar ${state} ${big ? "big" : ""}`} style={{ "--c": a.color }}>{a.name[0]}<i /></span>;
 }
 
-function Team({ cc, queue, setCC }) {
-  const [sel, setSel] = useState(null), [text, setText] = useState(""), [said, setSaid] = useState({});
+function Team({ cc, queue, setCC, sel, setSel }) {
+  const [text, setText] = useState(""), [said, setSaid] = useState({});
   const [files, setFiles] = useState([]), [sendTo, setSendTo] = useState(""), [busy, setBusy] = useState("");
   const items = cc.queue || [], awake = cc.awake || [];
   const stateOf = (a) => (items.some((q) => agentOfJob(q).id === a.id && q.status === "Running") ? "working" : awake.includes(a.id) ? "awake" : "asleep");

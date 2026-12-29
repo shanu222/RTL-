@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState } from "react";
+import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye } from "./voice.js";
+import { checkScope } from "./team.js";
+
+// Talk to the team: tap the mic, say a name ("Hira", "Bilal aa jao") and that member steps forward,
+// says what they do and where their work stands, and takes the job by voice ("…shall I start?" → "yes").
+export function Intro({ team, onDone, greet }) {
+  useEffect(() => {
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (greet) speak("Welcome back. Your team is ready.");
+    const t = setTimeout(onDone, reduce ? 300 : 2600);
+    return () => clearTimeout(t);
+  }, []);
+  const faces = team.filter((a) => a.lead).concat(team.filter((a) => !a.lead)).slice(0, 9);
+  return (
+    <div className="intro" onClick={onDone} role="status" aria-label="Opening Command Center">
+      <div className="intro-core"><span className="ring r1" /><span className="ring r2" /><div className="logo big">◆</div></div>
+      <h1 className="intro-title">RTL Command Center</h1>
+      <p className="intro-sub">{team.length} team members coming online</p>
+      <div className="intro-faces">{faces.map((a, i) => <span key={a.id} className="face" style={{ "--c": a.color, "--d": `${0.9 + i * 0.09}s` }}>{a.name[0]}</span>)}</div>
+    </div>
+  );
+}
+
+export function VoiceStage({ open, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent }) {
+  const [phase, setPhase] = useState("idle"); // idle | listening | speaking
+  const [agent, setAgent] = useState(null), [said, setSaid] = useState(""), [heard, setHeard] = useState(""), [pending, setPending] = useState(null);
+  const st = useRef({ agent: null, pending: null, awaiting: null, alive: true });
+  const lang = settings.voiceLang || "en-IN";
+
+  useEffect(() => {
+    st.current.alive = open;
+    if (open) { setAgent(null); setPending(null); setHeard(""); st.current = { agent: null, pending: null, awaiting: null, alive: true };
+      setSaid("Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”."); talk(); }
+    else { stopListening(); stopSpeaking(); }
+    return () => { stopListening(); stopSpeaking(); };
+  }, [open]);
+
+  const choose = (a) => { st.current.agent = a; setAgent(a); if (a) wake(a); };
+  const ask = (job) => { st.current.pending = { agent: st.current.agent, job }; setPending(st.current.pending); st.current.awaiting = "confirm"; };
+
+  async function say(text) { if (!st.current.alive) return; setSaid(text); setPhase("speaking"); await speak(text, settings.voiceTts || "en-IN"); setPhase("idle"); }
+  async function hear() {
+    if (!st.current.alive) return null;
+    setPhase("listening"); setHeard("");
+    try { const t = (await listen(lang)) || ""; setHeard(t); setPhase("idle"); return t; }
+    catch (e) { setPhase("idle"); setSaid(e.message || "I couldn't hear you."); return null; }
+  }
+  // One conversation: listen → act → (if a question is open) listen again, up to a few turns.
+  async function talk() {
+    for (let turn = 0; turn < 6 && st.current.alive; turn++) {
+      const t = await hear();
+      if (t === null) return;
+      if (!t.trim()) { if (turn === 0) await say("I didn't catch that. Tap the mic and say a team member's name."); return; }
+      const more = await act(t.trim());
+      if (!more) return;
+    }
+  }
+  async function propose(a, job) {
+    const sc = checkScope(a, job, custom);
+    if (sc.none) { st.current.awaiting = null; await say(`Sorry, I only do ${a.role} work, and nobody in the team does this yet. You can add a new team member for it in the Team page.`); return false; }
+    if (sc.other) { await say(`That's not my work — it's for ${sc.other.name}, our ${sc.other.role}. I'm passing it to ${sc.other.name}.`); choose(sc.other); a = sc.other; }
+    ask(job);
+    await say(`${a.name} here. Got it: ${job}. Shall I start? Say yes or no.`);
+    return true;
+  }
+  async function act(t) {
+    const s = st.current;
+    if (isGoodbye(t)) { s.awaiting = null; await say(s.agent ? `Okay. ${s.agent.name} will be here when you need me.` : "Okay."); return false; }
+    if (s.awaiting === "confirm" && s.pending) {
+      if (isYes(t)) { const { agent: a, job } = s.pending; await queue(a.id, job); s.pending = null; setPending(null); s.awaiting = null;
+        await say(`On it. ${a.name} will start as soon as your PC runner is online, and you'll see the progress in the app.`); return false; }
+      if (isNo(t)) { s.pending = null; setPending(null); s.awaiting = null; await say("Okay, I won't do it."); return false; }
+      return propose(s.pending.agent, t); // a corrected job
+    }
+    const f = findAgent(t, team);
+    if (f) {
+      choose(f.agent);
+      if (f.rest && isStatus(f.rest)) { await say(updateFrom(f.agent, items)); return false; }
+      if (f.rest && f.rest.length >= 8) return propose(f.agent, f.rest);
+      const a = f.agent;
+      s.awaiting = "task";
+      await say(`Hi, I'm ${a.name}, your ${a.role}. ${a.steps?.[0] ? `I ${a.steps[0].charAt(0).toLowerCase()}${a.steps[0].slice(1)}, then ${a.steps[1]?.toLowerCase() || "do the work"}.` : ""} ${updateFrom(a, items)} What should I do?`);
+      return true;
+    }
+    if (s.awaiting === "task" && s.agent) return propose(s.agent, t);
+    if (isStatus(t)) { await say(summary()); return false; }
+    const guess = team.find((a) => a.skills?.test?.(t));
+    if (guess) { choose(guess); return propose(guess, t); }
+    await say("Say a team member's name first — for example: Hira, make the pricing page responsive.");
+    return false;
+  }
+
+  if (!open) return null;
+  const a = agent;
+  return (
+    <div className={`stage ${phase}`} style={{ "--c": a?.color || "#2dd4bf" }}>
+      <button className="stage-x" aria-label="Close" onClick={onClose}>✕</button>
+      <div className="stage-face" key={a?.id || "team"}>
+        <span className="halo" /><span className="halo h2" />
+        <span className="face-xl">{a ? a.name[0] : "◆"}</span>
+      </div>
+      <h2 className="stage-name">{a ? a.name : "Your team"}</h2>
+      <p className="stage-role">{a ? a.role : "Listening for a name"}</p>
+      <div className="stage-bubble" aria-live="polite">{said}</div>
+      {heard && <p className="stage-heard">You: “{heard}”</p>}
+      {pending && phase !== "listening" && <div className="actions center-a">
+        <button className="primary" onClick={() => act("yes")}>Yes, start</button><button className="ghost" onClick={() => act("no")}>No</button></div>}
+      <div className="stage-bottom">
+        <button className={`mic-xl ${phase}`} aria-label={phase === "listening" ? "Stop listening" : "Talk"} onClick={() => phase === "listening" ? stopListening() : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
+          {phase === "listening" ? <span className="bars"><i /><i /><i /><i /></span> : "🎙"}
+        </button>
+        <small>{phase === "listening" ? "Listening…" : phase === "speaking" ? "Tap to stop" : "Tap and speak"}</small>
+        {a && <button className="link" onClick={() => { onClose(); openAgent(a.id); }}>Open {a.name}'s page</button>}
+      </div>
+    </div>
+  );
+}

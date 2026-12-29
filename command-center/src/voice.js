@@ -1,0 +1,73 @@
+// Voice control: speak to the team by name ("Hira, make the pricing page responsive", "Bilal aa jao").
+// Android uses the phone's own speech recognition and text-to-speech (Capacitor plugins); a browser falls back
+// to the Web Speech API where it exists. Nothing is recorded or stored — only the recognised text is used.
+import { Capacitor } from "@capacitor/core";
+import { SpeechRecognition } from "@capacitor-community/speech-recognition";
+import { TextToSpeech } from "@capacitor-community/text-to-speech";
+
+const native = Capacitor.isNativePlatform();
+
+export async function listen(lang = "en-IN") {
+  if (native) {
+    const { available } = await SpeechRecognition.available();
+    if (!available) throw new Error("Speech recognition isn't available on this phone (install or update the Google app).");
+    let p = await SpeechRecognition.checkPermissions();
+    if (p.speechRecognition !== "granted") p = await SpeechRecognition.requestPermissions();
+    if (p.speechRecognition !== "granted") throw new Error("Allow the microphone for RTL Command Center to talk to the team.");
+    const r = await SpeechRecognition.start({ language: lang, maxResults: 3, partialResults: false, popup: false });
+    return r?.matches?.[0] || "";
+  }
+  const SR = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+  if (!SR) throw new Error("Voice isn't supported in this browser.");
+  return new Promise((resolve, reject) => {
+    const r = new SR(); r.lang = lang; r.interimResults = false; r.maxAlternatives = 1;
+    r.onresult = (e) => resolve(e.results[0][0].transcript); r.onerror = (e) => reject(new Error(e.error)); r.onend = () => resolve("");
+    r.start();
+  });
+}
+export async function stopListening() { if (native) try { await SpeechRecognition.stop(); } catch {} }
+
+export async function speak(text, lang = "en-IN") {
+  if (!text) return;
+  try {
+    if (native) { await TextToSpeech.stop().catch(() => {}); await TextToSpeech.speak({ text, lang, rate: 1.0, pitch: 1.0, volume: 1.0 }); return; }
+    if (globalThis.speechSynthesis) await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.onend = res; u.onerror = res; speechSynthesis.cancel(); speechSynthesis.speak(u); });
+  } catch {}
+}
+export async function stopSpeaking() { try { native ? await TextToSpeech.stop() : globalThis.speechSynthesis?.cancel(); } catch {} }
+
+// How each name may come back from recognition: English, Urdu script and Hindi script.
+const ALIASES = {
+  "web-lead": ["bilal", "بلال", "बिलाल"], frontend: ["hira", "heera", "حرا", "ہیرا", "हिरा", "हीरा"],
+  backend: ["faisal", "فیصل", "फैसल"], database: ["nida", "ندا", "निदा"], auth: ["omar", "umar", "عمر", "उमर"],
+  domain: ["kamran", "کامران", "कामरान"], deploy: ["saad", "sad", "سعد", "साद"], "app-lead": ["zara", "zahra", "زارا", "ज़ारा", "जारा"],
+  android: ["ahmed", "ahmad", "احمد", "अहमद"], ui: ["mahnoor", "ماہنور", "माहनूर"], admob: ["rehan", "raihan", "ریحان", "रेहान"],
+  publisher: ["ayesha k", "aisha k", "ayesha kay"], security: ["hamza", "حمزہ", "हमज़ा", "हमजा"], bugs: ["usama", "osama", "اسامہ", "उसामा", "ओसामा"],
+  deps: ["danish", "دانش", "दानिश"], monitor: ["iqbal", "اقبال", "इकबाल", "इक़बाल"], "video-lead": ["ayesha", "aisha", "عائشہ", "आयशा"],
+  script: ["fatima", "فاطمہ", "फातिमा"], prompt: ["zain", "زین", "ज़ैन", "जैन"], generator: ["areeba", "عریبہ", "अरीबा"],
+  voice: ["waqas", "وقاص", "वक़ास", "वकास"], editor: ["mariam", "maryam", "مریم", "मरियम"], social: ["sana", "ثنا", "सना"],
+  content: ["rabia", "رابعہ", "राबिया"], graphics: ["ali", "علی", "अली"], secp: ["adeel", "عدیل", "अदील"],
+  office: ["usman", "عثمان", "उस्मान"], mail: ["huma", "ہما", "हुमा"],
+};
+// Words that only call someone ("come", "aa jao", "bulao") — removed before the rest is taken as the job.
+const CALL = /\b(hey|hi|hello|ok|okay|please|come( here)?|aa ?jao|aao|idhar|yahan|bulao|ko|se|zara|ji|sahab|sahib)\b|آ ?جاؤ|آؤ|بلاؤ|ادھر|یہاں|کو|جی|आ ?जाओ|आओ|बुलाओ|इधर|यहाँ|को|जी|[,.!?،۔]/gi;
+
+const norm = (s) => ` ${String(s).toLowerCase().replace(/[\u064B-\u065F]/g, "").replace(/[,.!?،۔:;"']/g, " ").replace(/\s+/g, " ").trim()} `;
+
+export function findAgent(text, team) {
+  const t = norm(text);
+  let best = null;
+  for (const a of team) for (const n of [...(ALIASES[a.id] || []), a.name.toLowerCase().replace(/\./g, "")]) {
+    const i = t.indexOf(` ${n} `);
+    if (i < 0) continue;
+    if (!best || i < best.i || (i === best.i && n.length > best.n.length)) best = { i, n, a };
+  }
+  if (!best) return null;
+  const rest = (t.slice(0, best.i) + " " + t.slice(best.i + best.n.length + 1)).replace(CALL, " ").replace(/\s+/g, " ").trim();
+  return { agent: best.a, rest };
+}
+
+export const isYes = (t) => /^\s*(yes|yeah|yep|haan|han|ha|haa|ji|jee|ok|okay|sure|send|start|kar ?do|bhej ?do|theek|thik|ہاں|جی|ٹھیک|بھیج|کر دو|हाँ|हां|जी|ठीक|भेज|कर दो)/i.test(t);
+export const isNo = (t) => /^\s*(no|nope|nahi|nahin|cancel|ruk|mat|نہیں|رک|مت|नहीं|रुको|मत)/i.test(t);
+export const isStatus = (t) => /update|status|report|kya (ho )?raha|kaam kahan|اپڈیٹ|اپ ڈیٹ|کیا ہو رہا|رپورٹ|अपडेट|क्या हो रहा|रिपोर्ट/i.test(t);
+export const isGoodbye = (t) => /^\s*(bye|that'?s all|bas|khuda hafiz|allah hafiz|بس|خدا حافظ|अल्लाह हाफ़िज़|बस)\b/i.test(t);
