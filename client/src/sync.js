@@ -183,14 +183,19 @@ const avgMetric = (rows, metric) => {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 };
 
-async function fetchPlay(cfg, log) {
+async function fetchPlay(cfg, log, knownPackages = []) {
   let sa;
   try { sa = JSON.parse(cfg.serviceAccountJson); } catch { throw new Error("google: service account JSON is not valid JSON"); }
   if (!sa.client_email || !sa.private_key) throw new Error("google: JSON must contain client_email and private_key");
   const token = await googleToken(sa);
   const apps = (await gcall(token, "apps")).apps || [];
+  // Google's app list can leave out some apps (for example ones the service account was not given access to, or with no
+  // reporting data yet). Also try every package name already saved in the record book.
+  const listed = new Set(apps.map((a) => a.packageName));
+  const extra = [...new Set(knownPackages)].filter((p) => p && !listed.has(p));
+  for (const p of extra) apps.push({ packageName: p, displayName: "", _fromRecords: true });
   const end = new Date(Date.now() - 3 * 86_400_000), start = new Date(end.getTime() - 27 * 86_400_000);
-  const out = [];
+  const out = [], unreachable = [];
   for (const a of apps) {
     const pkg = a.packageName, app = { pkg, name: a.displayName || pkg, tracks: [], crash: null, anr: null, reviews: null };
     try {
@@ -209,10 +214,12 @@ async function fetchPlay(cfg, log) {
       const stars = rv.map((r) => r.comments?.[0]?.userComment?.starRating).filter(Boolean);
       app.reviews = { recent: rv.length, avg: stars.length ? stars.reduce((x, y) => x + y, 0) / stars.length : null };
     } catch { /* needs "Reply to reviews" permission — optional */ }
+    if (a._fromRecords && app.tracksError && app.vitalsError) { unreachable.push(pkg); continue; }
     out.push(app);
   }
-  const missing = out.filter((x) => x.tracksError).length;
-  log(`Google Play: ${out.length} apps${missing ? ` (release tracks unavailable for ${missing} — grant "View app information")` : ""}`);
+  const missing = out.filter((x) => x.tracksError).length, added = out.filter((x) => apps.find((a) => a.packageName === x.pkg)?._fromRecords).length;
+  log(`Google Play: ${out.length} apps (${listed.size} listed by Google${added ? `, +${added} found from your records` : ""})${missing ? ` · release tracks unavailable for ${missing} — grant "View app information"` : ""}`);
+  if (unreachable.length) log(`⚠ Google Play: no access to ${unreachable.join(", ")} — in Play Console → Users and permissions, give the service account access to these apps (or to all apps at account level).`);
   return out;
 }
 
@@ -223,7 +230,7 @@ export async function fetchAll(settings, log = () => {}) {
     ["vercel", () => fetchVercel(settings.vercel, settings.importValues, log)],
     ["railway", () => fetchRailway(settings.railway, log)],
     ["cloudflare", () => fetchCloudflare(settings.cloudflare, log)],
-    ["google", () => fetchPlay(settings.google, log)],
+    ["google", () => fetchPlay(settings.google, log, settings.knownPackages || [])],
   ];
   await Promise.all(tasks.map(async ([k, fn]) => {
     if (!settings[k]?.token && !settings[k]?.serviceAccountJson) return;

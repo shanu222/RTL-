@@ -93,7 +93,7 @@ export default function App() {
     setSyncing(true); setSyncLog(["Starting sync…"]);
     const log = (m) => setSyncLog((l) => [...l, m]);
     try {
-      const data = await fetchAll(settings, log);
+      const data = await fetchAll({ ...settings, knownPackages: (bookRef.current?.records || []).map((r) => r.android?.packageId).filter(Boolean) }, log);
       const before = bookRef.current;
       const { book: applied, report } = applySync(before, data, settings);
       applied.settings = { ...applied.settings, sync: { ...settings, lastRun: new Date().toISOString(), lastReport: report } };
