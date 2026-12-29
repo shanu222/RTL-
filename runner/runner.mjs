@@ -84,7 +84,6 @@ async function unlock() {
   log("Unlocked. Waiting for jobs from the phone app… (keep this window open; close it to stop)");
 }
 await unlock();
-log(planLoggedIn() ? "Claude: using your Claude plan login on this PC (no extra bill)." : cc().anthropicKey ? "Claude: using the API key from the app (pay per use)." : "Claude: not logged in — double-click \"Log in to Claude.bat\" once.");
 
 // Read-modify-write on the newest copy of the vault, retrying if the phone saved in between.
 async function mutate(fn) {
@@ -153,11 +152,10 @@ function claudeEnv() {
   const env = { ...process.env, ...toolEnv() }, want = cc().claudeMode || "auto";
   const plan = () => { delete env.ANTHROPIC_API_KEY; return { env, mode: "plan" }; };
   const api = () => { env.ANTHROPIC_API_KEY = cc().anthropicKey; return { env, mode: "api" }; };
-  if (want === "plan") return planLoggedIn() ? plan() : { error: "You chose \"Claude Code (my plan)\" but Claude is not logged in on the PC. Double-click \"Log in to Claude.bat\" in the PC Runner folder once." };
   if (want === "api") return cc().anthropicKey ? api() : { error: "You chose \"API key\" but no API key is saved. Add it in the app's Settings." };
-  if (planLoggedIn()) return plan();
-  if (cc().anthropicKey) return api();
-  return { error: "Claude is not set up on the PC. Double-click \"Log in to Claude.bat\" in the PC Runner folder once, or add an API key in Settings." };
+  if (want === "plan") return plan();
+  // auto: the plan login on this PC first; the API key only if there is no plan login and a key is saved.
+  return !planLoggedIn() && cc().anthropicKey ? api() : plan();
 }
 
 async function runJob(q) {
@@ -205,10 +203,12 @@ async function runJob(q) {
       if (!fs.statSync(p).isFile()) continue;
       try { outs.push(await uploadFile(new File([fs.readFileSync(p)], name))); } catch (e) { log(`  could not upload ${name}: ${e.message}`); }
     }
+    if (AUTH_ERR.test(result) && result.length < 400) throw new Error(`auth: ${result}`);
     await patchJob(q.id, { status: result.startsWith("Stopped") ? "Failed" : "Done", result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
     log(`✔ ${agent.name} finished ($${cost.toFixed(2)}): ${result.slice(0, 160)}`);
   } catch (e) {
-    await patchJob(q.id, { status: "Failed", result: e.message.slice(0, 500), progress: null });
+    const msg = /auth|log ?in|credential|401|api key/i.test(e.message) ? `Claude is not logged in on the PC. Double-click "Log in to Claude.bat" in the PC Runner folder, then send the job again. (${e.message.slice(0, 200)})` : e.message.slice(0, 500);
+    await patchJob(q.id, { status: "Failed", result: msg, progress: null });
     log(`✖ ${agent.name}: ${e.message}`);
   }
 }
@@ -233,6 +233,7 @@ How to talk:
 Reply with ONLY one JSON object, no other text:
 {"agent":"<member id or empty>","say":"<what to speak, in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job","job":"<English instruction or empty>","end":false}`;
 
+const AUTH_ERR = /authentication error|not signed in|not logged in|please run \/login|invalid api key|oauth token|credit balance/i;
 let warm = null, warmAt = 0, voiceBusy = Promise.resolve();
 function openWarm(env) {
   const inbox = []; let wake = null, closed = false;
@@ -250,7 +251,11 @@ function openWarm(env) {
         const { value: m, done } = await it.next();
         if (done) throw new Error("Claude session ended");
         if (m.type === "assistant") for (const b of m.message?.content || []) if (b.type === "text") out += b.text;
-        if (m.type === "result") { if (m.subtype !== "success") throw new Error(m.subtype); return out || m.result || ""; }
+        if (m.type === "result") {
+          const txt = out || m.result || "";
+          if (m.subtype !== "success" || m.is_error || AUTH_ERR.test(txt)) throw new Error(AUTH_ERR.test(txt) ? `auth: ${txt.slice(0, 160)}` : (txt || m.subtype));
+          return txt;
+        }
       }
     },
     close() { closed = true; wake?.(); try { q.close?.(); } catch {} },
@@ -292,8 +297,8 @@ async function voiceLoop() {
   let cursor = 0;
   for (;;) {
     try {
+      if (!cursor) { cursor = (await rbApi("/api/relay?box=runner")).cursor; continue; } // only new messages
       const r = await rbApi(`/api/relay?box=runner&after=${cursor}&wait=25`);
-      if (!cursor) { cursor = r.cursor; if (!r.messages.length) continue; }
       for (const m of r.messages) {
         cursor = Math.max(cursor, m.id);
         let msg; try { msg = await vault.openSealed(m.data); } catch { continue; }
@@ -301,7 +306,7 @@ async function voiceLoop() {
         log(`🎙 "${String(msg.text).slice(0, 120)}"`);
         const started = Date.now();
         let reply;
-        try { reply = await voiceTurn(msg); } catch (e) { reply = { say: msg.lang?.startsWith("ur") ? "معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔" : "Sorry, I couldn't answer that — please say it again.", action: "none", error: e.message }; }
+        try { reply = await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = /auth|log ?in|credential|401|api key/i.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? "معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔" : "Sorry, I couldn't answer that — please say it again.", action: "none", error: e.message }; }
         log(`   ↳ ${String(reply.say || "").slice(0, 120)} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
         await rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal({ re: msg.id, ...reply }) } });
       }
@@ -313,6 +318,8 @@ async function voiceLoop() {
 let relocking = null;
 const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
 voiceLoop();
+
+log(planLoggedIn() ? "Claude: using your Claude plan login on this PC (no extra bill)." : cc().anthropicKey ? "Claude: using the API key from the app (pay per use)." : "Claude: using your Claude plan (if a job says \"not logged in\", double-click \"Log in to Claude.bat\" once).");
 
 // Main loop: one job at a time, oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0;
