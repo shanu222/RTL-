@@ -222,3 +222,5 @@ select { width: 100%; background: var(--bg2); border: 1px solid var(--line); bor
 .bio-btn span { font-size: 20px; animation: twinkle 2s ease-in-out infinite; }
 .gate .lock-links { justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .stars, .orbit span { animation: none !important; } }
+.ok-t { color: #34d399; } .bad-t { color: #f87171; }
+.outs { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; } .outs .link { font-size: 13.5px; }

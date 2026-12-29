@@ -76,14 +76,21 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     window.dispatchEvent(new Event("cc-activity"));
     setPhase("listening"); setHeard("");
     try { const t = (await listen(lang)) || ""; setHeard(t); setPhase("idle"); return t; }
-    catch (e) { setPhase("idle"); setSaid(e.message || "I couldn't hear you."); return null; }
+    catch (e) {
+      setPhase("idle");
+      if (/understand|no match|match|timeout|speech|busy|client/i.test(e.message || "") && !/allow|permission|available/i.test(e.message || "")) return "";
+      setSaid(e.message || "I couldn't hear you."); return null;
+    }
   }
   // One conversation: listen → act → (if a question is open) listen again, up to a few turns.
   async function talk() {
-    for (let turn = 0; turn < 12 && st.current.alive; turn++) {
+    // Like a phone call: keeps listening until you say bye or close it. A long silence pauses it (tap the mic to go on).
+    let quiet = 0;
+    while (st.current.alive) {
       const t = await hear();
       if (t === null) return;
-      if (!t.trim()) { if (turn === 0) await say(urdu ? "آواز نہیں آئی۔ مائیک دبا کر دوبارہ بولیں۔" : "I didn't catch that. Tap the mic and say a team member's name."); return; }
+      if (!t.trim()) { if (++quiet >= 6) { setSaid(urdu ? "میں یہیں ہوں — بات کرنی ہو تو مائیک دبائیں۔" : "I'm here — tap the mic to talk."); return; } continue; }
+      quiet = 0;
       let more;
       // Always ask Claude on the PC first (the heartbeat on this phone can be a few minutes old); simple replies only if it doesn't answer.
       try { more = await brain(t.trim(), online.current ? 30000 : 10000); online.current = true; }

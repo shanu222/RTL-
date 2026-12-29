@@ -22,8 +22,19 @@ export function accessItems(book) {
   ];
 }
 
+// Real status from the PC runner's connection check (tokens tested, websites opened in the team browser).
+const HEALTH_IDS = { claude: ["claude"], github: ["github"], vercel: ["vercel"], railway: ["railway"], cloudflare: ["cloudflare"], namecheap: ["namecheap"],
+  play: ["play"], meta: ["meta"], youtube: ["youtube"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
+export function healthOf(cc, id) {
+  const h = cc.health?.items; if (!h) return null;
+  const parts = (HEALTH_IDS[id] || []).map((k) => h[k]).filter(Boolean);
+  if (!parts.length) return null;
+  return { ok: parts.every((p) => p.ok === true) ? true : parts.some((p) => p.ok === false) ? false : null, detail: parts.map((p) => p.detail).join(" · ") };
+}
+
 export default function Access({ book, setCC }) {
-  const cc = book.settings.commandCenter || {}, items = accessItems(book);
+  const cc = book.settings.commandCenter || {}, items = accessItems(book).map((i) => { const h = healthOf(cc, i.id); return h ? { ...i, ok: h.ok === true, checked: h } : i; });
+  const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
   const [ga, setGa] = useState((cc.googleAccounts || []).join("\n"));
   const mark = (id, v) => setCC({ accessDone: { ...(cc.accessDone || {}), [id]: v } });
@@ -31,10 +42,13 @@ export default function Access({ book, setCC }) {
   return (
     <>
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
+      <button className="primary wide" disabled={asked} onClick={() => setCC({ healthRequest: new Date().toISOString() })}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
+      {cc.health?.at && <p className="muted small">Last checked by your PC: {new Date(cc.health.at).toLocaleString()}</p>}
       <p className="muted small">Give everything once. Website sign-ins: on the PC double-click "Sign in to websites.bat" — it opens the team's browser with every site in tabs; you type passwords there yourself.</p>
       {items.map((i) => (
         <div key={i.id} className={`card acc ${i.ok ? "ok" : ""}`}>
           <div className="acc-head"><span className="tick">{i.ok ? "✓" : "○"}</span><div><b>{i.title}</b><small>{i.who}</small></div></div>
+          {i.checked && <p className={`small ${i.checked.ok ? "ok-t" : i.checked.ok === false ? "bad-t" : "muted"}`}>{i.checked.ok ? "✓ " : i.checked.ok === false ? "✗ " : "? "}{i.checked.detail}</p>}
           {!i.ok && <p className="small">{i.how}</p>}
           {i.input === "namecheap" && !i.ok && <div className="form">
             <input value={nc.user} onChange={(e) => setNc({ ...nc, user: e.target.value })} placeholder="Namecheap username" autoCapitalize="off" />

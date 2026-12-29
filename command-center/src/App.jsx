@@ -3,7 +3,9 @@ import { App as CapApp } from "@capacitor/app";
 import * as vault from "@rb/vault.js";
 import { groupOf, platformOf, liveOn, isLive, playState, openFindings, sevRank, isAccount, uid } from "@rb/schema.js";
 import { fixGuide } from "@rb/fixguide.js";
-import { uploadFile, formatSize } from "@rb/files.js";
+import { uploadFile, downloadFile, formatSize } from "@rb/files.js";
+import { Capacitor } from "@capacitor/core";
+import { Filesystem, Directory } from "@capacitor/filesystem";
 import { SERVER_KEY, USER_KEY, getServer, getUser } from "./boot.js";
 
 const SEV_TONE = { Critical: "danger", High: "danger", Medium: "warn", Low: "info", Info: "neutral" };
@@ -40,6 +42,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const bookRef = useRef(null); bookRef.current = book;
   const notify = useCallback((m) => { setToast(m); setTimeout(() => setToast((t) => (t === m ? "" : t)), 3500); }, []);
+  useEffect(() => { const f = (e) => notify(e.detail); window.addEventListener("cc-toast", f); return () => window.removeEventListener("cc-toast", f); }, [notify]);
 
   const lock = useCallback(async (msg) => { try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home"); if (msg) notify(msg); }, [notify]);
 
@@ -398,6 +401,13 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
+        <b>Google Flow</b>
+        <label>Google account for Flow videos
+          <select value={cc.flowAccount || ""} onChange={(e) => setCC({ flowAccount: e.target.value })}>
+            <option value="">First signed-in account</option>
+            {(cc.googleAccounts || []).map((g) => <option key={g} value={g}>{g}</option>)}
+          </select></label>
+        {!(cc.googleAccounts || []).length && <p className="muted small">List your Google accounts on the Access page to choose one here. You can also just say “use the … account” in a job.</p>}
         <b>Unlock</b>
         <BioToggle notify={notify} />
         <b>Voice</b>
@@ -427,6 +437,19 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
 
 function Avatar({ a, state = "asleep", big }) {
   return <span className={`avatar ${state} ${big ? "big" : ""}`} style={{ "--c": a.color }}>{a.name[0]}<i /></span>;
+}
+
+// Download a file a team member made: decrypted on the phone, saved to Downloads/RTL Command Center.
+async function saveOutput(m) {
+  try {
+    window.dispatchEvent(new CustomEvent("cc-toast", { detail: `Downloading ${m.name}…` }));
+    const blob = await downloadFile(m);
+    if (Capacitor.isNativePlatform()) {
+      const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(blob); });
+      await Filesystem.writeFile({ path: `RTL Command Center/${m.name}`, data: b64, directory: Directory.Documents, recursive: true });
+      window.dispatchEvent(new CustomEvent("cc-toast", { detail: `Saved to Documents/RTL Command Center/${m.name}` }));
+    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = m.name; a.click(); }
+  } catch (e) { window.dispatchEvent(new CustomEvent("cc-toast", { detail: e.message || "Couldn't download the file." })); }
 }
 
 function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
@@ -489,7 +512,7 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
             <span className="dot" /><span className="t">{c.text}</span><span className="s">{c.status === "Waiting for PC runner" ? "In line" : c.status}</span>
             {open === c.id && <span className="more">
               {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}
-              {c.outputs?.length > 0 && <small>📎 {c.outputs.map((o) => o.name).join(", ")}</small>}
+              {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>)}</span>}
               <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
               {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC({ queue: items.filter((x) => x.id !== c.id) }); }}>Remove</span>}
             </span>}

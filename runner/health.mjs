@@ -1,0 +1,95 @@
+// Real connection check: tests every token against its service and opens each website in the team's browser
+// profile (headless) to see whether it is signed in. Result is saved to the vault so the phone app can show it.
+import path from "node:path";
+import fs from "node:fs";
+
+const SITES = [
+  ["google", "https://myaccount.google.com/"],
+  ["gmail", "https://mail.google.com/mail/u/0/"],
+  ["youtube", "https://studio.youtube.com/"],
+  ["drive", "https://drive.google.com/drive/my-drive"],
+  ["flow", "https://labs.google/fx/tools/flow"],
+  ["play", "https://play.google.com/console/"],
+  ["meta", "https://business.facebook.com/latest/home"],
+  ["canva", "https://www.canva.com/"],
+  ["secp", "https://eservices.secp.gov.pk/eServices/"],
+];
+const LOGGED_OUT_URL = /accounts\.google\.com\/(v3\/)?signin|ServiceLogin|\/login|\/signin|facebook\.com\/login|canva\.com\/(login|signup)/i;
+
+async function tokens(sync, cc, planLoggedIn) {
+  const out = {};
+  const t = async (id, fn) => { try { out[id] = await fn(); } catch (e) { out[id] = { ok: false, detail: e.message.slice(0, 120) }; } };
+  await Promise.all([
+    t("claude", async () => planLoggedIn() ? { ok: true, detail: "Claude plan login on this PC" } : cc.anthropicKey ? { ok: true, detail: "API key saved" } : { ok: false, detail: "Run Log in to Claude.bat on the PC" }),
+    t("github", async () => {
+      if (!sync.github?.token) return { ok: false, detail: "No token in Record Book → Sync" };
+      const r = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${sync.github.token}`, "User-Agent": "rtl-runner" } });
+      if (!r.ok) return { ok: false, detail: `GitHub said ${r.status} — token wrong or expired` };
+      const scopes = r.headers.get("x-oauth-scopes") || "", u = await r.json();
+      const fine = /\brepo\b/.test(scopes) || !scopes; // fine-grained tokens report no scopes
+      return { ok: fine, detail: fine ? `Signed in as ${u.login}` : `Token can only read — make a new one with "repo" and "workflow"` };
+    }),
+    t("vercel", async () => {
+      if (!sync.vercel?.token) return { ok: false, detail: "No token in Record Book → Sync" };
+      const r = await fetch("https://api.vercel.com/v2/user", { headers: { Authorization: `Bearer ${sync.vercel.token}` } });
+      return r.ok ? { ok: true, detail: `Signed in as ${(await r.json()).user?.username || "you"}` } : { ok: false, detail: `Vercel said ${r.status}` };
+    }),
+    t("railway", async () => {
+      if (!sync.railway?.token) return { ok: false, detail: "No token in Record Book → Sync" };
+      const r = await fetch("https://backboard.railway.com/graphql/v2", { method: "POST", headers: { Authorization: `Bearer ${sync.railway.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ query: "{ me { email } }" }) });
+      const j = await r.json().catch(() => ({}));
+      return j?.data?.me ? { ok: true, detail: `Signed in as ${j.data.me.email}` } : r.ok ? { ok: true, detail: "Token works (team token)" } : { ok: false, detail: `Railway said ${r.status}` };
+    }),
+    t("cloudflare", async () => {
+      if (!sync.cloudflare?.token) return { ok: false, detail: "No token in Record Book → Sync" };
+      const r = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: `Bearer ${sync.cloudflare.token}` } });
+      const j = await r.json().catch(() => ({}));
+      return j?.success ? { ok: true, detail: "Token active" } : { ok: false, detail: "Cloudflare token not accepted" };
+    }),
+    t("namecheap", async () => cc.namecheap?.apiKey ? { ok: true, detail: `Saved for ${cc.namecheap.user}` } : { ok: false, detail: "Add username + API key on this page" }),
+  ]);
+  return out;
+}
+
+async function sites(profileDir, log) {
+  const out = {};
+  if (!fs.existsSync(profileDir)) { for (const [id] of SITES) out[id] = { ok: false, detail: "Not signed in yet — run Sign in to websites.bat" }; return out; }
+  let chromium;
+  try { ({ chromium } = await import("playwright")); } catch { for (const [id] of SITES) out[id] = { ok: false, detail: "Browser check needs Sign in to websites.bat once (installs the checker)" }; return out; }
+  const opts = { headless: true, ignoreDefaultArgs: ["--enable-automation"], args: ["--disable-blink-features=AutomationControlled"] };
+  let ctx;
+  try { ctx = await chromium.launchPersistentContext(profileDir, { ...opts, channel: "chrome" }); }
+  catch (e) {
+    if (/already in use|ProcessSingleton|lock/i.test(e.message)) { for (const [id] of SITES) out[id] = { ok: null, detail: "Browser busy (a job or the sign-in window is open) — check again later" }; return out; }
+    try { ctx = await chromium.launchPersistentContext(profileDir, opts); } catch (e2) { for (const [id] of SITES) out[id] = { ok: null, detail: `Couldn't open the browser: ${e2.message.slice(0, 80)}` }; return out; }
+  }
+  try {
+    const page = await ctx.newPage();
+    for (const [id, url] of SITES) {
+      try {
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+        await page.waitForTimeout(2500);
+        const now = page.url();
+        const pw = await page.locator('input[type="password"]:visible').count().catch(() => 0);
+        const signInBtn = id === "flow" || id === "canva" ? await page.getByRole("button", { name: /^(sign in|log in)$/i }).count().catch(() => 0) : 0;
+        const ok = !LOGGED_OUT_URL.test(now) && !pw && !signInBtn;
+        let detail = ok ? "Signed in" : "Not signed in — run Sign in to websites.bat and sign in here";
+        if (ok && id === "google") {
+          const html = await page.content();
+          const emails = [...new Set((html.match(/[\w.+-]+@(gmail\.com|[\w-]+\.[\w.]+)/g) || []).filter((e) => !/google|gstatic|example/i.test(e)))].slice(0, 6);
+          if (emails.length) detail = `Signed in: ${emails.join(", ")}`;
+        }
+        out[id] = { ok, detail };
+      } catch (e) { out[id] = { ok: null, detail: `Couldn't check: ${e.message.split("\n")[0].slice(0, 80)}` }; }
+      log?.(`   ${out[id].ok ? "✓" : out[id].ok === false ? "✗" : "?"} ${id}`);
+    }
+  } finally { await ctx.close().catch(() => {}); }
+  return out;
+}
+
+export async function checkHealth({ book, cc, planLoggedIn, profileDir, log }) {
+  const sync = book.settings.sync || {};
+  const t = await tokens(sync, cc, planLoggedIn);
+  const s = await sites(profileDir, log);
+  return { at: new Date().toISOString(), items: { ...t, ...s } };
+}

@@ -139,7 +139,9 @@ Rules you must follow:
 - BEFORE any purchase or payment, publishing or posting anything public, submitting to Google Play, sending an email or message, deleting a repo/project/data, making a repo private/public, or force-pushing: call the ask_owner tool with a clear one-line question (include prices). Do it only if the answer is yes.
 - Never change things that can break a live website or a Play app unless the job asks for it; test builds before pushing.
 - Never print or commit secrets. Keep keys in Vercel/Railway variables.
-- Put any files Shahnawaz should receive into the folder ./outputs.
+- Put every file Shahnawaz should receive (videos, images, documents) into the folder ./outputs — they appear in his phone app, where he can download them.
+- Before uploading a finished file anywhere else (Google Drive, Cloudflare, YouTube, Instagram, Facebook or any social account), call ask_owner with a yes/no question naming the place, e.g. "The 10-second video is ready (in the app). Upload it to Google Drive too?" Ask one place at a time.${cc().flowAccount ? `
+- For Google Flow use the Google account ${cc().flowAccount} unless the job names another one.` : ""}
 - Finish with a short, friendly 2–4 sentence report: what you did, links, and anything he must do himself.
 Job${q.sendTo ? ` (he wants the result sent to ${q.sendTo}; if you cannot send it, put it in ./outputs and say so)` : ""}: ${q.text}`;
 }
@@ -323,12 +325,27 @@ voiceLoop();
 
 log(planLoggedIn() ? "Claude: using your Claude plan login on this PC (no extra bill)." : cc().anthropicKey ? "Claude: using the API key from the app (pay per use)." : "Claude: using your Claude plan (if a job says \"not logged in\", double-click \"Log in to Claude.bat\" once).");
 
+// Connection check (tokens + website sign-ins), on start and whenever the app asks for it.
+const { checkHealth } = await import("./health.mjs");
+async function runHealth() {
+  log("🔎 Checking connections…");
+  try {
+    const h = await checkHealth({ book, cc: cc(), planLoggedIn, profileDir: path.join(HERE, "browser-profile"), log });
+    await mutate((b) => { (b.settings.commandCenter ||= {}).health = h; });
+    const bad = Object.entries(h.items).filter(([, v]) => v.ok === false).map(([k]) => k);
+    log(bad.length ? `   Not connected: ${bad.join(", ")}` : "   Everything connected.");
+  } catch (e) { log("⚠ connection check:", e.message); }
+}
+let healthDone = false;
+
 // Main loop: one job at a time, oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0;
 for (;;) {
   try {
     book = await vault.reload();
     if (Date.now() - lastBeat > 120000) { await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; }); lastBeat = Date.now(); }
+    const hr = cc().healthRequest, ha = cc().health?.at;
+    if (!healthDone || (hr && (!ha || hr > ha))) { healthDone = true; await runHealth(); }
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
     if (next) await runJob(next);
   } catch (e) {
