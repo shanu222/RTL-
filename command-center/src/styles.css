@@ -23,7 +23,7 @@ input:focus, textarea:focus { border-color: var(--brand); }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 .top b { display: block; font-size: 16px; } .top small { color: var(--muted); font-size: 12px; }
 .body { flex: 1; overflow-y: auto; padding: 16px 16px 90px; }
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); background: #081a26f2; border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); backdrop-filter: blur(10px); }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); background: #081a26f2; border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); backdrop-filter: blur(10px); }
 .tabs button { background: none; border: 0; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; }
 .tabs button span { font-size: 19px; } .tabs button.on { color: var(--brand); }
 
@@ -73,3 +73,10 @@ input:focus, textarea:focus { border-color: var(--brand); }
 .card textarea + .attach + input, .card input { margin-top: 6px; }
 .team-grid .agent:last-child:nth-child(odd) { grid-column: auto; }
 .dom-edit { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; } .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); } .chk input { width: auto; }
+.dept { margin-bottom: 6px; }
+.pc { margin-top: 8px !important; font-size: 12.5px; color: #fca5a5 !important; } .pc.on { color: #6ee7a6 !important; }
+.approve { border-left: 4px solid var(--c); } .approve p { margin: 8px 0; } .row-h { display: flex; align-items: center; gap: 10px; } .row-h small { display: block; color: var(--muted); font-size: 12px; }
+.setup-banner { display: block; width: 100%; text-align: left; border-left: 4px solid var(--warn); color: var(--text); } .setup-banner small { display: block; color: var(--muted); margin-top: 2px; }
+.acc .acc-head { display: flex; gap: 10px; align-items: center; } .acc small { display: block; color: var(--muted); font-size: 12px; } .acc p { margin: 8px 0; color: #c8dbe7; }
+.tick { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #1e3a4f; color: var(--muted); font-weight: 800; } .acc.ok .tick { background: #0f3d2a; color: #6ee7a6; } .acc.ok { opacity: .8; }
+.acc .form { margin-top: 6px; }

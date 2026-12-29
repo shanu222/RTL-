@@ -9,30 +9,16 @@ import { SERVER_KEY, getServer } from "./boot.js";
 const SEV_TONE = { Critical: "danger", High: "danger", Medium: "warn", Low: "info", Info: "neutral" };
 const Badge = ({ tone = "neutral", children }) => <span className={`badge ${tone}`}>{children}</span>;
 
-// The standard process Claude follows for each kind of job (shown before you send a command).
-const SECTIONS = {
-  app: { title: "App Development", icon: "▣", steps: ["Create the GitHub repo (private)", "Plan screens and data; set up the project", "Build the app and its backend", "Deploy web + backend (Vercel / Railway), set variables", "Build the Android app (AAB)", "Upload to Play Console — submit only when you say so"], placeholder: "e.g. Build a prayer-times app with Urdu UI and AdMob" },
-  web: { title: "Web Development", icon: "◐", steps: ["Create the GitHub repo (private)", "Build the site / web app", "Deploy on Vercel (free *.vercel.app address — no domain purchase unless you say so)", "Set environment variables", "Check the live site and report the link"], placeholder: "e.g. Landing page for ShopWalk360 with a contact form" },
-  maintenance: { title: "Maintenance", icon: "⚙", steps: ["Open the project's repo and records", "Find the cause", "Fix only what can't break the live web app or the Play app", "Test the build, push, check the redeploy", "Report what changed and anything that needs an app update"], placeholder: "e.g. Fix the login error on Spendly web" },
-  video: { title: "Video", icon: "▶", steps: ["Write the script and prompts", "Ask you which tool to use (from the ones you have access to)", "Generate the clips with that tool (one account)", "Edit: cut, voice-over, music, captions", "Upload to Google Drive and send you the link"], placeholder: "e.g. 30-second promo for NET360 in Urdu" },
-};
+import { DEPTS, teamWith, agentById as agentByIdRaw, agentOfJob as agentOfJobRaw, checkScope } from "./team.js";
+import SecureDocs from "./SecureDocs.jsx";
+import Access, { accessItems } from "./Access.jsx";
+let CUSTOM = [];
+const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
+const teamNow = () => teamWith(CUSTOM);
 
-// The team: each agent is Claude working through the PC runner, shown as a team member with its own job.
-const AGENTS = [
-  { id: "app", name: "Zara", role: "App Developer", color: "#22c55e", section: "app", hello: "Ready to build. Tell me the app idea and I'll take it from repo to Play Console." },
-  { id: "web", name: "Bilal", role: "Web Developer", color: "#38bdf8", section: "web", hello: "Give me the site you need — I'll build it and put it live on Vercel. I also move projects to new domains." },
-  { id: "maint", name: "Hamza", role: "Maintenance Engineer", color: "#f59e0b", section: "maintenance", hello: "I watch every project after each sync and fix what's safe to fix." },
-  { id: "video", name: "Ayesha", role: "Video Producer", color: "#f472b6", section: "video", hello: "Tell me the topic — script, clips, edit, and a Drive link at the end." },
-  { id: "social", name: "Sana", role: "Social Media Manager", color: "#a78bfa", section: "social", hello: "I prepare posts and upload them to your pages — I always ask before anything goes public." },
-  { id: "office", name: "Usman", role: "NDMA Office Assistant", color: "#fb923c", section: "office", hello: "Give me your everyday office work — slides, letters, summaries. I'll send the file to the email or WhatsApp you choose." },
-];
-SECTIONS.domain = { title: "Domain change", icon: "◎", steps: ["Check the project's current address and where it runs", "New domain: show you the price first — buy only after your yes; or use the domain you already bought", "Add it to the Vercel project and set DNS (Namecheap API, or give you the exact records)", "Wait until the site opens on the new address with HTTPS", "Check everything tied to the old address: Resend sender, Google/Firebase sign-in domains, APP_URL / CORS variables, Play listing privacy link, AdSense, Search Console", "Fix what it can, and list what you need to do"], placeholder: "e.g. Move Spendly to spendly.pk (already bought)" };
-SECTIONS.office = { title: "NDMA Office Work", icon: "▤", steps: ["Read your instructions and any file you attach", "Make the document / slides / summary", "Check it once more", "Send it to the email or WhatsApp number you choose", "Report here with the file name"], placeholder: "e.g. Make 6 slides on Vision 2027 flood measures for Monday's seminar" };
-SECTIONS.social = { title: "Social Media", icon: "✉", steps: ["Take the finished video / post from the team or your Drive", "Write the caption and hashtags", "Open the page in your PC browser (already signed in)", "Show you the post — publish only after your yes", "Report the link"], placeholder: "e.g. Post Ayesha's NET360 video on Instagram and Facebook" };
-const agentOf = (section) => (section === "domain" ? AGENTS[1] : AGENTS.find((a) => a.section === section) || AGENTS[2]);
 function updateFrom(agent, items) {
-  const mine = items.filter((q) => (q.agent || agentOf(q.section).id) === agent.id);
-  if (!mine.length) return `Salam! I'm ${agent.name}, your ${agent.role}. No jobs with me right now. ${agent.hello}`;
+  const mine = items.filter((q) => agentOfJob(q).id === agent.id);
+  if (!mine.length) return `Salam! I'm ${agent.name}, your ${agent.role}. No jobs with me right now. ${agent.hello || `Give me ${agent.role} work and I will take care of it.`}`;
   const run = mine.filter((q) => q.status === "Running"), wait = mine.filter((q) => q.status === "Waiting for PC runner"), done = mine.filter((q) => q.status === "Done"), fail = mine.filter((q) => q.status === "Failed");
   const parts = [`Salam! ${agent.name} here.`];
   if (run.length) parts.push(`I'm working on "${run[0].text}"${run[0].progress ? ` — ${run[0].progress}` : ""}.`);
@@ -73,9 +59,10 @@ export default function App() {
     }
   }
   const cc = book?.settings?.commandCenter || {};
+  CUSTOM = cc.customAgents || [];
   const setCC = (patch) => persist({ ...bookRef.current, settings: { ...bookRef.current.settings, commandCenter: { ...(bookRef.current.settings.commandCenter || {}), ...patch } } });
   const queueCommand = async (section, text, extra = {}) => {
-    const item = { id: uid(), section, agent: agentOf(section).id, text, status: "Waiting for PC runner", createdAt: new Date().toISOString(), ...extra };
+    const item = { id: uid(), section, agent: agentById(section).id, text, status: "Waiting for PC runner", createdAt: new Date().toISOString(), ...extra };
     if (await setCC({ queue: [item, ...(cc.queue || [])].slice(0, 200) })) notify("Command saved. The PC runner picks it up when your PC is on.");
   };
 
@@ -86,14 +73,16 @@ export default function App() {
     <div className="shell">
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
-        {tab === "home" && <Home book={book} cc={cc} go={setTab} />}
+        {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
-        {tab === "set" && <Settings cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
+        {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
+        {tab === "access" && <Access book={book} setCC={setCC} />}
+        {tab === "set" && <Settings goAccess={() => setTab("access")} cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
       </main>
       <nav className="tabs">
-        {[["home", "⌂", "Command"], ["cmd", "✦", "Team"], ["maint", "⚙", "Maintenance"], ["upd", "◷", "Updates"], ["set", "≡", "Settings"]].map(([k, i, l]) => (
+        {[["home", "⌂", "Command"], ["cmd", "✦", "Team"], ["maint", "⚙", "Maintenance"], ["docs", "🔒", "Documents"], ["upd", "◷", "Updates"], ["set", "≡", "Settings"]].map(([k, i, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
@@ -137,7 +126,8 @@ function Lock({ server, onOpen, onChangeServer }) {
   );
 }
 
-function Home({ book, cc, go }) {
+function Home({ book, cc, go, setCC }) {
+  const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
   const recs = book.records.filter((r) => !isAccount(r));
   const open = recs.flatMap((r) => openFindings(r).map((f) => ({ r, f })));
   const crit = open.filter(({ f }) => f.severity === "Critical" || f.severity === "High").length;
@@ -150,10 +140,13 @@ function Home({ book, cc, go }) {
   ];
   return (
     <>
-      <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p></section>
+      <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
+        <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● PC runner online (${cc.runner.host})` : "◌ PC runner offline — start it on your PC to run jobs"}</p></section>
+      {(() => { const a = accessItems(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
+      <Approvals cc={cc} setCC={setCC} />
       <div className="tiles">{tiles.map(([l, n, t]) => <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
       <h3 className="sec">Your team</h3>
-      <div className="team-strip">{AGENTS.map((a) => { const busy = (cc.queue || []).some((q) => (q.agent || agentOf(q.section).id) === a.id && q.status === "Running"); const awake = (cc.awake || []).includes(a.id); return (
+      <div className="team-strip">{teamNow().filter((a) => a.lead || ["security", "social", "office", "domain"].includes(a.id)).map((a) => { const busy = (cc.queue || []).some((q) => agentOfJob(q).id === a.id && q.status === "Running"); const awake = (cc.awake || []).includes(a.id); return (
         <button key={a.id} className="mini-agent" onClick={() => go("cmd")}><Avatar a={a} state={busy ? "working" : awake ? "awake" : "asleep"} /><b>{a.name}</b><small>{a.role}</small></button>); })}</div>
       {open.length > 0 && <><h3 className="sec">Top issues</h3>
         {open.sort((a, b) => sevRank(a.f.severity) - sevRank(b.f.severity)).slice(0, 5).map(({ r, f }) => (
@@ -207,9 +200,39 @@ function DomainList({ book, queue }) {
       {edit === r.id && <div className="dom-edit">
         <input value={dom} onChange={(e) => setDom(e.target.value.trim().toLowerCase())} placeholder="new domain, e.g. spendly.pk" autoCapitalize="off" />
         <label className="chk"><input type="checkbox" checked={bought} onChange={(e) => setBought(e.target.checked)} /> I already bought it</label>
-        <button className="primary sm" disabled={!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dom)} onClick={() => { queue("domain", `Move ${r.name} to ${dom}${bought ? " (already bought)" : " (buy it — show me the price first)"}`, { recordId: r.id, domain: dom, purchase: !bought }); setEdit(null); setDom(""); }}>Give Bilal this job</button>
+        <button className="primary sm" disabled={!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dom)} onClick={() => { queue("domain", `Move ${r.name} to ${dom}${bought ? " (already bought)" : " (buy it — show me the price first)"}`, { recordId: r.id, domain: dom, purchase: !bought }); setEdit(null); setDom(""); }}>Give Kamran this job</button>
       </div>}</div>
       {edit !== r.id && <button className="ghost xs" onClick={() => { setEdit(r.id); setDom(""); }}>Change</button>}</div>));
+}
+
+// Jobs waiting for your yes (purchases, publishing, submitting, sending, deleting…).
+function Approvals({ cc, setCC }) {
+  const list = (cc.queue || []).filter((q) => q.status === "Needs your yes");
+  if (!list.length) return null;
+  const answer = (q, a) => setCC({ queue: (cc.queue || []).map((x) => (x.id === q.id ? { ...x, approval: { answer: a, at: new Date().toISOString() } } : x)) });
+  return list.map((q) => { const ag = agentOfJob(q); return (
+    <div key={q.id} className="card approve" style={{ "--c": ag.color }}>
+      <div className="row-h"><Avatar a={ag} state="working" /><div><b>{ag.name} needs your yes</b><small>{ag.role}</small></div></div>
+      <p>{q.question}</p><p className="muted small">Job: {q.text}</p>
+      <div className="actions">{q.approval ? <Badge tone="info">Answer sent: {q.approval.answer}</Badge> : <>
+        <button className="primary sm" onClick={() => answer(q, "yes")}>Yes, do it</button>
+        <button className="ghost sm danger" onClick={() => answer(q, "no")}>No</button></>}</div>
+    </div>); });
+}
+
+function AddMember({ cc, setCC }) {
+  const [open, setOpen] = useState(false), [f, setF] = useState({ name: "", role: "", keywords: "" });
+  if (!open) return <button className="ghost wide" onClick={() => setOpen(true)}>＋ Add a team member</button>;
+  const ok = f.name.trim() && f.role.trim().length > 3;
+  return (
+    <div className="card form"><b>New team member</b>
+      <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Tariq" /></label>
+      <label>Job (one job only)<input value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} placeholder="e.g. Tax Filing Assistant" /></label>
+      <label>Words that describe their work<input value={f.keywords} onChange={(e) => setF({ ...f, keywords: e.target.value })} placeholder="e.g. tax, fbr, return, wealth statement" /></label>
+      <div className="actions"><button className="primary sm" disabled={!ok} onClick={() => setCC({ customAgents: [...(cc.customAgents || []), { id: `c-${uid().slice(0, 8)}`, name: f.name.trim(), role: f.role.trim(), keywords: f.keywords.trim() }] }).then((s) => s && (setOpen(false), setF({ name: "", role: "", keywords: "" })))}>Add</button>
+        <button className="ghost sm" onClick={() => setOpen(false)}>Cancel</button></div>
+    </div>
+  );
 }
 
 function Updates({ book, cc, queue }) {
@@ -240,7 +263,7 @@ function Updates({ book, cc, queue }) {
   );
 }
 
-function Settings({ cc, setCC, server, onChangeServer, notify }) {
+function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
   const [f, setF] = useState({ claudeAccount: cc.claudeAccount || "", anthropicKey: "", dp360Url: cc.dp360Url || "", growthDeskUrl: cc.growthDeskUrl || "", autoLock: cc.autoLock || 5 });
   const upd = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function save() {
@@ -265,6 +288,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify }) {
         <button className="primary wide" onClick={save}>Save</button>
         {cc.anthropicKey && <button className="ghost wide danger" onClick={() => setCC({ anthropicKey: "" }).then((ok) => ok && notify("API key removed."))}>Remove API key</button>}
       </div>
+      <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
         <p className="muted small">The app locks when you leave it or after the time above. Version 1.0.0</p></div>
     </>
@@ -279,17 +303,19 @@ function Team({ cc, queue, setCC }) {
   const [sel, setSel] = useState(null), [text, setText] = useState(""), [said, setSaid] = useState({});
   const [files, setFiles] = useState([]), [sendTo, setSendTo] = useState(""), [busy, setBusy] = useState("");
   const items = cc.queue || [], awake = cc.awake || [];
-  const stateOf = (a) => (items.some((q) => (q.agent || agentOf(q.section).id) === a.id && q.status === "Running") ? "working" : awake.includes(a.id) ? "awake" : "asleep");
-  const wake = (a) => setCC({ awake: [...new Set([...awake, a.id])] }).then((ok) => ok && setSaid({ ...said, [a.id]: `I'm up! ${a.hello}` }));
+  const stateOf = (a) => (items.some((q) => agentOfJob(q).id === a.id && q.status === "Running") ? "working" : awake.includes(a.id) ? "awake" : "asleep");
+  const wake = (a) => setCC({ awake: [...new Set([...awake, a.id])] }).then((ok) => ok && setSaid({ ...said, [a.id]: `I am up! ${a.hello || `Ready for ${a.role} work.`}` }));
   const sleep = (a) => setCC({ awake: awake.filter((x) => x !== a.id) });
   if (sel) {
-    const a = AGENTS.find((x) => x.id === sel), s = SECTIONS[a.section], st = stateOf(a);
-    const mine = items.filter((q) => (q.agent || agentOf(q.section).id) === a.id);
+    const a = teamNow().find((x) => x.id === sel), s = a, st = stateOf(a);
+    const mine = items.filter((q) => agentOfJob(q).id === a.id);
     return (
       <>
-        <button className="link back" onClick={() => setSel(null)}>‹ Team</button>
-        <div className="agent-head"><Avatar a={a} state={st} big /><div><h2>{a.name}</h2><small>{a.role} · {st === "working" ? "Working" : st === "awake" ? "Awake" : "Sleeping"}</small></div></div>
+        <button className="link back" onClick={() => { setSel(null); setSaid({}); }}>‹ Team</button>
+        <div className="agent-head"><Avatar a={a} state={st} big /><div><h2>{a.name}</h2><small>{a.role} · {st === "working" ? "Working" : st === "awake" ? "Awake" : "Sleeping"}</small></div>
+          {a.custom && <button className="ghost xs" style={{ marginLeft: "auto" }} onClick={() => window.confirm(`Remove ${a.name} from the team?`) && setCC({ customAgents: (cc.customAgents || []).filter((x) => x.id !== a.id) }).then(() => setSel(null))}>Remove</button>}</div>
         <div className="bubble" style={{ "--c": a.color }}>{said[a.id] || (st === "asleep" ? `Zzz… wake me up when you need me. (${a.role})` : updateFrom(a, items))}</div>
+        {said[`route-${a.id}`] && <div className="actions"><button className="primary sm" onClick={() => { const o = agentById(said[`route-${a.id}`]); setSaid({}); setSel(o.id); setText(text); }}>Give it to {agentById(said[`route-${a.id}`]).name}</button></div>}
         <div className="actions">
           {st === "asleep" ? <button className="primary sm" onClick={() => wake(a)}>Wake up {a.name}</button> : <button className="ghost sm" onClick={() => sleep(a)}>Let {a.name} rest</button>}
           <button className="ghost sm" onClick={() => setSaid({ ...said, [a.id]: updateFrom(a, items) })}>Give me an update</button>
@@ -302,10 +328,13 @@ function Team({ cc, queue, setCC }) {
           {busy && <p className="muted small">{busy}</p>}
           <button className="primary wide" disabled={text.trim().length < 5 || !!busy} onClick={async () => {
             const job = text.trim(); let metas = [];
+            const sc = checkScope(a, job, CUSTOM);
+            if (sc.other) { setSaid({ ...said, [a.id]: `Sorry, I only do ${a.role} work. This looks like a job for ${sc.other.name} (${sc.other.role}).`, [`route-${a.id}`]: sc.other.id }); return; }
+            if (sc.none) { setSaid({ ...said, [a.id]: `Sorry, I only do ${a.role} work — and nobody in the team does this kind of job yet. Add a new team member for it (Team → Add a team member).` }); return; }
             try { for (const f of files) { setBusy(`Encrypting & uploading ${f.name}…`); metas.push(await uploadFile(f)); } }
             catch (ex) { setBusy(""); setSaid({ ...said, [a.id]: `I couldn't receive ${files.length > 1 ? "the files" : "the file"}: ${ex.message}` }); return; }
             setBusy("");
-            await queue(a.section, job, { files: metas, sendTo: sendTo.trim() || undefined });
+            await queue(a.id, job, { files: metas, sendTo: sendTo.trim() || undefined });
             if (!awake.includes(a.id)) setCC({ awake: [...awake, a.id] });
             setSaid({ ...said, [a.id]: `Got it — "${job}"${metas.length ? ` with ${metas.length} file${metas.length > 1 ? "s" : ""}` : ""}. I'll start as soon as your PC runner is online${sendTo.trim() ? ` and send the result to ${sendTo.trim()}` : ""}.` });
             setText(""); setFiles([]); setSendTo("");
@@ -313,10 +342,11 @@ function Team({ cc, queue, setCC }) {
           <p className="muted small">Files are encrypted on this phone before upload; only your vault holds the key.</p>
           <p className="muted small">Publishing, payments, domain purchases and Play Store submit always wait for your yes.</p>
         </div>
+        <Approvals cc={{ ...cc, queue: mine }} setCC={(p) => setCC({ queue: items.map((x) => p.queue.find((y) => y.id === x.id) || x) })} />
         <h3 className="sec">{a.name}'s jobs <span className="count">{mine.length}</span></h3>
         {mine.map((c) => (
           <div key={c.id} className="row cmd"><Badge tone={c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"}>{c.status === "Waiting for PC runner" ? "Waiting" : c.status}</Badge>
-            <div><small>{c.text}</small><small className="muted">{new Date(c.createdAt).toLocaleString()}{c.result ? ` · ${c.result}` : ""}</small></div>
+            <div><small>{c.text}</small><small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? ` · $${c.costUsd}` : ""}</small>{c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}{c.outputs?.length > 0 && <small>📎 {c.outputs.map((o) => o.name).join(", ")} — also in {c.workDir}\outputs on your PC</small>}</div>
             {c.status !== "Running" && <button className="ghost xs" onClick={() => setCC({ queue: items.filter((x) => x.id !== c.id) })}>✕</button>}
           </div>))}
       </>
@@ -325,12 +355,15 @@ function Team({ cc, queue, setCC }) {
   return (
     <>
       <h2 className="title">Your team</h2>
-      <p className="muted small">Each team member is Claude doing one job through your PC. Wake them, give them work, and ask for an update any time.</p>
-      <div className="team-grid">{AGENTS.map((a) => { const st = stateOf(a); const n = items.filter((q) => (q.agent || agentOf(q.section).id) === a.id && q.status !== "Done").length; return (
-        <button key={a.id} className="card agent" onClick={() => setSel(a.id)} style={{ "--c": a.color }}>
-          <Avatar a={a} state={st} big /><b>{a.name}</b><small>{a.role}</small>
-          <span className={`state ${st}`}>{st === "working" ? "● Working" : st === "awake" ? "● Awake" : "◌ Sleeping"}</span>{n > 0 && <span className="jobs">{n} job{n > 1 ? "s" : ""}</span>}
-        </button>); })}</div>
+      <p className="muted small">{teamNow().length} team members, each with one job. Leads take a whole project and hand parts to their specialists. Every member is Claude working through your PC.</p>
+      <AddMember cc={cc} setCC={setCC} />
+      {DEPTS.map((d) => { const members = teamNow().filter((a) => a.dept === d.id); if (!members.length) return null; return (
+        <div key={d.id} className="dept"><h3 className="sec">{d.title} <span className="count">{members.length}</span></h3>
+          <div className="team-grid">{members.map((a) => { const st = stateOf(a); const n = items.filter((q) => agentOfJob(q).id === a.id && q.status !== "Done").length; return (
+            <button key={a.id} className="card agent" onClick={() => setSel(a.id)} style={{ "--c": a.color }}>
+              <Avatar a={a} state={st} big /><b>{a.name}</b><small>{a.role}{a.lead ? " · Lead" : ""}</small>
+              <span className={`state ${st}`}>{st === "working" ? "● Working" : st === "awake" ? "● Awake" : "◌ Sleeping"}</span>{n > 0 && <span className="jobs">{n} job{n > 1 ? "s" : ""}</span>}
+            </button>); })}</div></div>); })}
     </>
   );
 }
