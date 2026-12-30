@@ -110,7 +110,7 @@ function buildExterior() {
   const crown = new THREE.Mesh(new THREE.BoxGeometry(28, 3, 20), new THREE.MeshStandardMaterial({ color: 0x0b1d2a, metalness: .6 }));
   crown.position.set(0, 68.5, -8); g.add(crown);
   const sign = textSprite("RTL  ·  RESILIENCE TECHNOLOGIES LABS", { color: "#2dd4bf", bg: "rgba(0,0,0,0)", border: "rgba(0,0,0,0)", size: 64 });
-  sign.scale.multiplyScalar(1.6); sign.position.set(0, 68.5, 2.4); g.add(sign);
+  sign.visible = false;
   const door = textSprite("RTL HEADQUARTERS", { color: "#ffffff", bg: "rgba(6,26,43,.92)", border: "#2dd4bf", size: 60 }); door.scale.multiplyScalar(2.2); door.position.set(0, 8.2, 12.6); g.add(door);
   // Side towers, trees and lamps.
   [[-34, 22, -18, 5], [34, 28, -20, 9], [-52, 16, -36, 11], [55, 18, -40, 13]].forEach(([x, h, z, s]) => {
@@ -124,10 +124,16 @@ function buildExterior() {
   }
   // Big lettering across the tower, a lit billboard, parked cars, cars on the road and people walking.
   const letters = (() => { const c = document.createElement("canvas"); c.width = 2048; c.height = 256; const x = c.getContext("2d");
-    x.font = "900 118px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.shadowColor = "#2dd4bf"; x.shadowBlur = 30; x.fillStyle = "#e6fffb";
-    x.fillText("RESILIENCE TECHNOLOGIES LABS", 1024, 132); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-  const facade = new THREE.Mesh(new THREE.PlaneGeometry(25, 3.1), new THREE.MeshBasicMaterial({ map: letters, transparent: true, toneMapped: false }));
-  facade.position.set(0, 63.5, 1.25); g.add(facade);
+    x.font = "900 122px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+    const gold = x.createLinearGradient(0, 40, 0, 220); gold.addColorStop(0, "#fff7cc"); gold.addColorStop(.45, "#fcd34d"); gold.addColorStop(.6, "#d97706"); gold.addColorStop(1, "#fde68a");
+    x.shadowColor = "#f59e0b"; x.shadowBlur = 40; x.fillStyle = gold; x.fillText("RESILIENCE TECHNOLOGIES LABS", 1024, 132);
+    x.shadowBlur = 0; x.lineWidth = 3; x.strokeStyle = "#78350f"; x.strokeText("RESILIENCE TECHNOLOGIES LABS", 1024, 132); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  // Gold letters on the crown band (seen from far away) and again lower on the tower.
+  const lettersMat = new THREE.MeshBasicMaterial({ map: letters, transparent: true, toneMapped: false });
+  const crownSign = new THREE.Mesh(new THREE.PlaneGeometry(27.5, 3.4), lettersMat); crownSign.position.set(0, 68.5, 2.05); g.add(crownSign);
+  const crownSide = new THREE.Mesh(new THREE.PlaneGeometry(19.5, 2.4), lettersMat); crownSide.position.set(14.05, 68.5, -8); crownSide.rotation.y = Math.PI / 2; g.add(crownSide);
+
+  const sunGlow = new THREE.PointLight(0xfbbf24, 30, 30, 2); sunGlow.position.set(0, 68.5, 8); g.add(sunGlow);
   const boardCanvas = document.createElement("canvas"); boardCanvas.width = 1600; boardCanvas.height = 800;
   const board = new THREE.CanvasTexture(boardCanvas); board.colorSpace = THREE.SRGBColorSpace;
   const paintBoard = () => { const x = boardCanvas.getContext("2d");
@@ -143,10 +149,10 @@ function buildExterior() {
     x.font = "600 44px system-ui, sans-serif"; x.fillStyle = "#2dd4bf"; x.fillText("sustainablesolution360.com  ·  Islamabad, Pakistan", 80, 750);
     board.needsUpdate = true; };
   paintBoard(); if (LOGO && !LOGO.complete) LOGO.addEventListener("load", paintBoard, { once: true });
-  const bb = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), new THREE.MeshBasicMaterial({ map: board, toneMapped: false }));
-  bb.position.set(-21, 16, 6.2); bb.rotation.y = .25; g.add(bb);
-  const bbFrame = new THREE.Mesh(new THREE.BoxGeometry(18.6, 9.6, .4), new THREE.MeshStandardMaterial({ color: 0x111827, metalness: .7 })); bbFrame.position.set(-21, 16, 5.95); bbFrame.rotation.y = .25; g.add(bbFrame);
-  for (const dx of [-6, 6]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(.5, 8, .5), bbFrame.material); leg.position.set(-21 + dx * Math.cos(.25), 7.5, 5.9 - dx * Math.sin(.25)); g.add(leg); }
+  // A big LED screen fixed on the tower front, like real headquarters.
+  const bb = new THREE.Mesh(new THREE.PlaneGeometry(20, 10), new THREE.MeshBasicMaterial({ map: board, toneMapped: false }));
+  bb.position.set(0, 26, 1.45); g.add(bb);
+  const bbFrame = new THREE.Mesh(new THREE.BoxGeometry(20.8, 10.8, .3), new THREE.MeshStandardMaterial({ color: 0x0b0f14, metalness: .7, roughness: .3 })); bbFrame.position.set(0, 26, 1.25); g.add(bbFrame);
   const car = (color) => {
     const c = new THREE.Group(), paint = new THREE.MeshPhysicalMaterial({ color, metalness: .7, roughness: .25, clearcoat: 1, clearcoatRoughness: .05 });
     const glassM = new THREE.MeshPhysicalMaterial({ color: 0x0b1220, metalness: .2, roughness: .05, transmission: .3, transparent: true, opacity: .85 });
@@ -167,15 +173,27 @@ function buildExterior() {
   colors.forEach((col, i) => { const c = car(col); c.position.set(-28 + i * 8, .3, 26); c.rotation.y = Math.PI / 2; g.add(c); });
   const movers = [];
   [[0xf59e0b, 40.5, 1], [0x6366f1, 43.5, -1], [0xe5e7eb, 40.5, 1]].forEach(([col, z, d], i) => { const c = car(col); c.position.set(-120 + i * 80, 0, z); c.rotation.y = d > 0 ? 0 : Math.PI; g.add(c); movers.push({ o: c, kind: "car", d, speed: 9 + i * 2 }); });
-  const shirts = [0x2563eb, 0xdc2626, 0x16a34a, 0xf59e0b, 0x7c3aed, 0x0f172a, 0xdb2777, 0x0891b2];
-  for (let i = 0; i < 14; i++) {
-    const p = new THREE.Group(), sh = new THREE.MeshStandardMaterial({ color: shirts[i % shirts.length] });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(.24, .7, 4, 8), sh); body.position.y = 1.15; p.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(.2, 12, 10), new THREE.MeshStandardMaterial({ color: SKIN_EXT[i % SKIN_EXT.length] })); head.position.y = 1.8; p.add(head);
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(.32, .8, .22), new THREE.MeshStandardMaterial({ color: 0x1f2937 })); legs.position.y = .42; p.add(legs);
+  // People walking around the plaza: proper bodies with swinging arms and legs.
+  const shirts = [0x2563eb, 0xdc2626, 0x16a34a, 0xf59e0b, 0x7c3aed, 0x0f172a, 0xdb2777, 0x0891b2, 0xf8fafc, 0x78350f];
+  const pantsC = [0x1f2937, 0x1e3a8a, 0x374151, 0x111827, 0x57534e];
+  for (let i = 0; i < 18; i++) {
+    const p = new THREE.Group(), sh = new THREE.MeshStandardMaterial({ color: shirts[i % shirts.length], roughness: .75 });
+    const skin = new THREE.MeshStandardMaterial({ color: SKIN_EXT[i % SKIN_EXT.length], roughness: .7 }), pm = new THREE.MeshStandardMaterial({ color: pantsC[i % pantsC.length], roughness: .8 });
+    const shoe = new THREE.MeshStandardMaterial({ color: 0x0b0b0b });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.2, .5, 6, 10), sh); torso.position.y = 1.28; torso.scale.set(1.15, 1, .75); p.add(torso);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(.06, .07, .1, 8), skin); neck.position.y = 1.62; p.add(neck);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.13, 16, 12), skin); head.position.y = 1.78; head.scale.set(.9, 1.1, .95); p.add(head);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(.137, 16, 10, 0, Math.PI * 2, 0, Math.PI * .55), new THREE.MeshStandardMaterial({ color: [0x1c1410, 0x3b2a1e, 0x0f0f0f][i % 3] })); hair.position.y = 1.8; p.add(hair);
+    const limb = (len, r, mat, y, x) => { const piv = new THREE.Group(); piv.position.set(x, y, 0); const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), mat); m.position.y = -len / 2 - r; piv.add(m); p.add(piv); return piv; };
+    const legL = limb(.7, .08, pm, .95, -.1), legR = limb(.7, .08, pm, .95, .1);
+    for (const lg of [legL, legR]) { const f = new THREE.Mesh(new THREE.BoxGeometry(.12, .07, .26), shoe); f.position.set(0, -.92, .05); lg.add(f); }
+    const armL = limb(.5, .06, sh, 1.52, -.27), armR = limb(.5, .06, sh, 1.52, .27);
+    for (const ar of [armL, armR]) { const h = new THREE.Mesh(new THREE.SphereGeometry(.055, 8, 6), skin); h.position.y = -.68; ar.add(h); }
     p.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    const z = 12 + (i % 4) * 4, x0 = -32 + (i * 9) % 64; p.position.set(x0, .3, z); g.add(p);
-    movers.push({ o: p, kind: "walk", x0, z, span: 10 + (i % 5) * 4, speed: .25 + (i % 3) * .08, phase: i * 1.7 });
+    // Each person walks a loop around the plaza (an ellipse) at their own pace.
+    const rx = 14 + (i % 6) * 3, rz = 2 + (i % 3) * 1.4, cz = 13 + (i % 4) * 2;
+    p.position.set(0, .3, cz); g.add(p);
+    movers.push({ o: p, kind: "walk", rx, rz, cz, speed: (0.05 + (i % 5) * 0.012) * (i % 2 ? 1 : -1), phase: i * 0.9, legL, legR, armL, armR });
   }
   // The RTL logo turning slowly on the roof, and on the tower front.
   const logoTex = new THREE.TextureLoader().load("./rtl-logo.png"); logoTex.colorSpace = THREE.SRGBColorSpace;
@@ -468,7 +486,12 @@ export default function Building3D({ team, queue, awake, onTalk, onOpenChat, age
         if (m.kind === "spin") { m.o.rotation.y = t * 0.6; continue; }
         if (m.kind === "flag") { const a = m.o.geometry.attributes.position; for (let k = 0; k < a.count; k++) { const bx = m.base[k * 3]; a.array[k * 3 + 2] = Math.sin(bx * 1.6 + t * 4) * 0.18 * ((bx + 2.25) / 4.5); } a.needsUpdate = true; continue; }
         if (m.kind === "car") { m.o.position.x += m.d * m.speed * 0.016; if (m.o.position.x > 150) m.o.position.x = -150; if (m.o.position.x < -150) m.o.position.x = 150; }
-        else { const s2 = Math.sin(t * m.speed + m.phase); m.o.position.x = m.x0 + s2 * m.span; m.o.rotation.y = Math.cos(t * m.speed + m.phase) > 0 ? Math.PI / 2 : -Math.PI / 2; m.o.position.y = .3 + Math.abs(Math.sin(t * 6 + m.phase)) * .05; }
+        else if (m.kind === "walk") {
+          const a = t * m.speed + m.phase, x = Math.cos(a) * m.rx, z = m.cz + Math.sin(a) * m.rz;
+          const dx = -Math.sin(a) * m.rx * Math.sign(m.speed), dz = Math.cos(a) * m.rz * Math.sign(m.speed);
+          m.o.position.set(x, .3 + Math.abs(Math.sin(t * 7 + m.phase)) * .03, z); m.o.rotation.y = Math.atan2(dx, dz);
+          const sw = Math.sin(t * 7 + m.phase) * .55; m.legL.rotation.x = sw; m.legR.rotation.x = -sw; m.armL.rotation.x = -sw * .8; m.armR.rotation.x = sw * .8;
+        }
       }
       if (inside.g.visible && inside.ceoScreen && now - lastScreen > 110) { lastScreen = now; drawScreen(inside.ceoScreen, stateRef.current, t); }
       if (inside.g.visible && now - last > 33) {

@@ -449,6 +449,11 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="api">API key — pay per use</option>
           </select></label>
         <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">PC not logged in — run "Log in to Claude.bat"</Badge>}</p>
+        <label>Jobs at the same time
+          <select value={String(cc.parallelJobs ?? 3)} onChange={(e) => setCC({ parallelJobs: Number(e.target.value) }).then((ok) => ok && notify("Saved."))}>
+            <option value="1">1 — one after another</option><option value="2">2 at once</option><option value="3">3 at once (recommended)</option><option value="4">4 at once</option><option value="5">5 at once (fast PC only)</option>
+          </select></label>
+        <p className="muted small">Each job gets its own browser window with your sign-ins. A job that builds on another (e.g. "post the video Mariam made") waits for it automatically. More at once uses more of your Claude plan and your PC's memory.</p>
         <CostCompare cc={cc} setCC={setCC} notify={notify} />
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>

@@ -187,6 +187,7 @@ Rules you must follow:
 - Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
 - Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube (Studio), TikTok and LinkedIn (the RTL company page — he is admin): use their sites in the browser, already signed in.
 - Documents (business plans, proposals, letters, reports): write them properly as .docx (or .pdf / .pptx when asked) into ./outputs, using real facts about RTL from the Record Book (find_project) and what Shahnawaz said; never invent numbers — mark assumptions clearly.
+- Colleagues may be working at the same time as you, each in their own browser window — don't close other windows, and don't change something a running colleague is working on.
 - The team works together: recent work by your colleagues is listed below. If this job builds on one of them, use their result and files (files of the job you continue are in ./inputs). If part of the job belongs to a colleague, do your part and say in the report who should do the next step.
 Recent team work:
 ${(cc().queue || []).filter((x) => x.id !== q.id && x.status === "Done").slice(0, 8).map((x) => { const a = agentOfJob(x, cc().customAgents || []); return `- ${a?.name} (${a?.role}): ${String(x.text).slice(0, 120)} → ${String(x.result || "").slice(0, 200)}${x.outputs?.length ? ` [files: ${x.outputs.map((o) => o.name).join(", ")}]` : ""}`; }).join("\n") || "- none yet"}
@@ -209,7 +210,7 @@ function claudeEnv() {
   return !planLoggedIn() && cc().anthropicKey ? api() : plan();
 }
 
-async function runJob(q) {
+async function runJob(q, slot = 0) {
   const agent = agentOfJob(q, cc().customAgents || []);
   const ce = claudeEnv();
   if (ce.error) { await patchJob(q.id, { status: "Failed", result: ce.error }); return; }
@@ -256,7 +257,7 @@ async function runJob(q) {
       systemPrompt: { type: "preset", preset: "claude_code", append: `RTL team member: ${agent.role}. Inputs (if any) are in ./inputs.` },
       permissionMode: "acceptEdits",
       env: ce.env,
-      mcpServers: { owner, ...(cc().useBrowser !== false ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--user-data-dir", path.join(HERE, "browser-profile")] } } : {}) },
+      mcpServers: { owner, ...(cc().useBrowser !== false ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest", ...browserArgs(slot)] } } : {}) },
       canUseTool: async (name, input) => {
         if (name === "Bash" && RISKY.test(String(input.command || ""))) {
           const ok = await askOwner(q.id, `${agent.name} wants to run: ${String(input.command).slice(0, 160)}`);
@@ -303,8 +304,8 @@ How to talk:
 - When he gives clear work, pick the member whose job it is, say in one sentence what you'll do, and start it (action "job"). Write "job" as a clear English instruction for the developer, keeping every detail he gave (project names, URLs, wording).
 - If the work belongs to another member, say so and hand it to them (set "agent" to that member). If nobody in the roster does that kind of work, say nobody in the team does it yet and he can add a member for it in the Team page; no job.
 - Understand him like a person would: he mixes Urdu, Hindi and English, and the speech-to-text makes mistakes (wrong words, Urdu written in Hindi script or English, missing words). Work out the most likely meaning from the words, the alternatives, the conversation so far and the status. Never answer "I don't understand" — if it's still unclear, say what you think he means and ask one short yes/no question to confirm (action "none").
-- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. "Running" = working now; "Waiting for PC runner" = queued, not started yet (the PC does one job at a time). Never say someone is working on a job that is only waiting, never invent progress, never say something is done unless the status says Done.
-- When you start a job, say it is saved and the PC starts it next (or after the running job) — not that it is already being worked on.
+- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. "Running" = working now; "Waiting for PC runner" = queued, not started yet (the PC runs up to 3 jobs at once, each in its own browser; a job that builds on another waits for it). Never say someone is working on a job that is only waiting, never invent progress, never say something is done unless the status says Done.
+- When you start a job, say it is saved and the PC starts it in a moment (several people can work at once; if it builds on a colleague's unfinished job it starts after that one) — not that it is already done.
 - Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
 - Questions about what the team has or can do ("which Facebook pages do you have", "who handles this page", "which YouTube channels", "which Google accounts", "can you deploy on Vercel", "who uploads to YouTube"): answer straight from ACCOUNTS & ACCESS and the roster in the status — name the pages, channels, accounts and the member who does that work, and say plainly if something is not connected yet and how he can connect it.
 - If the answer needs a live look (is a file in Google Drive, what is on a YouTube channel, a site's current state, latest emails): start a short job for the right member to check and report back (e.g. "Check Google Drive (account …) for a file named … and report whether it exists and its link"), and tell him you've sent someone to look.
@@ -431,7 +432,7 @@ const sendPhone = async (o) => rbApi("/api/relay", { method: "POST", body: { box
 async function handleLogin(msg) {
   try {
     if (msg.type === "login-start") {
-      if (jobRunning) return sendPhone({ type: "login-error", sid: msg.sid, error: "A job is using the team browser right now — try again when it finishes." });
+      if (mainBusy) return sendPhone({ type: "login-error", sid: msg.sid, error: "A job is using the team browser right now — try again when it finishes." });
       await login?.end();
       if (healthRunning) await sendPhone({ type: "login-status", sid: msg.sid, text: "Your PC is finishing a connection check — about a minute…" }).catch(() => {});
       for (let i = 0; i < 120 && healthRunning; i++) await sleep(1000); // let a running connection check finish first
@@ -488,6 +489,7 @@ async function runHealth() {
     await maybeRestoreSessions();
     const h = await checkHealth({ book, cc: cc(), planLoggedIn, profileDir: path.join(HERE, "browser-profile"), log });
     const state = h.state; delete h.state;
+    if (state?.cookies?.length) try { fs.writeFileSync(SESSIONS_FILE, JSON.stringify(state), { mode: 0o600 }); } catch {}
     await mutate((b) => { (b.settings.commandCenter ||= {}).health = h; });
     await saveSessions(state).catch((e) => log("   couldn't save sign-ins:", e.message));
     const bad = Object.entries(h.items).filter(([, v]) => v.ok === false).map(([k]) => k);
@@ -497,7 +499,33 @@ async function runHealth() {
 }
 let healthDone = false;
 
-// Main loop: one job at a time, oldest first. Heartbeat so the phone can show "PC online".
+// ── Team work in parallel ─────────────────────────────────────────────────────────────────────────────
+// Up to N jobs run at the same time (Settings → "Jobs at the same time", default 3), each with its own browser:
+// the first uses the team browser itself; the others open their own window that starts with the same sign-ins
+// (copied from the last connection check). A job that continues a colleague's job waits until that one is done.
+const SESSIONS_FILE = path.join(HERE, "sessions.local.json");
+function browserArgs(slot) {
+  if (slot === 0) return ["--user-data-dir", path.join(HERE, "browser-profile")];
+  return fs.existsSync(SESSIONS_FILE) ? ["--isolated", "--storage-state", SESSIONS_FILE] : ["--isolated"];
+}
+const running = new Map(); // job id → slot
+let mainBusy = false;
+function startJobs() {
+  const max = Math.max(1, Math.min(5, Number(cc().parallelJobs ?? 3)));
+  const all = cc().queue || [];
+  const ready = [...all].reverse().filter((x) => x.status === "Waiting for PC runner" && !running.has(x.id) &&
+    (!x.continues || all.find((y) => y.id === x.continues)?.status === "Done" || !all.find((y) => y.id === x.continues)));
+  for (const q of ready) {
+    if (running.size >= max) break;
+    const slot = !mainBusy && !login?.alive && !healthRunning ? 0 : 1 + running.size;
+    if (slot === 0) mainBusy = true;
+    running.set(q.id, slot); jobRunning = true;
+    log(`▶ starting in ${slot === 0 ? "the team browser" : `its own browser window (#${slot + 1})`} — ${running.size} job(s) running`);
+    runJob(q, slot).catch((e) => log("⚠ job:", e.message)).finally(() => { running.delete(q.id); if (slot === 0) mainBusy = false; jobRunning = running.size > 0; });
+  }
+}
+
+// Main loop: jobs start in parallel (see above), oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
 async function beat() {
   await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; });
@@ -560,7 +588,7 @@ for (;;) {
     active = true;
     if (Date.now() - lastBeat > 120000) await beat();
     const hr = cc().healthRequest, ha = cc().health?.at;
-    if (!login?.alive && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
+    if (!login?.alive && !mainBusy && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
     // A yes / no given after the runner restarted (or on another PC): pick the job up again instead of leaving it stuck.
     for (const q of cc().queue || []) {
       if (q.status === "Needs your yes" && q.approval?.answer && !waitingAsk.has(q.id)) {
@@ -568,9 +596,8 @@ for (;;) {
         else await patchJob(q.id, { status: "Cancelled", result: "You said no — nothing was done.", question: null });
       }
     }
-    const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
-    if (next && !login?.alive) { jobRunning = true; try { await runJob(next); } finally { jobRunning = false; } }
-    else if (!login?.alive) {
+    startJobs();
+    if (!running.size && !login?.alive) {
       const every = Number(cc().autoSyncHours ?? 3) * 3600000, last = Date.parse(book.settings.sync?.lastRun || 0) || 0;
       const sr = cc().syncRequest, sd = cc().syncDone;
       if (sr && (!sd || sr > sd)) await autoSync("asked from the app");
@@ -579,5 +606,5 @@ for (;;) {
   } catch (e) {
     if (e.status === 401) { log("Session ended — unlocking again."); await relock(); } else log("⚠", e.message);
   }
-  await sleep(15000);
+  await sleep(running.size ? 5000 : 8000);
 }

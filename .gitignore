@@ -10,3 +10,4 @@ data/
 *inventory*.json
 rtl-record-book-backup-*.json
 .DS_Store
+runner/sessions.local.json
