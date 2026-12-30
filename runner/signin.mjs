@@ -5,13 +5,39 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import fs from "node:fs";
+import { execSync } from "node:child_process";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const profile = path.join(HERE, "browser-profile");
 const opts = { headless: false, viewport: null, ignoreDefaultArgs: ["--enable-automation"], args: ["--disable-blink-features=AutomationControlled", "--start-maximized"] };
+// The team's browser can only be open once. Close any copy left open by the runner (only browsers using the
+// team profile — your own Chrome is not touched) and clear a stale lock, then open it.
+function freeProfile() {
+  if (process.platform === "win32") {
+    try {
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${profile.replace(/'/g, "''")}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+      execSync(`powershell -NoProfile -Command "${ps.replace(/"/g, '\\"')}"`, { stdio: "ignore" });
+    } catch {}
+  }
+  for (const f of ["SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile"]) { try { fs.rmSync(path.join(profile, f), { force: true }); } catch {} }
+}
+async function open() {
+  try { return await chromium.launchPersistentContext(profile, { ...opts, channel: "chrome" }); }
+  catch { return await chromium.launchPersistentContext(profile, opts); }
+}
 let ctx;
-try { ctx = await chromium.launchPersistentContext(profile, { ...opts, channel: "chrome" }); }
-catch { ctx = await chromium.launchPersistentContext(profile, opts); }
+try { ctx = await open(); }
+catch {
+  console.log("The team browser was still open — closing it and trying again…");
+  freeProfile(); await new Promise((r) => setTimeout(r, 3000));
+  try { ctx = await open(); }
+  catch (e) {
+    console.log("\nCouldn't open the team browser. Close the RTL Runner window, wait 10 seconds and run this again.");
+    console.log("(If it still fails, restart the PC once — a hidden browser is holding the profile.)\n", e.message.split("\n")[0]);
+    process.exit(1);
+  }
+}
 // Every site the team uses, each in its own tab: sign in once on each (you type passwords and codes yourself).
 const pages = [
   "https://accounts.google.com/AddSession",       // Google (add each of your Google accounts here)
