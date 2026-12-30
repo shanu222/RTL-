@@ -50,6 +50,13 @@ export default function App() {
   const notify = useCallback((m) => { setToast(m); setTimeout(() => setToast((t) => (t === m ? "" : t)), 3500); }, []);
   useEffect(() => { const f = (e) => notify(e.detail); window.addEventListener("cc-toast", f); return () => window.removeEventListener("cc-toast", f); }, [notify]);
 
+  // Shut down: stop listening and speaking, close the app fully so it uses no battery (phone); on the web, lock.
+  const shutdown = useCallback(async () => {
+    setVoice(false);
+    try { const v = await import("./voice.js"); await v.stopListening(); v.stopSpeaking(); v.stopRecording?.(); } catch {}
+    if (Capacitor.isNativePlatform()) { try { await CapApp.exitApp(); return; } catch {} }
+    try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home");
+  }, []);
   const lock = useCallback(async (msg) => { try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home"); if (msg) notify(msg); }, [notify]);
 
   // Lock when the app goes to the background and after inactivity: the decrypted copy never stays in memory.
@@ -140,13 +147,14 @@ export default function App() {
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
-        context={context} requestCheck={requestCheck} requestSync={() => setCC({ syncRequest: new Date().toISOString() })} approveJob={async (id, ans) => {
+        context={context} requestCheck={requestCheck} onShutdown={shutdown} requestSync={() => setCC({ syncRequest: new Date().toISOString() })} approveJob={async (id, ans) => {
           const q = (bookRef.current.settings.commandCenter?.queue || []).find((x) => x.status === "Needs your yes" && String(x.id).startsWith(String(id || "").replace("#", "")));
           if (!q) return "none";
           if (/\b(pay|payment|purchase|buy|charge|card|transfer money|delete permanently|permanently delete|drop table)\b/i.test(q.question || "") && ans === "yes") return "tap";
           return (await setCC((c) => ({ queue: (c.queue || []).map((x) => (x.id === q.id ? { ...x, approval: { answer: ans === "yes" ? "yes" : "no", at: new Date().toISOString(), by: "voice" } } : x)) }))) ? "ok" : "fail";
         }} addChannel={(ch) => setCC((c) => ({ youtubeChannels: [...new Set([...(c.youtubeChannels || []), String(ch).trim()])].filter(Boolean) }))} />
-      <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
+      <header className="top"><div className="brand"><img className="brand-logo" src="./rtl-logo.png" alt="" /><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div></div>
+        <div className="actions"><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
@@ -172,7 +180,7 @@ function Setup({ onSave }) {
   const ok = /^https:\/\/[\w.-]+(:\d+)?\/?$/.test(u.trim());
   return (
     <div className="center"><div className="card lockcard">
-      <div className="logo">◆</div><h1>RTL Command Center</h1>
+      <div className="logo rtl-logo"><img className="logo-img" src="./rtl-logo.png" alt="RTL — Resilience Technologies Labs" /></div><h1>RTL Command Center</h1>
       <p className="muted">Enter your Record Book server address (the Railway link). Only this address is saved on the phone.</p>
       <input value={u} onChange={(e) => setU(e.target.value)} placeholder="https://your-record-book.up.railway.app" autoCapitalize="off" autoCorrect="off" inputMode="url" />
       <button className="primary" disabled={!ok} onClick={() => onSave(u.trim().replace(/\/$/, ""))}>Save</button>
@@ -211,7 +219,7 @@ function Lock({ server, onOpen, onChangeServer }) {
     <div className="space">
       <div className="stars s1" /><div className="stars s2" /><div className="stars s3" />
       <form className="gate" onSubmit={(e) => { e.preventDefault(); open(user.trim(), code); }} autoComplete="off">
-        <div className="orbit"><span className="o1" /><span className="o2" /><span className="o3" /><div className="logo big">◆</div></div>
+        <div className="orbit"><span className="o1" /><span className="o2" /><span className="o3" /><div className="logo big rtl-logo"><img className="logo-img" src="./rtl-logo.png" alt="RTL — Resilience Technologies Labs" /></div></div>
         <h1 className="gate-title">RTL COMMAND CENTER</h1>
         <p className="gate-sub">{editUser ? "Secure access · first time on this phone" : `Secure access · ${saved}`}</p>
         {bio && !busy && <button type="button" className="bio-btn" onClick={useBio}><span>◉</span>Unlock with phone lock</button>}

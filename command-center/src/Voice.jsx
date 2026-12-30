@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { lastAlternatives, listenCloud, stopRecording, listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
+import { isShutdown, lastAlternatives, listenCloud, stopRecording, listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
 import { checkScope, agentOfJob } from "./team.js";
 import { Desk } from "./Desk.jsx";
 import { Capacitor } from "@capacitor/core";
@@ -19,7 +19,7 @@ export function Intro({ team, onDone, greet }) {
   const faces = team.filter((a) => a.lead).concat(team.filter((a) => !a.lead)).slice(0, 9);
   return (
     <div className="intro" onClick={onDone} role="status" aria-label="Opening Command Center">
-      <div className="intro-core"><span className="ring r1" /><span className="ring r2" /><div className="logo big">◆</div></div>
+      <div className="intro-core"><span className="ring r1" /><span className="ring r2" /><div className="logo big rtl-logo"><img className="logo-img" src="./rtl-logo.png" alt="RTL — Resilience Technologies Labs" /></div></div>
       <h1 className="intro-title">RTL Command Center</h1>
       <p className="intro-sub">{team.length} team members coming online</p>
       <div className="intro-faces">{faces.map((a, i) => <span key={a.id} className="face" style={{ "--c": a.color, "--d": `${0.9 + i * 0.09}s` }}>{a.name[0]}</span>)}</div>
@@ -27,7 +27,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob, onShutdown }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -122,6 +122,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       if (t === null) return;
       if (!t.trim()) { if (++quiet >= 6) { setSaid(urdu ? "میں یہیں ہوں — بات کرنی ہو تو مائیک دبائیں۔" : "I'm here — tap the mic to talk."); return; } continue; }
       quiet = 0;
+      if (await shutdownIf(t.trim())) return;
       if (await goPlace(t.trim())) continue;
       let more;
       // Always ask Claude on the PC first (the heartbeat on this phone can be a few minutes old); simple replies only if it doesn't answer.
@@ -134,6 +135,11 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     }
   }
   // "Take me to the web department / to Bilal / my office" — walks you there in the 3D building (web version).
+  async function shutdownIf(t) {
+    if (!onShutdown || !isShutdown(t)) return false;
+    await say(urdu ? "ٹھیک ہے، ایپ بند کر رہا ہوں۔ اللہ حافظ۔" : "Okay, shutting down. Goodbye.", urdu ? "ठीक है, ऐप बंद कर रहा हूँ। अल्लाह हाफ़िज़।" : null);
+    onShutdown(); return true;
+  }
   async function goPlace(t) {
     const pl = WEB && placeFrom(t, team, findAgent);
     if (!pl) return false;
@@ -148,6 +154,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     const t = typed.trim(); if (!t || phase === "thinking") return;
     setTyped(""); st.current.paused = true; await stopListening(); stopRecording(); stopSpeaking();
     add({ me: true, text: t });
+    if (await shutdownIf(t)) return;
     if (await goPlace(t)) return;
     try { await brain(t, online.current ? 60000 : 15000, "chat"); online.current = true; }
     catch { online.current = false; setPhase("idle"); await act(t); }

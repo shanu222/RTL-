@@ -163,3 +163,6 @@ export async function listenCloud(apiKey, { onLevel } = {}) {
   lastAlternatives = [];
   return (j.text || "").trim();
 }
+
+// "Shut down" / "بند ہو جاؤ" / "शटडाउन" — closes the app.
+export const isShutdown = (t) => /\b(shut ?down|close the app|app band|band ho ?ja(o|ao)?)\b|شٹ ?ڈاؤن|بند ہو جا|ایپ بند|शट ?डाउन|बंद हो जा|ऐप बंद/i.test(String(t || ""));

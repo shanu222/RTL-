@@ -46,7 +46,13 @@ if (cfg.host && cfg.host !== HOST_ID) {
 cfg.runnerId ||= crypto.randomUUID();
 if (cfg.host !== HOST_ID) cfg.runnerId = crypto.randomUUID();
 if (!cfg.user) { cfg.user = await ask("Record Book username: "); }
-fs.writeFileSync(CONFIG, JSON.stringify({ server: cfg.server, user: cfg.user, host: HOST_ID, runnerId: cfg.runnerId }, null, 2));
+fs.writeFileSync(CONFIG, JSON.stringify({ server: cfg.server, user: cfg.user, host: HOST_ID, runnerId: cfg.runnerId, googleAccounts: cfg.googleAccounts || [] }, null, 2));
+// Remember the Google accounts listed on the Connect page, so "Sign in to websites" opens a sign-in tab for each.
+function rememberGoogleAccounts() {
+  try { const list = (book?.settings?.commandCenter?.googleAccounts || []).filter(Boolean);
+    const cur = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+    if (JSON.stringify(cur.googleAccounts || []) !== JSON.stringify(list)) fs.writeFileSync(CONFIG, JSON.stringify({ ...cur, googleAccounts: list }, null, 2)); } catch {}
+}
 const TAKEOVER = process.argv.includes("--takeover");
 globalThis.RTL_API_BASE = cfg.server;
 
@@ -541,6 +547,7 @@ async function autoSync(reason) {
 for (;;) {
   try {
     book = await vault.reload();
+    rememberGoogleAccounts();
     // Only one PC works at a time. If another PC's runner is alive, wait; take over when it goes quiet
     // (turned off) — or straight away when started with "Make this PC the main runner.bat".
     if (!takeover && !isLeader()) {

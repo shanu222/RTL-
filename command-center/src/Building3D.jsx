@@ -67,6 +67,16 @@ const codeTex = (accent) => canvasTex(256, 160, (g, w, h) => {
 });
 const skyTex = () => canvasTex(16, 512, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#020617"); gr.addColorStop(.55, "#0b2340"); gr.addColorStop(.8, "#164e63"); gr.addColorStop(1, "#f59e0b"); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
 
+// Pakistan flag: white band at the hoist, dark green field with a white crescent and star.
+function drawFlag(x, X, Y, W, H) {
+  x.fillStyle = "#ffffff"; x.fillRect(X, Y, W * 0.25, H); x.fillStyle = "#01411c"; x.fillRect(X + W * 0.25, Y, W * 0.75, H);
+  const cx = X + W * 0.625, cy = Y + H / 2, r = H * 0.3;
+  x.fillStyle = "#ffffff"; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#01411c"; x.beginPath(); x.arc(cx + r * 0.32, cy - r * 0.22, r * 0.86, 0, Math.PI * 2); x.fill();
+  const sx = cx + r * 0.55, sy = cy - r * 0.45, R = r * 0.32; x.fillStyle = "#ffffff"; x.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5 + 0.35, rr = i % 2 ? R * 0.42 : R; x.lineTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); } x.closePath(); x.fill();
+}
+const LOGO = typeof Image !== "undefined" ? Object.assign(new Image(), { src: "./rtl-logo.png" }) : null;
 const SKIN_EXT = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 function buildExterior() {
   const g = new THREE.Group();
@@ -101,7 +111,7 @@ function buildExterior() {
   crown.position.set(0, 68.5, -8); g.add(crown);
   const sign = textSprite("RTL  ·  RESILIENCE TECHNOLOGIES LABS", { color: "#2dd4bf", bg: "rgba(0,0,0,0)", border: "rgba(0,0,0,0)", size: 64 });
   sign.scale.multiplyScalar(1.6); sign.position.set(0, 68.5, 2.4); g.add(sign);
-  const door = textSprite("RTL HQ", { color: "#ffffff", bg: "rgba(13,148,136,.9)", border: "#2dd4bf", size: 54 }); door.scale.multiplyScalar(2); door.position.set(0, 7.9, 12.6); g.add(door);
+  const door = textSprite("RTL HEADQUARTERS", { color: "#ffffff", bg: "rgba(6,26,43,.92)", border: "#2dd4bf", size: 60 }); door.scale.multiplyScalar(2.2); door.position.set(0, 8.2, 12.6); g.add(door);
   // Side towers, trees and lamps.
   [[-34, 22, -18, 5], [34, 28, -20, 9], [-52, 16, -36, 11], [55, 18, -40, 13]].forEach(([x, h, z, s]) => {
     const m = glass(windowsTexture(10, Math.round(h / 2.2), s)); const b = new THREE.Mesh(new THREE.BoxGeometry(14, h, 14), m); b.position.set(x, h / 2, z); g.add(b);
@@ -118,15 +128,21 @@ function buildExterior() {
     x.fillText("RESILIENCE TECHNOLOGIES LABS", 1024, 132); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const facade = new THREE.Mesh(new THREE.PlaneGeometry(25, 3.1), new THREE.MeshBasicMaterial({ map: letters, transparent: true, toneMapped: false }));
   facade.position.set(0, 63.5, 1.25); g.add(facade);
-  const board = (() => { const c = document.createElement("canvas"); c.width = 1600; c.height = 800; const x = c.getContext("2d");
-    const gr = x.createLinearGradient(0, 0, 1600, 800); gr.addColorStop(0, "#0f766e"); gr.addColorStop(.55, "#0e7490"); gr.addColorStop(1, "#1e3a8a"); x.fillStyle = gr; x.fillRect(0, 0, 1600, 800);
-    x.fillStyle = "rgba(255,255,255,.08)"; for (let i = 0; i < 14; i++) { x.beginPath(); x.arc(1300, 150, 60 + i * 55, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = "rgba(255,255,255,.08)"; x.stroke(); }
-    x.fillStyle = "#fff"; x.font = "900 120px system-ui, sans-serif"; x.fillText("RTL", 80, 200);
-    x.font = "800 70px system-ui, sans-serif"; x.fillText("Resilience Technologies Labs", 80, 310);
-    x.font = "700 92px system-ui, sans-serif"; x.fillStyle = "#fde68a"; x.fillText("Partner with us.", 80, 470);
-    x.font = "500 52px system-ui, sans-serif"; x.fillStyle = "#e0f2fe"; x.fillText("Web · Apps · AI · Video · Engineering", 80, 570);
-    x.font = "600 48px system-ui, sans-serif"; x.fillStyle = "#fff"; x.fillText("sustainablesolution360.com", 80, 700);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const boardCanvas = document.createElement("canvas"); boardCanvas.width = 1600; boardCanvas.height = 800;
+  const board = new THREE.CanvasTexture(boardCanvas); board.colorSpace = THREE.SRGBColorSpace;
+  const paintBoard = () => { const x = boardCanvas.getContext("2d");
+    const gr = x.createLinearGradient(0, 0, 1600, 800); gr.addColorStop(0, "#061a2b"); gr.addColorStop(.6, "#0b3a52"); gr.addColorStop(1, "#0f766e"); x.fillStyle = gr; x.fillRect(0, 0, 1600, 800);
+    for (let i = 0; i < 12; i++) { x.beginPath(); x.arc(1350, 160, 60 + i * 60, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = "rgba(45,212,191,.10)"; x.stroke(); }
+    if (LOGO?.complete && LOGO.naturalWidth) x.drawImage(LOGO, 70, 60, 300, 300);
+    x.fillStyle = "#fff"; x.font = "900 86px system-ui, sans-serif"; x.fillText("Resilience", 410, 160); x.fillText("Technologies Labs", 410, 260);
+    x.font = "800 88px system-ui, sans-serif"; x.fillStyle = "#fde68a"; x.fillText("Build with us.", 410, 390);
+    x.font = "500 48px system-ui, sans-serif"; x.fillStyle = "#e0f2fe"; x.fillText("Web · Apps · AI · Video · Engineering", 80, 500);
+    x.fillStyle = "rgba(255,255,255,.12)"; x.fillRect(70, 560, 1460, 110);
+    x.font = "700 46px system-ui, sans-serif"; x.fillStyle = "#ffffff"; x.fillText("Registered with SECP  ·  PSEB  ·  D-U-N-S", 110, 630);
+    drawFlag(x, 1290, 575, 200, 80);
+    x.font = "600 44px system-ui, sans-serif"; x.fillStyle = "#2dd4bf"; x.fillText("sustainablesolution360.com  ·  Islamabad, Pakistan", 80, 750);
+    board.needsUpdate = true; };
+  paintBoard(); if (LOGO && !LOGO.complete) LOGO.addEventListener("load", paintBoard, { once: true });
   const bb = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), new THREE.MeshBasicMaterial({ map: board, toneMapped: false }));
   bb.position.set(-21, 16, 6.2); bb.rotation.y = .25; g.add(bb);
   const bbFrame = new THREE.Mesh(new THREE.BoxGeometry(18.6, 9.6, .4), new THREE.MeshStandardMaterial({ color: 0x111827, metalness: .7 })); bbFrame.position.set(-21, 16, 5.95); bbFrame.rotation.y = .25; g.add(bbFrame);
@@ -161,6 +177,19 @@ function buildExterior() {
     const z = 12 + (i % 4) * 4, x0 = -32 + (i * 9) % 64; p.position.set(x0, .3, z); g.add(p);
     movers.push({ o: p, kind: "walk", x0, z, span: 10 + (i % 5) * 4, speed: .25 + (i % 3) * .08, phase: i * 1.7 });
   }
+  // The RTL logo turning slowly on the roof, and on the tower front.
+  const logoTex = new THREE.TextureLoader().load("./rtl-logo.png"); logoTex.colorSpace = THREE.SRGBColorSpace;
+  const logoMat = new THREE.MeshBasicMaterial({ map: logoTex, transparent: true, side: THREE.DoubleSide, toneMapped: false });
+  const roofLogo = new THREE.Mesh(new THREE.CircleGeometry(4.5, 48), logoMat); roofLogo.position.set(0, 76, -8); g.add(roofLogo);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, 6), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: .8 })); mast.position.set(0, 72, -8); g.add(mast);
+  const frontLogo = new THREE.Mesh(new THREE.CircleGeometry(3.6, 48), logoMat); frontLogo.position.set(0, 57.5, 1.3); g.add(frontLogo);
+  movers.push({ o: roofLogo, kind: "spin" });
+  // Pakistan flag on a pole by the entrance.
+  const fc = document.createElement("canvas"); fc.width = 600; fc.height = 400; drawFlag(fc.getContext("2d"), 0, 0, 600, 400);
+  const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
+  const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(.12, .15, 14), new THREE.MeshStandardMaterial({ color: 0xe5e7eb, metalness: .8, roughness: .3 })); flagPole.position.set(14, 7, 14); g.add(flagPole);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 3, 12, 1), new THREE.MeshStandardMaterial({ map: ft, side: THREE.DoubleSide, roughness: .8 })); flag.position.set(16.3, 12.4, 14); g.add(flag);
+  movers.push({ o: flag, kind: "flag", base: flag.geometry.attributes.position.array.slice() });
   g.userData.movers = movers;
   return g;
 }
@@ -327,6 +356,7 @@ function drawScreen(scr, st, t) {
   g.fillText(st.who || "Your team", cx, cy + 230); g.font = "26px system-ui, sans-serif"; g.fillStyle = "#94a3b8";
   g.fillText(listening ? "Listening…" : thinking ? "Thinking…" : talking ? "Speaking…" : "Tap Talk to speak", cx, cy + 268); g.textAlign = "left";
   // Live conversation
+  if (LOGO?.complete && LOGO.naturalWidth) g.drawImage(LOGO, 1170, 20, 90, 90);
   g.fillStyle = "#2dd4bf"; g.font = "800 30px system-ui, sans-serif"; g.fillText("RTL COMMAND CENTER — LIVE", 470, 60);
   let y = 110; g.font = "26px system-ui, sans-serif";
   const msgs = (st.log || []).slice(-6);
@@ -435,6 +465,8 @@ export default function Building3D({ team, queue, awake, onTalk, onOpenChat, age
         if (k >= 1) { const d = fly.done; fly = null; d?.(); }
       }
       if (outside.visible) for (const m of outside.userData.movers || []) {
+        if (m.kind === "spin") { m.o.rotation.y = t * 0.6; continue; }
+        if (m.kind === "flag") { const a = m.o.geometry.attributes.position; for (let k = 0; k < a.count; k++) { const bx = m.base[k * 3]; a.array[k * 3 + 2] = Math.sin(bx * 1.6 + t * 4) * 0.18 * ((bx + 2.25) / 4.5); } a.needsUpdate = true; continue; }
         if (m.kind === "car") { m.o.position.x += m.d * m.speed * 0.016; if (m.o.position.x > 150) m.o.position.x = -150; if (m.o.position.x < -150) m.o.position.x = 150; }
         else { const s2 = Math.sin(t * m.speed + m.phase); m.o.position.x = m.x0 + s2 * m.span; m.o.rotation.y = Math.cos(t * m.speed + m.phase) > 0 ? Math.PI / 2 : -Math.PI / 2; m.o.position.y = .3 + Math.abs(Math.sin(t * 6 + m.phase)) * .05; }
       }

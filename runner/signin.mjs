@@ -59,11 +59,18 @@ const pages = [
   "https://github.com/login",                     // GitHub (the team also has the token)
   "https://eservices.secp.gov.pk/",               // SECP
 ];
+// One "add account" tab for every Google account listed on the Connect page (no signing out in between).
+try {
+  const cfg = JSON.parse(fs.readFileSync(path.join(HERE, "config.json"), "utf8"));
+  const extra = (cfg.googleAccounts || []).map((e) => `https://accounts.google.com/AddSession?Email=${encodeURIComponent(e)}&continue=https://myaccount.google.com/`);
+  if (extra.length) pages.splice(0, 1, ...extra);
+} catch {}
 const first = ctx.pages()[0] || await ctx.newPage();
 await first.goto(pages[0]).catch(() => {});
 for (const u of pages.slice(1)) { const p = await ctx.newPage(); p.goto(u, { timeout: 30000 }).catch(() => {}); }
 console.log(`Opened ${pages.length} tabs. Sign in on each one (skip any you don't use).`);
-console.log("For more Google accounts, open accounts.google.com/AddSession again in a new tab.");
+console.log("Google: one tab per account you listed on the Connect page — sign in on each; no need to sign out of the others.");
+console.log("For another Google account later: click your picture (top right) → Add another account.");
 console.log("Sites blocked on this network (e.g. Facebook, LinkedIn) need your VPN — or sign in from the phone app.");
 console.log("Close the browser window when you're done.");
 await new Promise((r) => ctx.on("close", r));
