@@ -6,6 +6,7 @@ import { fixGuide } from "@rb/fixguide.js";
 import { uploadFile, downloadFile, formatSize } from "@rb/files.js";
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { SERVER_KEY, USER_KEY, getServer, getUser } from "./boot.js";
 
 const SEV_TONE = { Critical: "danger", High: "danger", Medium: "warn", Low: "info", Info: "neutral" };
@@ -447,6 +448,18 @@ function Avatar({ a, state = "asleep", big }) {
   return <span className={`avatar ${state} ${big ? "big" : ""}`} style={{ "--c": a.color }}>{a.name[0]}<i /></span>;
 }
 
+// Share a file a team member made straight into Instagram, Facebook, WhatsApp, YouTube… from the phone
+// (useful when those sites are blocked on the PC's network).
+async function shareOutput(m) {
+  try {
+    window.dispatchEvent(new CustomEvent("cc-toast", { detail: `Preparing ${m.name}…` }));
+    const blob = await downloadFile(m);
+    const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(blob); });
+    const w = await Filesystem.writeFile({ path: `share/${m.name}`, data: b64, directory: Directory.Cache, recursive: true });
+    await Share.share({ title: m.name, files: [w.uri], dialogTitle: "Post or send with…" });
+  } catch (e) { if (!/cancel/i.test(e.message || "")) window.dispatchEvent(new CustomEvent("cc-toast", { detail: e.message || "Couldn't share the file." })); }
+}
+
 // Download a file a team member made: decrypted on the phone, saved to Downloads/RTL Command Center.
 async function saveOutput(m) {
   try {
@@ -520,7 +533,9 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
             <span className="dot" /><span className="t">{c.text}</span><span className="s">{c.status === "Waiting for PC runner" ? "In line" : c.status}</span>
             {open === c.id && <span className="more">
               {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}
-              {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>)}</span>}
+              {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="out-row">
+                <span className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>
+                {Capacitor.isNativePlatform() && <span className="link" onClick={(e) => { e.stopPropagation(); shareOutput(o); }}>↗ Post / share</span>}</span>)}</span>}
               <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
               {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC({ queue: items.filter((x) => x.id !== c.id) }); }}>Remove</span>}
             </span>}

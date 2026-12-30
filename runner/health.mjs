@@ -93,16 +93,36 @@ async function sites(profileDir, log) {
           if (emails.length) detail = `Signed in: ${emails.join(", ")}`;
         }
         out[id] = { ok, detail };
-      } catch (e) { out[id] = { ok: null, detail: `Couldn't check: ${e.message.split("\n")[0].slice(0, 80)}` }; }
+      } catch (e) {
+        const m = e.message || "";
+        out[id] = /net::ERR_(CONNECTION|NAME|ADDRESS|TIMED_OUT|BLOCKED|TUNNEL|PROXY|CERT)|ERR_CONNECTION_CLOSED|Timeout/i.test(m)
+          ? { ok: false, blocked: true, detail: "Can't reach this site from this PC's network (blocked or down). Use the phone for it, or a PC on another network." }
+          : { ok: null, detail: `Couldn't check: ${m.split("\n")[0].slice(0, 80)}` };
+      }
       log?.(`   ${out[id].ok ? "✓" : out[id].ok === false ? "✗" : "?"} ${id}`);
     }
+    // Signed-in sessions (cookies) — saved encrypted in the vault so another PC can start already signed in.
+    try { out.__state = await ctx.storageState(); } catch {}
   } finally { await ctx.close().catch(() => {}); }
   return out;
+}
+
+// On a new PC: put the saved sessions into this PC's (empty) team-browser profile.
+export async function restoreSessions(profileDir, state, log) {
+  const { chromium } = await import("playwright");
+  const opts = { headless: true, ignoreDefaultArgs: ["--enable-automation"], args: ["--disable-blink-features=AutomationControlled"] };
+  let ctx;
+  try { ctx = await chromium.launchPersistentContext(profileDir, { ...opts, channel: "chrome" }); } catch { ctx = await chromium.launchPersistentContext(profileDir, opts); }
+  try {
+    await ctx.addCookies((state.cookies || []).filter((c) => !c.expires || c.expires < 0 || c.expires * 1000 > Date.now()));
+    log?.(`   restored ${state.cookies?.length || 0} saved sign-in cookies`);
+  } finally { await ctx.close().catch(() => {}); }
 }
 
 export async function checkHealth({ book, cc, planLoggedIn, profileDir, log }) {
   const sync = book.settings.sync || {};
   const t = await tokens(sync, cc, planLoggedIn);
   const s = await sites(profileDir, log);
-  return { at: new Date().toISOString(), items: { ...t, ...s } };
+  const state = s.__state; delete s.__state;
+  return { at: new Date().toISOString(), items: { ...t, ...s }, state };
 }

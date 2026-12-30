@@ -243,3 +243,4 @@ button.busy::after { content: ""; position: absolute; left: 50%; top: 50%; width
 .rl-type { display: flex; gap: 6px; } .rl-type input { flex: 1; min-width: 0; }
 .rl-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .signin-btn { margin: 4px 6px 0 0; }
+.out-row { display: flex; gap: 14px; flex-wrap: wrap; }

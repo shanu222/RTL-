@@ -150,6 +150,7 @@ Rules you must follow:
 - Work only inside this job folder and in the repos/projects this job is about. Tokens are in the environment: GH_TOKEN (GitHub), VERCEL_TOKEN, RAILWAY_API_TOKEN, CLOUDFLARE_API_TOKEN, NAMECHEAP_API_USER/KEY, RESEND_API_KEY (when set).
 - To find a project's repo, hosting and links, or code Shahnawaz uploaded (zips), use the find_project and get_project_file tools first. Clone repos with gh into this job folder. Use gh / vercel / railway CLIs or their HTTP APIs with these. Never print them.
 - For websites (Play Console, Meta Business Suite, Gmail, SECP, Canva, Google Flow and other Google tools) use the browser tools; Shahnawaz signs in there himself (with "Sign in to websites" on the PC). If a site needs a sign-in, ask_owner to sign in on the PC and wait.
+- If a website (Facebook, Instagram…) can't be reached from this PC's network, don't try to get around the block. Finish the file, put it in ./outputs with a ready caption in a .txt next to it, and tell him: he can post it from his phone with "Post / share" in the app.
 - Google accounts: Shahnawaz has signed several of his own Google accounts into this browser${(cc().googleAccounts || []).length ? ` (${cc().googleAccounts.join(", ")})` : ""}. When the job names an account, switch to exactly that account with Google's account chooser (or ?authuser=<email>) and use only it; if none is named, use the first one and say which. Never hop between accounts to get around a tool's usage limits — if an account runs out of credits, stop and tell him.
 - BEFORE any purchase or payment, publishing or posting anything public, submitting to Google Play, sending an email or message, deleting a repo/project/data, making a repo private/public, or force-pushing: call the ask_owner tool with a clear one-line question (include prices). Do it only if the answer is yes.
 - Never change things that can break a live website or a Play app unless the job asks for it; test builds before pushing.
@@ -389,14 +390,38 @@ voiceLoop();
 log(planLoggedIn() ? "Claude: using your Claude plan login on this PC (no extra bill)." : cc().anthropicKey ? "Claude: using the API key from the app (pay per use)." : "Claude: using your Claude plan (if a job says \"not logged in\", double-click \"Log in to Claude.bat\" once).");
 
 // Connection check (tokens + website sign-ins), on start and whenever the app asks for it.
-const { checkHealth } = await import("./health.mjs");
+const { checkHealth, restoreSessions } = await import("./health.mjs");
+// Website sign-ins move with you: after each check the team browser's sessions are saved (encrypted with your
+// vault key) to your Record Book storage; a new PC with an empty profile loads them before its first check.
+async function saveSessions(state) {
+  if (!state?.cookies?.length) return;
+  const json = JSON.stringify(state), hash = crypto.createHash("sha256").update(json).digest("hex").slice(0, 16);
+  if (cc().browserSessions?.hash === hash) return;
+  const meta = await uploadFile(new File([json], "browser-sessions.json"));
+  const old = cc().browserSessions?.meta;
+  await mutate((b) => { (b.settings.commandCenter ||= {}).browserSessions = { meta, hash, at: new Date().toISOString(), host: os.hostname() }; });
+  if (old) { const { deleteFile } = await import("./rb/files.js"); deleteFile(old).catch(() => {}); }
+  log("   sign-ins saved to your vault (another PC can use them)");
+}
+async function maybeRestoreSessions() {
+  const prof = path.join(HERE, "browser-profile"), bs = cc().browserSessions;
+  if (!bs?.meta || (fs.existsSync(prof) && fs.readdirSync(prof).length)) return;
+  try {
+    log(`🔑 New PC: loading your saved sign-ins (from ${bs.host || "another PC"})…`);
+    const blob = await downloadFile(bs.meta);
+    await restoreSessions(prof, JSON.parse(await blob.text()), log);
+  } catch (e) { log("   couldn't load saved sign-ins:", e.message); }
+}
 
 async function runHealth() {
   healthRunning = true;
   log("🔎 Checking connections…");
   try {
+    await maybeRestoreSessions();
     const h = await checkHealth({ book, cc: cc(), planLoggedIn, profileDir: path.join(HERE, "browser-profile"), log });
+    const state = h.state; delete h.state;
     await mutate((b) => { (b.settings.commandCenter ||= {}).health = h; });
+    await saveSessions(state).catch((e) => log("   couldn't save sign-ins:", e.message));
     const bad = Object.entries(h.items).filter(([, v]) => v.ok === false).map(([k]) => k);
     log(bad.length ? `   Not connected: ${bad.join(", ")}` : "   Everything connected.");
   } catch (e) { log("⚠ connection check:", e.message); }
