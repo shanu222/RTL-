@@ -40,6 +40,8 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   useEffect(() => { if (phase !== "listening") setLive(""); }, [phase]);
   const add = (m) => setLog((x) => [...x, { at: Date.now(), ...m }].slice(-80));
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); }, [log, phase]);
+  // Mirror the conversation on the big screen in the CEO office (web 3D view).
+  useEffect(() => { window.dispatchEvent(new CustomEvent("cc-log", { detail: { log: log.slice(-10), phase, who: agent?.name || "Your team" } })); }, [log, phase, agent]);
   const st = useRef({ agent: null, pending: null, awaiting: null, alive: true });
   const lang = settings.voiceLang || "ur-PK";
   const urdu = lang.startsWith("ur") || lang.startsWith("hi");

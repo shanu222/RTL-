@@ -244,7 +244,7 @@ function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
   ];
   return (
     <>
-      {WEB && <Suspense fallback={<div className="hq hq-loading">Opening RTL Headquarters…</div>}><Building3D team={teamNow()} queue={cc.queue || []} awake={cc.awake || []} onTalk={talkTo} /></Suspense>}
+      {WEB && <Suspense fallback={<div className="hq hq-loading">Opening RTL Headquarters…</div>}><Building3D team={teamNow()} queue={cc.queue || []} awake={cc.awake || []} onTalk={talkTo} onOpenChat={talk} agentOf={(q) => agentOfJob(q)?.id} /></Suspense>}
       <div className="home-grid"><div>
       <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
         <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● PC runner online (${cc.runner.host})` : "◌ PC runner offline — start it on your PC to run jobs"}</p>

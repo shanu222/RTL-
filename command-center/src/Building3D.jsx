@@ -67,6 +67,7 @@ const codeTex = (accent) => canvasTex(256, 160, (g, w, h) => {
 });
 const skyTex = () => canvasTex(16, 512, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#020617"); gr.addColorStop(.55, "#0b2340"); gr.addColorStop(.8, "#164e63"); gr.addColorStop(1, "#f59e0b"); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
 
+const SKIN_EXT = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 function buildExterior() {
   const g = new THREE.Group();
   const ground = new THREE.Mesh(new THREE.CircleGeometry(160, 48), new THREE.MeshStandardMaterial({ color: 0x07131c, roughness: .9, metalness: 0, envMapIntensity: .2 }));
@@ -111,6 +112,56 @@ function buildExterior() {
     const t = new THREE.Mesh(new THREE.CylinderGeometry(.25, .3, 2), trunk); t.position.set(x, 1, z); g.add(t);
     const l = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 10), leaf); l.position.set(x, 3, z); g.add(l);
   }
+  // Big lettering across the tower, a lit billboard, parked cars, cars on the road and people walking.
+  const letters = (() => { const c = document.createElement("canvas"); c.width = 2048; c.height = 256; const x = c.getContext("2d");
+    x.font = "900 118px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.shadowColor = "#2dd4bf"; x.shadowBlur = 30; x.fillStyle = "#e6fffb";
+    x.fillText("RESILIENCE TECHNOLOGIES LABS", 1024, 132); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const facade = new THREE.Mesh(new THREE.PlaneGeometry(25, 3.1), new THREE.MeshBasicMaterial({ map: letters, transparent: true, toneMapped: false }));
+  facade.position.set(0, 63.5, 1.25); g.add(facade);
+  const board = (() => { const c = document.createElement("canvas"); c.width = 1600; c.height = 800; const x = c.getContext("2d");
+    const gr = x.createLinearGradient(0, 0, 1600, 800); gr.addColorStop(0, "#0f766e"); gr.addColorStop(.55, "#0e7490"); gr.addColorStop(1, "#1e3a8a"); x.fillStyle = gr; x.fillRect(0, 0, 1600, 800);
+    x.fillStyle = "rgba(255,255,255,.08)"; for (let i = 0; i < 14; i++) { x.beginPath(); x.arc(1300, 150, 60 + i * 55, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = "rgba(255,255,255,.08)"; x.stroke(); }
+    x.fillStyle = "#fff"; x.font = "900 120px system-ui, sans-serif"; x.fillText("RTL", 80, 200);
+    x.font = "800 70px system-ui, sans-serif"; x.fillText("Resilience Technologies Labs", 80, 310);
+    x.font = "700 92px system-ui, sans-serif"; x.fillStyle = "#fde68a"; x.fillText("Partner with us.", 80, 470);
+    x.font = "500 52px system-ui, sans-serif"; x.fillStyle = "#e0f2fe"; x.fillText("Web · Apps · AI · Video · Engineering", 80, 570);
+    x.font = "600 48px system-ui, sans-serif"; x.fillStyle = "#fff"; x.fillText("sustainablesolution360.com", 80, 700);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const bb = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), new THREE.MeshBasicMaterial({ map: board, toneMapped: false }));
+  bb.position.set(-21, 16, 6.2); bb.rotation.y = .25; g.add(bb);
+  const bbFrame = new THREE.Mesh(new THREE.BoxGeometry(18.6, 9.6, .4), new THREE.MeshStandardMaterial({ color: 0x111827, metalness: .7 })); bbFrame.position.set(-21, 16, 5.95); bbFrame.rotation.y = .25; g.add(bbFrame);
+  for (const dx of [-6, 6]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(.5, 8, .5), bbFrame.material); leg.position.set(-21 + dx * Math.cos(.25), 7.5, 5.9 - dx * Math.sin(.25)); g.add(leg); }
+  const car = (color) => {
+    const c = new THREE.Group(), paint = new THREE.MeshPhysicalMaterial({ color, metalness: .7, roughness: .25, clearcoat: 1, clearcoatRoughness: .05 });
+    const glassM = new THREE.MeshPhysicalMaterial({ color: 0x0b1220, metalness: .2, roughness: .05, transmission: .3, transparent: true, opacity: .85 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, .75, 1.9), paint); body.position.y = .65; c.add(body);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.1, .45, 1.86), paint); nose.position.set(1.9, .55, 0); c.add(nose);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.3, .7, 1.7), glassM); cabin.position.set(-.25, 1.35, 0); c.add(cabin);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2, .08, 1.66), paint); roof.position.set(-.3, 1.72, 0); c.add(roof);
+    const tire = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: .8 }), rim = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: .9, roughness: .2 });
+    for (const [x, z] of [[1.4, .95], [1.4, -.95], [-1.4, .95], [-1.4, -.95]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(.38, .38, .28, 20), tire); w.rotation.x = Math.PI / 2; w.position.set(x, .38, z); c.add(w);
+      const h = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .3, 12), rim); h.rotation.x = Math.PI / 2; h.position.set(x, .38, z); c.add(h);
+    }
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xfff7d6 }), tail = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    for (const z of [.65, -.65]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.05, .14, .4), lamp); l.position.set(2.46, .62, z); c.add(l); const r = new THREE.Mesh(new THREE.BoxGeometry(.05, .14, .4), tail); r.position.set(-2.21, .7, z); c.add(r); }
+    c.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return c;
+  };
+  const colors = [0x111827, 0xe5e7eb, 0x1d4ed8, 0xb91c1c, 0x374151, 0xf8fafc, 0x0f766e, 0x7c2d12];
+  colors.forEach((col, i) => { const c = car(col); c.position.set(-28 + i * 8, .3, 26); c.rotation.y = Math.PI / 2; g.add(c); });
+  const movers = [];
+  [[0xf59e0b, 40.5, 1], [0x6366f1, 43.5, -1], [0xe5e7eb, 40.5, 1]].forEach(([col, z, d], i) => { const c = car(col); c.position.set(-120 + i * 80, 0, z); c.rotation.y = d > 0 ? 0 : Math.PI; g.add(c); movers.push({ o: c, kind: "car", d, speed: 9 + i * 2 }); });
+  const shirts = [0x2563eb, 0xdc2626, 0x16a34a, 0xf59e0b, 0x7c3aed, 0x0f172a, 0xdb2777, 0x0891b2];
+  for (let i = 0; i < 14; i++) {
+    const p = new THREE.Group(), sh = new THREE.MeshStandardMaterial({ color: shirts[i % shirts.length] });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(.24, .7, 4, 8), sh); body.position.y = 1.15; p.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.2, 12, 10), new THREE.MeshStandardMaterial({ color: SKIN_EXT[i % SKIN_EXT.length] })); head.position.y = 1.8; p.add(head);
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(.32, .8, .22), new THREE.MeshStandardMaterial({ color: 0x1f2937 })); legs.position.y = .42; p.add(legs);
+    p.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    const z = 12 + (i % 4) * 4, x0 = -32 + (i * 9) % 64; p.position.set(x0, .3, z); g.add(p);
+    movers.push({ o: p, kind: "walk", x0, z, span: 10 + (i % 5) * 4, speed: .25 + (i % 3) * .08, phase: i * 1.7 });
+  }
+  g.userData.movers = movers;
   return g;
 }
 
@@ -220,7 +271,18 @@ function buildInterior(team, ceoName) {
       const meTag = textSprite(`${ceoName} · CEO`, { border: "#f59e0b", size: 40 }); meTag.position.set(0, 1.85, -.95); cdesk.add(meTag); meTag.userData.room = "ceo";
       const leather = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: .45 }), sofa = new THREE.Group();
       [[0, .25, 0, 3.2, .4, 1], [0, .65, -.4, 3.2, .6, .25], [-1.55, .45, 0, .2, .5, 1], [1.55, .45, 0, .2, .5, 1]].forEach(([x, y, z, w, h, d]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), leather); m.position.set(x, y, z); m.castShadow = true; sofa.add(m); });
-      sofa.position.set(cx - 3.6, 0, cz + dir * 2.6); sofa.rotation.y = north ? Math.PI : 0; g.add(sofa);
+      sofa.position.set(cx - 5, 0, cz - dir * 3.4); sofa.rotation.y = Math.PI / 2; g.add(sofa);
+      // The big wall screen in front of your desk: shows the live conversation and the team's work.
+      const sc = document.createElement("canvas"); sc.width = 1280; sc.height = 720;
+      const stex = new THREE.CanvasTexture(sc); stex.colorSpace = THREE.SRGBColorSpace;
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 3.04), new THREE.MeshBasicMaterial({ map: stex, toneMapped: false }));
+      const sz = cz + dir * 3.4; scr.position.set(cx, 2.15, sz); scr.rotation.y = dir === -1 ? 0 : Math.PI; g.add(scr);
+      const bezel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.2, .08), new THREE.MeshStandardMaterial({ color: 0x0b0f14, metalness: .6, roughness: .3 }));
+      bezel.position.set(cx, 2.15, sz - dir * -.05); bezel.rotation.y = scr.rotation.y; g.add(bezel);
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(.25, .6, .25), new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: .7 })); stand.position.set(cx, .3, sz); g.add(stand);
+      const glow = new THREE.PointLight(0x38bdf8, 6, 7, 2); glow.position.set(cx, 2, sz - dir * 1); g.add(glow);
+      g.userData.ceoScreen = { canvas: sc, ctx: sc.getContext("2d"), tex: stex };
+      zones["ceo-desk"] = { x: cx, z: cz, dir, title: "My desk", eye: [cx, 1.6, cz - dir * 1.5 - dir * 1.5], look: [cx, 2.1, sz] };
       const shelf = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, .4), new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: .6 })); shelf.position.set(cx + 3.8, 1.1, cz - dir * (ROOM_D / 2 - .4)); shelf.castShadow = true; g.add(shelf);
       for (let k = 0; k < 9; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(.12, .4, .3), new THREE.MeshStandardMaterial({ color: [0x1d4ed8, 0xb91c1c, 0x047857, 0xf59e0b][k % 4] })); b.position.set(cx + 2.7 + k * .27, 1.55 - (k > 4 ? .7 : 0), cz - dir * (ROOM_D / 2 - .7)); g.add(b); }
       signs.push(meTag); people.push({ id: "ceo-me", group: cdesk, p: me, screenMat, tag: meTag, x: cx, z: cz, dir, dept: "ceo", ceo: true });
@@ -241,13 +303,53 @@ function buildInterior(team, ceoName) {
     const leaf = new THREE.Mesh(new THREE.SphereGeometry(.6, 12, 10), new THREE.MeshStandardMaterial({ color: 0x16a34a })); leaf.position.set(pot.position.x, 1, pot.position.z); leaf.castShadow = true; g.add(leaf);
   });
   zones.floor = { x: 0, z: 0, title: "Whole floor" };
-  return { g, people, zones, signs };
+  return { g, people, zones, signs, ceoScreen: g.userData.ceoScreen };
 }
 
-export default function Building3D({ team, queue, awake, onTalk, mode = "inside", ceoName = "Shahnawaz" }) {
+// What the big screen in the CEO office shows: an animated assistant, the live conversation and who is working.
+function wrap(g, text, maxW) { const words = String(text).split(/\s+/), lines = []; let line = "";
+  for (const w of words) { const t = line ? `${line} ${w}` : w; if (g.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line); return lines; }
+function drawScreen(scr, st, t) {
+  const { ctx: g, canvas: c, tex } = scr, W = c.width, H = c.height;
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, "#04121d"); bg.addColorStop(1, "#0b2a3d"); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // Animated assistant: a glowing orb with eyes that blink and a mouth that moves while it speaks.
+  const cx = 230, cy = 300, r = 120 + Math.sin(t * 2) * 4, talking = st.phase === "speaking", listening = st.phase === "listening", thinking = st.phase === "thinking";
+  for (let i = 4; i > 0; i--) { g.beginPath(); g.arc(cx, cy, r + i * 18 + (listening ? Math.sin(t * 6 + i) * 8 : 0), 0, Math.PI * 2); g.fillStyle = `rgba(45,212,191,${0.05 * i})`; g.fill(); }
+  const og = g.createRadialGradient(cx - 40, cy - 40, 10, cx, cy, r); og.addColorStop(0, "#a7f3d0"); og.addColorStop(.5, "#2dd4bf"); og.addColorStop(1, "#0e7490");
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fillStyle = og; g.fill();
+  const blink = (t % 4) < .12 ? 2 : 16; g.fillStyle = "#062a33";
+  g.beginPath(); g.ellipse(cx - 40, cy - 20, 12, blink, 0, 0, Math.PI * 2); g.fill(); g.beginPath(); g.ellipse(cx + 40, cy - 20, 12, blink, 0, 0, Math.PI * 2); g.fill();
+  const mouth = talking ? 10 + Math.abs(Math.sin(t * 14)) * 22 : thinking ? 6 : 4;
+  g.beginPath(); g.ellipse(cx, cy + 45, 34, mouth, 0, 0, Math.PI * 2); g.fill();
+  if (thinking) for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(cx - 30 + i * 30, cy + 175, 9, 0, Math.PI * 2); g.fillStyle = `rgba(255,255,255,${.3 + .7 * Math.abs(Math.sin(t * 4 + i))})`; g.fill(); }
+  g.fillStyle = "#e6f1f8"; g.font = "700 34px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillText(st.who || "Your team", cx, cy + 230); g.font = "26px system-ui, sans-serif"; g.fillStyle = "#94a3b8";
+  g.fillText(listening ? "Listening…" : thinking ? "Thinking…" : talking ? "Speaking…" : "Tap Talk to speak", cx, cy + 268); g.textAlign = "left";
+  // Live conversation
+  g.fillStyle = "#2dd4bf"; g.font = "800 30px system-ui, sans-serif"; g.fillText("RTL COMMAND CENTER — LIVE", 470, 60);
+  let y = 110; g.font = "26px system-ui, sans-serif";
+  const msgs = (st.log || []).slice(-6);
+  if (!msgs.length) { g.fillStyle = "#94a3b8"; g.fillText("Your conversation with the team shows here.", 470, y); y += 40; }
+  for (const m of msgs) {
+    g.fillStyle = m.me ? "#7dd3fc" : "#fde68a"; g.font = "700 22px system-ui, sans-serif"; g.fillText(m.me ? "You" : (m.who || "Team"), 470, y); y += 30;
+    g.fillStyle = "#e6f1f8"; g.font = "24px system-ui, sans-serif";
+    for (const line of wrap(g, m.text, 760).slice(0, 3)) { g.fillText(line, 470, y); y += 30; }
+    y += 10; if (y > 520) break;
+  }
+  // Who is working
+  g.fillStyle = "#0f2f42"; g.fillRect(450, 560, 800, 140); g.fillStyle = "#2dd4bf"; g.font = "700 24px system-ui, sans-serif"; g.fillText("WORKING NOW", 470, 595);
+  g.fillStyle = "#e6f1f8"; g.font = "22px system-ui, sans-serif";
+  const run = (st.queue || []).filter((q) => q.status === "Running").slice(0, 3);
+  if (!run.length) g.fillText("Nobody is working right now", 470, 630);
+  run.forEach((q, i) => g.fillText(`• ${String(q.text).slice(0, 70)}`, 470, 630 + i * 28));
+  tex.needsUpdate = true;
+}
+
+export default function Building3D({ team, queue, awake, onTalk, onOpenChat, agentOf = (q) => q.agent || q.section, mode = "inside", ceoName = "Shahnawaz" }) {
   const box = useRef(null), api = useRef(null);
   const [here, setHere] = useState("ceo"), [ready, setReady] = useState(false), [webgl, setWebgl] = useState(true);
-  const stateRef = useRef({ queue, awake }); stateRef.current = { queue, awake };
+  const stateRef = useRef({ queue, awake, agentOf, log: [], speaking: false }); Object.assign(stateRef.current, { queue, awake, agentOf });
 
   useEffect(() => {
     const el = box.current; if (!el) return;
@@ -281,10 +383,11 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
       const isPerson = !inside.zones[id], room = isPerson ? z.dept : id;
       let pos, target;
       if (id === "floor") { pos = new THREE.Vector3(0, 46, 34); target = new THREE.Vector3(0, 0, 0); }
+      else if (z.eye) { pos = new THREE.Vector3(...z.eye); target = new THREE.Vector3(...z.look); }
       else if (isPerson) { target = new THREE.Vector3(z.x, 1.1, z.z - z.dir * .9); pos = new THREE.Vector3(z.x + 1.6, 3.4, z.z + z.dir * 4.2); }
       else { target = new THREE.Vector3(z.x, 0.6, z.z); pos = new THREE.Vector3(z.x, 10.5, z.z + z.dir * 11.5); }
       // Name tags only in the room you are looking at; door signs stay.
-      for (const p of inside.people) p.tag.visible = id === "floor" ? false : p.dept === room;
+      for (const p of inside.people) p.tag.visible = id === "floor" || id === "ceo-desk" ? false : p.dept === room;
       inside.g.visible = true; outside.visible = false; scene.fog.near = 60; scene.background = new THREE.Color(0x0b1d2a);
       flyTo(pos, target); setHere(id); return true;
     };
@@ -317,6 +420,9 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
     renderer.domElement.addEventListener("pointerdown", onDown); renderer.domElement.addEventListener("pointerup", onUp);
     const onGoto = (e) => view(e.detail);
     window.addEventListener("cc-goto", onGoto);
+    const onLog = (e) => Object.assign(stateRef.current, { log: e.detail.log, phase: e.detail.phase, who: e.detail.who });
+    window.addEventListener("cc-log", onLog);
+    let lastScreen = 0;
 
     let raf, last = performance.now(); const clock = new THREE.Clock();
     const loop = (now) => {
@@ -328,13 +434,19 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
         camera.position.lerpVectors(fly.from, fly.to, e); controls.target.lerpVectors(fly.tFrom, fly.tTo, e);
         if (k >= 1) { const d = fly.done; fly = null; d?.(); }
       }
+      if (outside.visible) for (const m of outside.userData.movers || []) {
+        if (m.kind === "car") { m.o.position.x += m.d * m.speed * 0.016; if (m.o.position.x > 150) m.o.position.x = -150; if (m.o.position.x < -150) m.o.position.x = 150; }
+        else { const s2 = Math.sin(t * m.speed + m.phase); m.o.position.x = m.x0 + s2 * m.span; m.o.rotation.y = Math.cos(t * m.speed + m.phase) > 0 ? Math.PI / 2 : -Math.PI / 2; m.o.position.y = .3 + Math.abs(Math.sin(t * 6 + m.phase)) * .05; }
+      }
+      if (inside.g.visible && inside.ceoScreen && now - lastScreen > 110) { lastScreen = now; drawScreen(inside.ceoScreen, stateRef.current, t); }
       if (inside.g.visible && now - last > 33) {
         last = now;
         const { queue: q, awake: aw } = stateRef.current;
         for (const p of inside.people) {
           if (p.ceo) continue;
-          const working = q.some((j) => j.status === "Running" && (j.agent === p.id || j.section === p.id));
-          const ready2 = !working && (aw.includes(p.id) || q.some((j) => j.status === "Waiting for PC runner" && (j.agent === p.id || j.section === p.id)));
+          const of = stateRef.current.agentOf;
+          const working = q.some((j) => j.status === "Running" && of(j) === p.id);
+          const ready2 = !working && (aw.includes(p.id) || q.some((j) => j.status === "Waiting for PC runner" && of(j) === p.id));
           const { head, arms, body } = p.p.userData;
           p.screenMat.emissiveIntensity = working ? 1.1 + Math.sin(t * 6 + p.x) * 0.1 : ready2 ? 0.5 : 0.03;
           arms.position.y = working ? Math.abs(Math.sin(t * 14 + p.z)) * 0.015 : 0;
@@ -348,7 +460,7 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
     };
     raf = requestAnimationFrame(loop);
     return () => {
-      cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("cc-goto", onGoto);
+      cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("cc-goto", onGoto); window.removeEventListener("cc-log", onLog);
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp);
       controls.dispose();
       scene.traverse((o) => { o.geometry?.dispose?.(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => { x.map?.dispose?.(); x.dispose?.(); }); });
@@ -358,17 +470,20 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
 
   if (!webgl) return <div className="hq-fallback card"><p>3D needs WebGL, which this browser has turned off. Everything else works as usual.</p></div>;
   const depts = DEPTS.filter((d) => team.some((a) => a.dept === d.id));
-  const working = team.filter((a) => queue.some((q) => q.status === "Running" && (q.agent === a.id || q.section === a.id)));
+  const working = team.filter((a) => queue.some((q) => q.status === "Running" && agentOf(q) === a.id));
+  const inLine = queue.filter((q) => q.status === "Waiting for PC runner").length;
   return (
     <div className={`hq hq-${mode}`}>
       <div className="hq-view" ref={box} aria-label="RTL headquarters in 3D. Drag to look around, scroll to zoom, click a person to talk to them." />
       {mode === "inside" && ready && <>
         <div className="hq-hud">
           <b>RTL Headquarters</b>
-          <small>{working.length ? `${working.length} working now: ${working.map((a) => a.name).join(", ")}` : "Nobody is working right now"} · drag to look around · click a person to talk</small>
+          <small>{working.length ? `${working.length} working now: ${working.map((a) => a.name).join(", ")}` : "Nobody is working right now"}{inLine ? ` · ${inLine} job${inLine > 1 ? "s" : ""} in line` : ""} · drag to look around · click a person to talk</small>
         </div>
         <nav className="hq-nav" aria-label="Go to">
           <button className={here === "ceo" ? "on" : ""} onClick={() => api.current?.view("ceo")}>👔 My office</button>
+          <button className={here === "ceo-desk" ? "on" : ""} onClick={() => api.current?.view("ceo-desk")}>🖥 Sit at my desk</button>
+          {onOpenChat && <button onClick={onOpenChat}>💬 Talk / type</button>}
           <button className={here === "floor" ? "on" : ""} onClick={() => api.current?.view("floor")}>🏢 Whole floor</button>
           {depts.map((d) => <button key={d.id} className={here === d.id ? "on" : ""} onClick={() => api.current?.view(d.id)}>{d.title}</button>)}
           <select aria-label="Go to a team member" value="" onChange={(e) => e.target.value && api.current?.view(e.target.value)}>
