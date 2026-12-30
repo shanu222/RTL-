@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { DEPTS } from "./team.js";
 
 // RTL headquarters in real 3D (web version only). Outside: the RTL tower from the front (behind the login).
@@ -43,19 +44,53 @@ function windowsTexture(cols, rows, seed = 1) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); } return t;
+}
+// Oak planks, office carpet, a code editor on screen, a night sky.
+const woodTex = () => canvasTex(512, 512, (g, w, h) => {
+  for (let y = 0; y < 8; y++) { const off = (y % 2) * 128;
+    for (let x = -1; x < 3; x++) { const l = 52 + Math.random() * 14; g.fillStyle = `hsl(32 ${38 + Math.random() * 8}% ${l}%)`; g.fillRect(x * 256 + off, y * 64, 256, 64);
+      g.strokeStyle = "rgba(60,35,15,.25)"; for (let k = 0; k < 6; k++) { g.beginPath(); const yy = y * 64 + 8 + k * 9 + Math.random() * 3; g.moveTo(x * 256 + off, yy); g.bezierCurveTo(x * 256 + off + 80, yy + 4, x * 256 + off + 170, yy - 4, x * 256 + off + 256, yy); g.stroke(); }
+      g.strokeStyle = "rgba(40,22,10,.55)"; g.strokeRect(x * 256 + off, y * 64, 256, 64); } }
+}, [10, 8]);
+const carpetTex = (hex) => canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = hex; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${Math.random() > .5 ? "255,255,255" : "0,0,0"},${Math.random() * .07})`; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+}, [4, 4]);
+const codeTex = (accent) => canvasTex(256, 160, (g, w, h) => {
+  g.fillStyle = "#0b1220"; g.fillRect(0, 0, w, h); g.fillStyle = "#111a2e"; g.fillRect(0, 0, 44, h); g.fillStyle = "#1e293b"; g.fillRect(0, 0, w, 12);
+  const cols = [accent, "#93c5fd", "#fca5a5", "#86efac", "#e2e8f0", "#fde68a"];
+  for (let y = 18; y < h - 4; y += 9) { let x = 52 + (Math.random() * 3 | 0) * 10; while (x < w - 20 && Math.random() > .18) { const l = 8 + Math.random() * 36; g.fillStyle = cols[Math.random() * cols.length | 0]; g.fillRect(x, y, l, 4); x += l + 5; } }
+});
+const skyTex = () => canvasTex(16, 512, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#020617"); gr.addColorStop(.55, "#0b2340"); gr.addColorStop(.8, "#164e63"); gr.addColorStop(1, "#f59e0b"); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+
 function buildExterior() {
   const g = new THREE.Group();
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(160, 48), new THREE.MeshStandardMaterial({ color: 0x0c1f2c, roughness: 1 }));
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(160, 48), new THREE.MeshStandardMaterial({ color: 0x07131c, roughness: .9, metalness: 0, envMapIntensity: .2 }));
+  ground.receiveShadow = true;
+  // Street with lane marks and lamp posts in front of the building.
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(320, 14), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: .6 })); road.rotation.x = -Math.PI / 2; road.position.set(0, .02, 42); g.add(road);
+  for (let x = -150; x < 150; x += 10) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, .3), new THREE.MeshBasicMaterial({ color: 0xfacc15 })); m.rotation.x = -Math.PI / 2; m.position.set(x, .04, 42); g.add(m); }
+  const pole = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: .8, roughness: .3 }), bulb = new THREE.MeshBasicMaterial({ color: 0xfff1c1 });
+  for (let x = -60; x <= 60; x += 20) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.15, .2, 7), pole); p.position.set(x, 3.5, 34); g.add(p);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(.45, 12, 10), bulb); b.position.set(x, 7.1, 34); g.add(b);
+    const l = new THREE.PointLight(0xffd9a0, 18, 18, 2); l.position.set(x, 6.8, 34); g.add(l); }
   ground.rotation.x = -Math.PI / 2; g.add(ground);
   const plaza = new THREE.Mesh(new THREE.BoxGeometry(70, 0.3, 40), new THREE.MeshStandardMaterial({ color: 0x1b3445, roughness: .8 }));
   plaza.position.set(0, 0.15, 12); g.add(plaza);
   // Main tower: glass with lit windows, a podium and a crown with the RTL sign.
   const front = windowsTexture(18, 30, 7), side = windowsTexture(12, 30, 3);
-  const glass = (map) => new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: .55, metalness: .6, roughness: .25 });
+  const glass = (map) => new THREE.MeshPhysicalMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: .7, metalness: .9, roughness: .08, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.4 });
   const tower = new THREE.Mesh(new THREE.BoxGeometry(26, 66, 18), [glass(side), glass(side), new THREE.MeshStandardMaterial({ color: 0x134e4a }), new THREE.MeshStandardMaterial({ color: 0x0b1d2a }), glass(front), glass(front)]);
   tower.position.set(0, 34, -8); g.add(tower);
   const fins = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x0f766e, emissiveIntensity: .6, metalness: .8, roughness: .3 });
   for (const x of [-13.2, 13.2]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.6, 68, 0.6), fins); f.position.set(x, 35, 1.2); g.add(f); }
+  const mull = new THREE.MeshStandardMaterial({ color: 0x0b1d2a, metalness: .9, roughness: .3 });
+  for (let y = 2; y < 67; y += 2.2) { const b = new THREE.Mesh(new THREE.BoxGeometry(26.4, .12, .2), mull); b.position.set(0, y, 1.05); g.add(b); }
+  for (let x = -12; x <= 12; x += 3) { const b = new THREE.Mesh(new THREE.BoxGeometry(.12, 66, .2), mull); b.position.set(x, 34, 1.08); g.add(b); }
   const podium = new THREE.Mesh(new THREE.BoxGeometry(40, 7, 26), new THREE.MeshStandardMaterial({ color: 0x0f2a3b, metalness: .5, roughness: .4 }));
   podium.position.set(0, 3.5, -6); g.add(podium);
   const lobby = new THREE.Mesh(new THREE.BoxGeometry(18, 5.5, 0.3), new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: .45, transparent: true, opacity: .75 }));
@@ -81,38 +116,69 @@ function buildExterior() {
 
 function desk(color) {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0xd6b48a, roughness: .7 }), metal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: .6, roughness: .4 });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.2), wood); top.position.y = 0.76; g.add(top);
-  for (const [x, z] of [[-1.1, -.5], [1.1, -.5], [-1.1, .5], [1.1, .5]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.06, .76, .06), metal); l.position.set(x, .38, z); g.add(l); }
-  const screenMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: color, emissiveIntensity: 0.05 });
-  const mon = new THREE.Mesh(new THREE.BoxGeometry(.95, .58, .05), [metal, metal, metal, metal, screenMat, metal]);
-  mon.position.set(-.45, 1.18, -.15); mon.rotation.y = 0.5; g.add(mon);
-  const stand = new THREE.Mesh(new THREE.BoxGeometry(.08, .3, .08), metal); stand.position.set(-.45, .92, -.15); g.add(stand);
-  const kb = new THREE.Mesh(new THREE.BoxGeometry(.6, .02, .2), metal); kb.position.set(.1, .81, .15); g.add(kb);
-  const chair = new THREE.Group();
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(.6, .1, .6), new THREE.MeshStandardMaterial({ color: 0x1f2937 })); seat.position.y = .48; chair.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(.6, .7, .08), new THREE.MeshStandardMaterial({ color: 0x1f2937 })); back.position.set(0, .85, -.3); chair.add(back);
-  chair.position.z = -.95; g.add(chair);
+  const top = new THREE.MeshStandardMaterial({ color: 0xf1ede6, roughness: .35 }), oak = new THREE.MeshStandardMaterial({ color: 0xc89b6d, roughness: .55 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: .85, roughness: .3 }), alu = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: .9, roughness: .25 });
+  const add = (m, x, y, z) => { m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  add(new THREE.Mesh(new THREE.BoxGeometry(2.4, .05, 1.2), top), 0, .75, 0);
+  add(new THREE.Mesh(new THREE.BoxGeometry(2.4, .02, 1.2), oak), 0, .72, 0);
+  for (const x of [-1.12, 1.12]) { add(new THREE.Mesh(new THREE.BoxGeometry(.06, .72, .06), metal), x, .36, 0); add(new THREE.Mesh(new THREE.BoxGeometry(.08, .04, 1.1), metal), x, .02, 0); }
+  add(new THREE.Mesh(new THREE.BoxGeometry(.45, .55, .55), oak), .85, .3, .2); // drawers
+  const screen = codeTex(`#${new THREE.Color(color).getHexString()}`);
+  const screenMat = new THREE.MeshStandardMaterial({ map: screen, emissiveMap: screen, emissive: 0xffffff, emissiveIntensity: .05, roughness: .2 });
+  for (const [x, ry] of [[-.5, .25], [.42, -.25]]) {
+    const mon = add(new THREE.Mesh(new THREE.BoxGeometry(.78, .46, .03), [metal, metal, metal, metal, metal, screenMat]), x, 1.18, -.25);
+    mon.rotation.y = ry; // the screen (back face, -z) faces the person sitting behind the desk
+    add(new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .34), alu), x, .94, -.27);
+    add(new THREE.Mesh(new THREE.BoxGeometry(.22, .015, .16), alu), x, .78, -.27);
+  }
+  add(new THREE.Mesh(new THREE.BoxGeometry(.5, .018, .16), new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: .4 })), 0, .785, -.55);
+  add(new THREE.Mesh(new THREE.BoxGeometry(.07, .02, .11), new THREE.MeshStandardMaterial({ color: 0xe5e7eb })), .4, .785, -.55);
+  const cup = add(new THREE.Mesh(new THREE.CylinderGeometry(.05, .045, .11, 16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .3 })), -.95, .83, .1);
+  // Ergonomic chair: five-star base, gas lift, seat and mesh back.
+  const chair = new THREE.Group(); chair.position.z = -1.0;
+  const fab = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: .8 });
+  for (let i = 0; i < 5; i++) { const a = new THREE.Mesh(new THREE.BoxGeometry(.04, .03, .32), metal); a.rotation.y = i * Math.PI * 2 / 5; a.position.set(Math.sin(i * 1.2566) * .14, .06, Math.cos(i * 1.2566) * .14); chair.add(a);
+    const w = new THREE.Mesh(new THREE.SphereGeometry(.035, 8, 6), metal); w.position.set(Math.sin(i * 1.2566) * .29, .035, Math.cos(i * 1.2566) * .29); chair.add(w); }
+  const lift = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .36), alu); lift.position.y = .26; chair.add(lift);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(.52, .08, .5), fab); seat.position.y = .47; chair.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(.5, .62, .05), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: .9, transparent: true, opacity: .92 })); back.position.set(0, .86, -.27); back.rotation.x = -.12; chair.add(back);
+  chair.traverse((o) => { if (o.isMesh) { o.castShadow = true; } }); g.add(chair);
   return { g, screenMat };
 }
-function person(color, letter) {
+const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xd9a066], HAIR = [0x1c1410, 0x2b1d14, 0x3b2a1e, 0x0f0f0f, 0x4a3426];
+function person(color, letter, seed = 0) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(.26, .45, 4, 10), new THREE.MeshStandardMaterial({ color, roughness: .6 }));
-  body.position.y = .95; g.add(body);
-  const skin = new THREE.MeshStandardMaterial({ color: 0xe8c39e, roughness: .7 });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(.21, 16, 14), skin); head.position.y = 1.52; g.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(.22, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2b211b }));
-  hair.position.y = 1.55; g.add(hair);
-  const arms = new THREE.Mesh(new THREE.BoxGeometry(.8, .1, .1), new THREE.MeshStandardMaterial({ color, roughness: .6 })); arms.position.set(0, 1.0, .25); g.add(arms);
-  g.position.z = -.9; g.userData = { body, head, arms };
+  const skin = new THREE.MeshStandardMaterial({ color: SKIN[seed % SKIN.length], roughness: .65 });
+  const shirt = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0x1e293b), .25), roughness: .75 });
+  const pants = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: .8 }), shoe = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: .5 });
+  const hairM = new THREE.MeshStandardMaterial({ color: HAIR[seed % HAIR.length], roughness: .9 });
+  const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; g.add(m); return m; };
+  // Seated: thighs forward on the seat, shins down, torso upright, arms reaching to the keyboard.
+  for (const x of [-.1, .1]) {
+    add(new THREE.CapsuleGeometry(.075, .36, 4, 8), pants, x, .52, .17, Math.PI / 2);
+    add(new THREE.CapsuleGeometry(.065, .36, 4, 8), pants, x, .27, .38);
+    add(new THREE.BoxGeometry(.1, .07, .22), shoe, x, .04, .44);
+  }
+  const torso = add(new THREE.CapsuleGeometry(.17, .34, 6, 12), shirt, 0, .88, -.02);
+  torso.scale.set(1.1, 1, .7);
+  add(new THREE.CylinderGeometry(.06, .07, .1, 10), skin, 0, 1.16, -.02);
+  const head = add(new THREE.SphereGeometry(.13, 20, 16), skin, 0, 1.31, 0);
+  head.scale.set(.9, 1.08, .95);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(.137, 20, 12, 0, Math.PI * 2, 0, Math.PI * .55), hairM); hair.position.set(0, .015, -.01); head.add(hair);
+  for (const x of [-.045, .045]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({ color: 0x111111 })); e.position.set(x, .02, .118); head.add(e); }
+  const armsG = new THREE.Group(); g.add(armsG);
+  for (const s2 of [-1, 1]) {
+    const up = new THREE.Mesh(new THREE.CapsuleGeometry(.05, .24, 4, 8), shirt); up.position.set(s2 * .23, .94, .02); up.rotation.x = .5; up.castShadow = true; armsG.add(up);
+    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(.045, .26, 4, 8), skin); fore.position.set(s2 * .2, .8, .24); fore.rotation.x = Math.PI / 2 - .15; fore.castShadow = true; armsG.add(fore);
+  }
+  g.position.z = -.95; g.rotation.y = 0; g.userData = { body: torso, head, arms: armsG };
   return g;
 }
 
 function buildInterior(team, ceoName) {
   const g = new THREE.Group(), people = [], zones = {};
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(68, 0.2, 50), new THREE.MeshStandardMaterial({ color: 0x9aa7b1, roughness: .85 }));
-  floor.position.set(0, -0.1, 0); g.add(floor);
-  const grid = new THREE.GridHelper(68, 34, 0x8a98a3, 0x8a98a3); grid.material.opacity = .25; grid.material.transparent = true; grid.position.y = 0.01; g.add(grid);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(68, 0.2, 50), new THREE.MeshStandardMaterial({ map: woodTex(), roughness: .45, metalness: .05 }));
+  floor.position.set(0, -0.1, 0); floor.receiveShadow = true; g.add(floor);
   // Outer glass walls with a city view feel; windows on the back wall.
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x9fd8f5, transparent: true, opacity: .18, metalness: .3, roughness: .1 });
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(68, 4, .2), new THREE.MeshStandardMaterial({ map: windowsTexture(40, 3, 21), emissiveMap: windowsTexture(40, 3, 21), emissive: 0xffffff, emissiveIntensity: .25 }));
@@ -123,9 +189,9 @@ function buildInterior(team, ceoName) {
   const depts = DEPTS.map((d) => ({ ...d, members: team.filter((a) => a.dept === d.id) })).filter((d) => d.members.length);
   depts.slice(0, 8).forEach((d, i) => {
     const [cx, cz] = ZONE_POS[i], color = DEPT_COLOR[d.id] || 0x94a3b8;
-    const zone = new THREE.Mesh(new THREE.BoxGeometry(ZONE_W, 0.04, ZONE_D), new THREE.MeshStandardMaterial({ color, transparent: true, opacity: .14 }));
-    zone.position.set(cx, 0.03, cz); g.add(zone);
-    const glassMat = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: .16, metalness: .2, roughness: .1 });
+    const zone = new THREE.Mesh(new THREE.BoxGeometry(ZONE_W, 0.03, ZONE_D), new THREE.MeshStandardMaterial({ map: carpetTex(`#${new THREE.Color(color).lerp(new THREE.Color(0x334155), .72).getHexString()}`), roughness: 1 }));
+    zone.position.set(cx, 0.02, cz); zone.receiveShadow = true; g.add(zone);
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .92, transparent: true, opacity: .35, roughness: .04, metalness: 0, thickness: .05, ior: 1.5, envMapIntensity: 1.2 });
     const frame = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .35 });
     for (const [w, d2, x, z] of [[ZONE_W, .08, 0, -ZONE_D / 2], [.08, ZONE_D, -ZONE_W / 2, 0], [.08, ZONE_D, ZONE_W / 2, 0]]) {
       const p = new THREE.Mesh(new THREE.BoxGeometry(w, 2.2, d2), glassMat); p.position.set(cx + x, 1.1, cz + z); g.add(p);
@@ -139,26 +205,33 @@ function buildInterior(team, ceoName) {
       const x = cx - 4.6 + col * 4.6, z = cz - 3.6 + row * 3.4;
       const { g: dg, screenMat } = desk(new THREE.Color(a.color).getHex());
       dg.position.set(x, 0, z); g.add(dg);
-      const p = person(new THREE.Color(a.color).getHex(), a.name[0]); dg.add(p);
-      const tag = textSprite(a.name, { border: a.color, size: 38 }); tag.position.set(0, 2.05, -.9); dg.add(tag);
+      const p = person(new THREE.Color(a.color).getHex(), a.name[0], k + i * 3); dg.add(p);
+      const tag = textSprite(a.name, { border: a.color, size: 38 }); tag.position.set(0, 1.85, -.95); dg.add(tag);
       p.traverse((o) => { o.userData.agentId = a.id; }); tag.userData.agentId = a.id;
       people.push({ id: a.id, name: a.name, group: dg, p, screenMat, tag, x, z, dept: d.id });
     });
   });
   // The CEO's office: a glass room at the front with a larger desk.
   const ceo = { x: 0, z: 18 };
-  const ceoFloor = new THREE.Mesh(new THREE.BoxGeometry(16, .05, 10), new THREE.MeshStandardMaterial({ color: 0x3b2f2a, roughness: .5 }));
+  const ceoFloor = new THREE.Mesh(new THREE.BoxGeometry(16, .04, 10), new THREE.MeshStandardMaterial({ map: carpetTex("#3b302a"), roughness: 1 })); ceoFloor.receiveShadow = true;
   ceoFloor.position.set(ceo.x, .03, ceo.z); g.add(ceoFloor);
-  const cg = new THREE.MeshStandardMaterial({ color: 0xfde68a, transparent: true, opacity: .14 }), cf = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: .4 });
+  const cg = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .92, transparent: true, opacity: .35, roughness: .04, ior: 1.5 }), cf = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: .4 });
   for (const [w, d2, x, z] of [[16, .08, 0, -5], [.08, 10, -8, 0], [.08, 10, 8, 0]]) {
     const p = new THREE.Mesh(new THREE.BoxGeometry(w, 2.6, d2), cg); p.position.set(ceo.x + x, 1.3, ceo.z + z); g.add(p);
     const t = new THREE.Mesh(new THREE.BoxGeometry(w, .08, d2 + .02), cf); t.position.set(ceo.x + x, 2.62, ceo.z + z); g.add(t);
   }
-  const { g: cdesk, screenMat: ceoScreen } = desk(0xf59e0b); cdesk.scale.set(1.35, 1, 1.25); cdesk.position.set(ceo.x, 0, ceo.z - 1); g.add(cdesk);
-  const me = person(0x0f172a, "S"); me.position.z = -.9; cdesk.add(me); ceoScreen.emissiveIntensity = .9;
+  const { g: cdesk, screenMat: ceoScreen } = desk(0xf59e0b); cdesk.scale.set(1.25, 1, 1.15); cdesk.position.set(ceo.x, 0, ceo.z - 1); g.add(cdesk);
+  const me = person(0x111827, "S", 1); cdesk.add(me); ceoScreen.emissiveIntensity = .9;
   const meTag = textSprite(`${ceoName} · CEO`, { border: "#f59e0b", size: 40 }); meTag.position.set(ceo.x, 2.4, ceo.z - 2.2); g.add(meTag);
   const ceoSign = textSprite("CEO OFFICE", { color: "#fde68a", border: "#f59e0b", size: 42 }); ceoSign.position.set(ceo.x, 3.2, ceo.z - 4.8); g.add(ceoSign);
-  const sofa = new THREE.Mesh(new THREE.BoxGeometry(3.4, .6, 1), new THREE.MeshStandardMaterial({ color: 0x334155 })); sofa.position.set(ceo.x - 5, .3, ceo.z + 2.5); g.add(sofa);
+  const leather = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: .45 });
+  const sofa = new THREE.Group();
+  [[0, .25, 0, 3.2, .4, 1], [0, .65, -.4, 3.2, .6, .25], [-1.55, .45, 0, .2, .5, 1], [1.55, .45, 0, .2, .5, 1]].forEach(([x, y, z, w, h, d]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), leather); m.position.set(x, y, z); m.castShadow = true; sofa.add(m); });
+  sofa.position.set(ceo.x - 5, 0, ceo.z + 2.8); sofa.rotation.y = Math.PI; g.add(sofa);
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, .05, 32), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .8, roughness: .05, transparent: true })); table.position.set(ceo.x - 5, .42, ceo.z + 1.4); g.add(table);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(5, 3.4), new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(ceo.x - 5, .05, ceo.z + 2); g.add(rug);
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, .4), new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: .6 })); shelf.position.set(ceo.x + 5.5, 1.1, ceo.z - 4.6); shelf.castShadow = true; g.add(shelf);
+  for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(.12, .4, .3), new THREE.MeshStandardMaterial({ color: [0x1d4ed8, 0xb91c1c, 0x047857, 0xf59e0b][i % 4] })); b.position.set(ceo.x + 4.3 + i * .27, 1.55 - (i > 4 ? .7 : 0), ceo.z - 4.4); g.add(b); }
   const plantMat = new THREE.MeshStandardMaterial({ color: 0x16a34a });
   for (const [x, z] of [[ceo.x + 6.8, ceo.z - 4], [-32, -23], [32, -23], [-32, 22], [32, 22]]) {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(.35, .3, .6), new THREE.MeshStandardMaterial({ color: 0x78350f })); pot.position.set(x, .3, z); g.add(pot);
@@ -178,12 +251,16 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
     let renderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); } catch { setWebgl(false); return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6)); renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(renderer.domElement);
-    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x061420); scene.fog = new THREE.Fog(0x061420, 120, 320);
+    const scene = new THREE.Scene(); const sky = skyTex(); scene.background = sky; scene.fog = new THREE.Fog(0x0b2340, 140, 360);
+    const pmrem = new THREE.PMREMGenerator(renderer); scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 600);
-    scene.add(new THREE.HemisphereLight(0xcfe9ff, 0x1b2a35, 1.1));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(30, 60, 40); scene.add(sun);
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x3b2f2a, 0.7));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.2); sun.position.set(25, 45, 30); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 32, bottom: -32, near: 1, far: 140 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = .03;
+    scene.add(sun);
 
     const outside = buildExterior(); scene.add(outside);
     const inside = buildInterior(team, ceoName); inside.g.position.set(0, 0, 0); inside.g.visible = false; scene.add(inside.g);
@@ -201,15 +278,15 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
       const isPerson = !inside.zones[id];
       const target = new THREE.Vector3(z.x, isPerson ? 1.1 : 0.6, z.z + (isPerson ? -0.6 : id === "ceo" ? -1 : 0));
       const pos = isPerson ? new THREE.Vector3(z.x + 2.6, 3.6, z.z + 6.5) : id === "ceo" ? new THREE.Vector3(z.x + 5, 8, z.z + 11) : new THREE.Vector3(z.x, 13, z.z + 15);
-      inside.g.visible = true; outside.visible = false; scene.fog.near = 60; scene.background.set(0x0b1d2a);
+      inside.g.visible = true; outside.visible = false; scene.fog.near = 60; scene.background = new THREE.Color(0x0b1d2a);
       flyTo(pos, target); setHere(id); return true;
     };
-    const showOutside = () => { outside.visible = true; inside.g.visible = false; camera.position.set(0, 30, 125); controls.target.set(0, 30, 0); controls.autoRotate = !reduce; controls.autoRotateSpeed = 0.35; };
+    const showOutside = () => { scene.background = sky; outside.visible = true; inside.g.visible = false; camera.position.set(0, 30, 125); controls.target.set(0, 30, 0); controls.autoRotate = !reduce; controls.autoRotateSpeed = 0.35; };
     const enter = () => {
       controls.autoRotate = false;
       flyTo(new THREE.Vector3(0, 4, 22), new THREE.Vector3(0, 3, 0), reduce ? 0 : 1600, () => {
         el.classList.add("hq-flash"); setTimeout(() => el.classList.remove("hq-flash"), 700);
-        inside.g.visible = true; outside.visible = false; scene.background.set(0x0b1d2a);
+        inside.g.visible = true; outside.visible = false; scene.background = new THREE.Color(0x0b1d2a);
         camera.position.set(0, 9, 40); controls.target.set(0, 1, 18); view("ceo");
       });
     };
@@ -251,11 +328,11 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
           const working = q.some((j) => j.status === "Running" && (j.agent === p.id || j.section === p.id));
           const ready2 = !working && (aw.includes(p.id) || q.some((j) => j.status === "Waiting for PC runner" && (j.agent === p.id || j.section === p.id)));
           const { head, arms, body } = p.p.userData;
-          p.screenMat.emissiveIntensity = working ? 0.85 + Math.sin(t * 6 + p.x) * 0.15 : ready2 ? 0.35 : 0.04;
-          arms.position.y = working ? 1.0 + Math.abs(Math.sin(t * 14 + p.z)) * 0.03 : 1.0;
-          head.position.y = working ? 1.52 + Math.sin(t * 3 + p.x) * 0.015 : ready2 ? 1.52 : 1.47;
-          head.rotation.z = working ? 0 : ready2 ? Math.sin(t + p.x) * 0.15 : 0.35;
-          body.material.emissive?.setHex(working ? 0x112233 : 0x000000);
+          p.screenMat.emissiveIntensity = working ? 1.1 + Math.sin(t * 6 + p.x) * 0.1 : ready2 ? 0.5 : 0.03;
+          arms.position.y = working ? Math.abs(Math.sin(t * 14 + p.z)) * 0.015 : 0;
+          head.position.y = working ? 1.31 + Math.sin(t * 3 + p.x) * 0.01 : ready2 ? 1.31 : 1.27;
+          head.rotation.z = working ? 0 : ready2 ? Math.sin(t + p.x) * 0.15 : 0.3; head.rotation.x = working ? 0.18 : ready2 ? 0 : 0.45;
+          
           p.tag.material.opacity = working ? 1 : ready2 ? 0.95 : 0.6;
         }
       }
@@ -267,7 +344,7 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp);
       controls.dispose();
       scene.traverse((o) => { o.geometry?.dispose?.(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => { x.map?.dispose?.(); x.dispose?.(); }); });
-      renderer.dispose(); renderer.domElement.remove();
+      pmrem.dispose(); scene.environment?.dispose?.(); renderer.dispose(); renderer.domElement.remove();
     };
   }, [team.length, mode]);
 
