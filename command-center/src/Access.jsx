@@ -38,16 +38,24 @@ export function healthOf(cc, id) {
   return { ok: parts.every((p) => p.ok === true) ? true : parts.some((p) => p.ok === false) ? false : null, detail: parts.map((p) => p.detail).join(" · ") };
 }
 
-export default function Access({ book, setCC, notify = () => {} }) {
+// One source of truth for "x/y ready" — the Home banner and the Access page show the same number.
+export function accessStatus(book) {
   const cc = book.settings.commandCenter || {};
-  const items = accessItems(book).map((i) => {
+  const base = accessItems(book), apiOk = base.find((i) => i.id === "metaapi")?.ok;
+  return base.map((i) => {
     const h = healthOf(cc, i.id);
+    if (i.id === "meta" && apiOk) return { ...i, ok: true, checked: { ok: true, detail: h?.ok === true ? "Signed in" : "Not needed — posting, comments and insights go through the Meta API" } };
     if (!h) return i;
     if (i.id === "metaapi" && i.ok && h.ok !== true) return { ...i, checked: { ok: true, detail: h.blocked ? "Connected — posts go out from the phone (Facebook is blocked on the PC's network)" : "Connected" } };
     if (i.id === "resend" && i.ok && h.ok !== true) return { ...i, checked: { ok: null, detail: "Saved — press Check to test it" } };
     if (i.id === "namecheap" && i.ok) return { ...i, checked: { ok: true, detail: `Saved for ${cc.namecheap.user}` } };
     return { ...i, ok: h.ok === true, checked: h };
   });
+}
+
+export default function Access({ book, setCC, notify = () => {} }) {
+  const cc = book.settings.commandCenter || {};
+  const items = accessStatus(book);
   const [busy, setBusy] = useState(""), [signin, setSignin] = useState(null);
   if (signin) return <RemoteLogin site={signin} onClose={(ok) => { setSignin(null); if (ok) notify("Signed in? Checking connections on your PC…"); }} />;
   const run = async (id, fn, done) => { setBusy(id); try { const ok = await fn(); if (ok !== false && done) notify(done); } finally { setBusy(""); } };

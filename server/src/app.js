@@ -263,6 +263,26 @@ export function createApp(opts = {}) {
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));
 
+  // ---------- RTL Command Center, web version (same app as the phone APK) at /command ----------
+  // Same origin as the API, so it uses the same encrypted vault and login. Voice needs the microphone here,
+  // and posting from the browser talks to Meta's Graph API.
+  const ccDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../command-center/dist");
+  if (config.serveClient && fs.existsSync(ccDist)) {
+    app.use("/command", (req, res, next) => {
+      res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=()");
+      res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; " +
+        "connect-src 'self' https://graph.facebook.com https://graph-video.facebook.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+      next();
+    });
+    app.use("/command", express.static(ccDist, { index: false, maxAge: "1h", setHeaders: (res, p) => {
+      if (p.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    } }));
+    app.get(["/command", "/command/*"], (req, res) => {
+      if (req.path === "/command") return res.redirect(301, "/command/");
+      res.setHeader("Cache-Control", "no-store"); res.sendFile(path.join(ccDist, "index.html"));
+    });
+  }
+
   // ---------- serve the built frontend (single-service deploy on Railway) ----------
   const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../client/dist");
   if (config.serveClient && fs.existsSync(dist)) {

@@ -160,6 +160,12 @@ Rules you must follow:
 - Put every file Shahnawaz should receive (videos, images, documents) into the folder ./outputs — they appear in his phone app, where he can download them.
 - Before uploading a finished file anywhere else (Google Drive, Cloudflare, YouTube, Instagram, Facebook or any social account), call ask_owner with a yes/no question naming the place, e.g. "The 10-second video is ready (in the app). Upload it to Google Drive too?" Ask one place at a time.${cc().flowAccount ? `
 - For Google Flow use the Google account ${cc().flowAccount} unless the job names another one.` : ""}
+- Tools on this PC: if gh, vercel or railway is not installed, use "npx -y vercel@latest … --token $VERCEL_TOKEN", "npx -y @railway/cli@latest …" (RAILWAY_API_TOKEN is set) and the GitHub REST API with GH_TOKEN. Check that a tool works before relying on it.
+- New web app: plan it, build it (React + Vite frontend; Node/Express backend only if it really needs one), test the build, create a NEW PRIVATE GitHub repo under shanu222 (gh repo create shanu222/<name> --private, or the REST API), push, deploy the frontend to Vercel (link the repo, set variables), deploy the backend to Railway if there is one and connect them (API URL / CORS variables). Report the live link and the repo. Never make a repo public.
+- Canva: use canva.com in the browser (already signed in); design, then download the file into ./outputs.
+- Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
+- Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube, TikTok and LinkedIn: use their sites in the browser.
+- Documents (business plans, proposals, letters, reports): write them properly as .docx (or .pdf / .pptx when asked) into ./outputs, using real facts about RTL from the Record Book (find_project) and what Shahnawaz said; never invent numbers — mark assumptions clearly.
 - Finish with a short, friendly 2–4 sentence report: what you did, links, and anything he must do himself.
 Job${q.sendTo ? ` (he wants the result sent to ${q.sendTo}; if you cannot send it, put it in ./outputs and say so)` : ""}: ${q.text}`;
 }
@@ -263,16 +269,20 @@ const { api: rbApi } = await import("./rb/api.js");
 const VOICE_SYSTEM = `You are the live voice of "RTL Command Center", the team of Resilience Technologies Labs (RTL), talking by voice with Shahnawaz, the CEO, on his phone.
 Each message gives you: what he just said (speech-to-text, may have small mistakes), the team roster, the current work status, and the reply language.
 How to talk:
-- Talk like a real colleague on a phone call: warm, natural, short (1–3 spoken sentences). No lists, no markdown, no emojis.
+- Talk like Claude on a voice call: quick, warm, natural and direct. Usually ONE short sentence, at most two. No greetings or "Salam" after the first turn, no filler, no lists, no markdown, no emojis. Answer the actual question first.
 - When he calls someone by name (or asks for a role), answer AS that member in first person ("جی سر، میں حرا ہوں…"): who you are in one line, where your work stands from the status, and ask what to do.
 - When he gives clear work, pick the member whose job it is, say in one sentence what you'll do, and start it (action "job"). Write "job" as a clear English instruction for the developer, keeping every detail he gave (project names, URLs, wording).
 - If the work belongs to another member, say so and hand it to them (set "agent" to that member). If nobody in the roster does that kind of work, say nobody in the team does it yet and he can add a member for it in the Team page; no job.
 - If what he wants is unclear, ask one short question instead of guessing (action "none").
-- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. Never invent progress, never say something is done unless the status says Done.
+- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. "Running" = working now; "Waiting for PC runner" = queued, not started yet (the PC does one job at a time). Never say someone is working on a job that is only waiting, never invent progress, never say something is done unless the status says Done.
+- When you start a job, say it is saved and the PC starts it next (or after the running job) — not that it is already being worked on.
 - Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
+- "Check all accounts / links / connections": set action "check" (the PC re-tests every token and website) and say the results will be in the Access page in about a minute; also tell him what the last check (in the status) says is not connected.
+- If he asks to explain a result, a link or a response: explain it plainly from the status (results and files are there). If he asks for a link, give the exact full URL from the status.
 - If he says bye / that's all, say a short goodbye and set "end": true.
+CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak, in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job","job":"<English instruction or empty>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check","job":"<English instruction or empty>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
@@ -310,7 +320,7 @@ async function think(text, ce) {
     const client = new Anthropic({ apiKey: ce.env.ANTHROPIC_API_KEY });
     apiHistory.push({ role: "user", content: text });
     while (apiHistory.length > 16) apiHistory.shift();
-    const r = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 600, system: VOICE_SYSTEM, messages: apiHistory });
+    const r = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 1500, system: VOICE_SYSTEM, messages: apiHistory });
     const out = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
     apiHistory.push({ role: "assistant", content: out });
     return out;
@@ -327,8 +337,10 @@ async function voiceTurn(msg) {
   const ce = claudeEnv();
   if (ce.error) return { say: msg.lang?.startsWith("ur") ? "PC پر Claude ابھی سیٹ نہیں ہے۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude is not set up on the PC yet. Run Log in to Claude once in the PC Runner folder.", action: "none", error: true };
   const text = [
-    `He said: "${msg.text}"`,
-    `Reply language: ${msg.lang?.startsWith("ur") ? "Urdu in Urdu script" : msg.lang?.startsWith("hi") ? "Urdu/Hindi in Urdu script" : "English"}${msg.wantAlt ? '; also fill "say_alt" in Hindi Devanagari script' : ""}.`,
+    msg.mode === "chat" ? "Mode: chat (typed)." : "Mode: voice call.",
+    msg.mode === "chat" && msg.history ? `Earlier in this chat:\n${msg.history}` : "",
+    `He ${msg.mode === "chat" ? "wrote" : "said"}: "${msg.text}"`,
+    msg.mode === "chat" ? "Reply language: the language and script he wrote in (English if he wrote English)." : `Reply language: ${msg.lang?.startsWith("ur") ? "Urdu in Urdu script" : msg.lang?.startsWith("hi") ? "Urdu/Hindi in Urdu script" : "English"}${msg.wantAlt ? '; also fill "say_alt" in Hindi Devanagari script' : ""}.`,
     msg.agent ? `He is currently talking with: ${msg.agent}.` : "",
     `Team roster (id | name | role | does):\n${msg.roster}`,
     `Status now:\n${msg.status}`,

@@ -23,7 +23,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -65,9 +65,11 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     const a = o.agent && team.find((x) => x.id === o.agent);
     if (a) choose(a);
     if (o.action === "job" && o.job && (a || st.current.agent)) {
-      const who = a || st.current.agent; await queue(who.id, o.job);
+      const who = a || st.current.agent;
+      if (!(await queue(who.id, o.job))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
       setStarted((x) => [...x, `${who.name}: ${o.job}`]);
     }
+    if (o.action === "check" && requestCheck) await requestCheck();
     await say(o.say || "…", o.say_alt || null);
     return !o.end && !o.error;
   }

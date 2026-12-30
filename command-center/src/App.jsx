@@ -14,10 +14,11 @@ const Badge = ({ tone = "neutral", children }) => <span className={`badge ${tone
 
 import { DEPTS, teamWith, agentById as agentByIdRaw, agentOfJob as agentOfJobRaw, checkScope } from "./team.js";
 import SecureDocs from "./SecureDocs.jsx";
-import Access, { accessItems } from "./Access.jsx";
+import Access, { accessStatus } from "./Access.jsx";
 import { Intro, VoiceStage } from "./Voice.jsx";
 import { Desk } from "./Desk.jsx";
 import MetaPublish from "./MetaPublish.jsx";
+import Chat, { Linkify, copyText } from "./Chat.jsx";
 import { bioAvailable, bioOn, bioSave, bioLoad, bioClear } from "./bio.js";
 let CUSTOM = [];
 const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
@@ -70,21 +71,31 @@ export default function App() {
     return () => clearInterval(t);
   }, [phase]);
 
+  // `next` can be a book or a function of the latest book. A function is re-applied after a conflict
+  // (the PC runner saves often), so a new job or setting is never lost.
   async function persist(next) {
     setSaving((n) => n + 1);
-    try { await vault.save(next); setBook(next); return true; }
-    catch (e) {
-      if (e.status === 401) { lock("Session ended — unlock again."); return false; }
-      if (e.status === 409) { const fresh = await vault.reload(); setBook(fresh); notify("Updated on another device — reloaded. Try again."); return false; }
-      notify(e.message); return false;
+    try {
+      for (let i = 0; i < 4; i++) {
+        const b = typeof next === "function" ? next(bookRef.current) : next;
+        try { await vault.save(b); bookRef.current = b; setBook(b); return true; }
+        catch (e) {
+          if (e.status === 401) { lock("Session ended — unlock again."); return false; }
+          if (e.status !== 409) { notify(e.message); return false; }
+          const fresh = await vault.reload(); bookRef.current = fresh; setBook(fresh);
+          if (typeof next !== "function") { notify("Updated on another device — reloaded. Try again."); return false; }
+        }
+      }
+      notify("Couldn't save — please try again."); return false;
     } finally { setSaving((n) => Math.max(0, n - 1)); }
   }
   const cc = book?.settings?.commandCenter || {};
   CUSTOM = cc.customAgents || [];
-  const setCC = (patch) => persist({ ...bookRef.current, settings: { ...bookRef.current.settings, commandCenter: { ...(bookRef.current.settings.commandCenter || {}), ...patch } } });
+  const setCC = (patch) => persist((b) => { const c = b.settings.commandCenter || {}; return { ...b, settings: { ...b.settings, commandCenter: { ...c, ...(typeof patch === "function" ? patch(c) : patch) } } }; });
   const queueCommand = async (section, text, extra = {}) => {
     const item = { id: uid(), section, agent: agentById(section).id, text, status: "Waiting for PC runner", createdAt: new Date().toISOString(), ...extra };
-    if (await setCC({ queue: [item, ...(cc.queue || [])].slice(0, 200) })) notify("Command saved. The PC runner picks it up when your PC is on.");
+    const ok = await setCC((c) => ({ queue: [item, ...(c.queue || [])].slice(0, 200) }));
+    if (ok) notify("Job saved — your PC starts it next."); return ok;
   };
 
   if (phase === "setup") return <Setup onSave={(u) => { try { localStorage.setItem(SERVER_KEY, u); } catch {} globalThis.RTL_API_BASE = u; setServerState(u); location.reload(); }} />;
@@ -94,6 +105,15 @@ export default function App() {
     const q = cc.queue || [], n = (s) => q.filter((x) => x.status === s).length, yes = n("Needs your yes");
     return `${pcOnline ? "Your PC runner is online." : "Your PC runner is offline, so no job can start until you turn it on."} ${n("Running")} job${n("Running") === 1 ? " is" : "s are"} running, ${n("Waiting for PC runner")} waiting${yes ? `, and ${yes} need${yes === 1 ? "s" : ""} your yes in the app` : ""}. Say a team member's name to talk to them.`;
   };
+  // What Claude on the PC is told each turn: the team, what each one is doing, and what was finished (with links).
+  const context = () => ({
+    roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
+    status: [pcOnline ? "PC runner: online" : "PC runner: offline",
+      (cc.googleAccounts || []).length ? `Google accounts signed in on the PC: ${cc.googleAccounts.join(", ")}` : "No Google accounts listed yet",
+      `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
+      ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
+  });
+  const requestCheck = () => setCC({ healthRequest: new Date().toISOString() });
   const wakeAgent = (a) => { const aw = cc.awake || []; if (!aw.includes(a.id)) setCC({ awake: [...aw, a.id] }); };
 
   return (
@@ -105,12 +125,7 @@ export default function App() {
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
-        context={() => ({
-          roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
-          status: [pcOnline ? "PC runner: online" : "PC runner: offline",
-            (cc.googleAccounts || []).length ? `Google accounts signed in on the PC: ${cc.googleAccounts.join(", ")}` : "No Google accounts listed yet",
-            ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 120)}${q.progress ? ` [now: ${String(q.progress).slice(0, 80)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 100)}]` : ""}`; })].join("\n") || "No jobs yet.",
-        })} />
+        context={context} requestCheck={requestCheck} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} />}
@@ -118,15 +133,16 @@ export default function App() {
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
+        {tab === "chat" && <Chat team={teamNow()} context={context} queue={(id, text) => queueCommand(id, text)} requestCheck={requestCheck} online={!!pcOnline} />}
         {tab === "access" && <Access book={book} setCC={setCC} notify={notify} />}
         {tab === "set" && <Settings goAccess={() => setTab("access")} cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
       </main>
       <nav className="tabs">
-        {[["home", "⌂", "Command"], ["cmd", "✦", "Team"], ["maint", "⚙", "Maintenance"], ["docs", "🔒", "Documents"], ["upd", "◷", "Updates"], ["set", "≡", "Settings"]].map(([k, i, l]) => (
+        {[["home", "⌂", "Command"], ["chat", "💬", "Chat"], ["cmd", "✦", "Team"], ["maint", "⚙", "Fixes"], ["docs", "🔒", "Docs"], ["upd", "◷", "Updates"], ["set", "≡", "Settings"]].map(([k, i, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
-      {!voice && <button className="mic-fab" aria-label="Talk to your team" onClick={() => setVoice(true)}>🎙</button>}
+      {!voice && tab !== "chat" && <button className="mic-fab" aria-label="Talk to your team" onClick={() => setVoice(true)}>🎙</button>}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -212,7 +228,7 @@ function Home({ book, cc, go, setCC, talk }) {
       <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
         <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● PC runner online (${cc.runner.host})` : "◌ PC runner offline — start it on your PC to run jobs"}</p>
         <button className="talk" onClick={talk}><span className="talk-mic">🎙</span><span><b>Talk to your team</b><small>Say a name: “Hira”, “Bilal aa jao”, or “Hamza, fix the Spendly issues”</small></span></button></section>
-      {(() => { const a = accessItems(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
+      {(() => { const a = accessStatus(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
       <Approvals cc={cc} setCC={setCC} />
       <div className="tiles">{tiles.map(([l, n, t]) => <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
       <h3 className="sec">Your team</h3>
@@ -279,7 +295,7 @@ function DomainList({ book, queue }) {
 function Approvals({ cc, setCC }) {
   const list = (cc.queue || []).filter((q) => q.status === "Needs your yes");
   if (!list.length) return null;
-  const answer = (q, a) => setCC({ queue: (cc.queue || []).map((x) => (x.id === q.id ? { ...x, approval: { answer: a, at: new Date().toISOString() } } : x)) });
+  const answer = (q, a) => setCC((c) => ({ queue: (c.queue || []).map((x) => (x.id === q.id ? { ...x, approval: { answer: a, at: new Date().toISOString() } } : x)) }));
   return list.map((q) => { const ag = agentOfJob(q); return (
     <div key={q.id} className="card approve" style={{ "--c": ag.color }}>
       <div className="row-h"><Avatar a={ag} state="working" /><div><b>{ag.name} needs your yes</b><small>{ag.role}</small></div></div>
@@ -529,22 +545,22 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
             setText(""); setFiles([]); setSendTo(""); setCompose(false);
           }}>Give {a.name} this job</button>
         </div>}
-        <Approvals cc={{ ...cc, queue: mine }} setCC={(p) => setCC({ queue: items.map((x) => p.queue.find((y) => y.id === x.id) || x) })} />
+        <Approvals cc={{ ...cc, queue: mine }} setCC={(p) => setCC((c) => ({ queue: (c.queue || []).map((x) => p.queue.find((y) => y.id === x.id) || x) }))} />
         {mine.length > 0 && <h3 className="sec">Work <span className="count">{mine.length}</span></h3>}
         <div className="ws-jobs">{mine.map((c) => { const tone = c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"; return (
-          <button key={c.id} className={`ws-job ${tone}`} onClick={() => setOpen(open === c.id ? null : c.id)}>
+          <div key={c.id} role="button" tabIndex={0} className={`ws-job ${tone}`} onClick={() => setOpen(open === c.id ? null : c.id)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(open === c.id ? null : c.id); }}>
             <span className="dot" /><span className="t">{c.text}</span><span className="s">{c.status === "Waiting for PC runner" ? "In line" : c.status}</span>
             {open === c.id && <span className="more">
-              {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}
+              {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small className="res" onClick={(e) => e.stopPropagation()}><Linkify text={c.result} /> <button className="copy-chip" onClick={() => copyText(c.result)}>Copy all</button></small>}
               {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="out-row">
                 <span className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>
                 <span className="link" onClick={(e) => { e.stopPropagation(); setPub({ file: o, job: c }); }}>📣 Publish</span>
                 {Capacitor.isNativePlatform() && <span className="link" onClick={(e) => { e.stopPropagation(); shareOutput(o); }}>↗ Share</span>}</span>)}</span>}
               {c.published?.length > 0 && <small className="ok-t">{c.published.join(" · ")}</small>}
               <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
-              {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC({ queue: items.filter((x) => x.id !== c.id) }); }}>Remove</span>}
+              {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC((cur) => ({ queue: (cur.queue || []).filter((x) => x.id !== c.id) })); }}>Remove</span>}
             </span>}
-          </button>); })}</div>
+          </div>); })}</div>
         <button className="link ws-about" onClick={() => setAbout(!about)}>{about ? "Hide" : `What ${a.name} does`}</button>
         {about && <ol className="steps">{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
       </div>

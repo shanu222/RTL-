@@ -73,6 +73,8 @@ export const AGENTS = [
   // Company & legal
   A("secp", "company", "Adeel", "Company Secretary (SECP)", "#14b8a6", /secp|smc|private limited|pvt|company|resolution|annual return|form [a-z0-9]+|director|share|fbr|ntn|pseb|registration|compliance/i,
     ["Check the official SECP / FBR / PSEB pages and your company records", "Tell you what is due or needed (forms, fees, deadlines, documents)", "Prepare drafts: resolutions, forms, letters (into ./outputs)", "Fill online forms in your PC browser only when you say so", "Submit or pay only after your yes; report every step"], "e.g. What do I need to convert RTL from SMC to private limited?"),
+  A("planner", "company", "Hassan", "Business Planner", "#0d9488", /business plan|strategy|pitch|proposal|investor|financial|budget|market research|swot|company profile|grant/i,
+    ["Collect RTL's real facts (products, team, records) and what you told me", "Research the market and competitors", "Write the plan / proposal as a proper document", "Mark every assumption, never invent numbers", "Put the file in the app and report"], "e.g. Business plan for RTL for 2027"),
   // Office
   A("office", "office", "Usman", "NDMA Office Assistant", "#fb923c", /ppt|slides|presentation|letter|summary|ndma|seminar/i,
     ["Read your instructions and attached file", "Make the slides / document", "Check it once more", "Send to the email or WhatsApp you choose", "Report"], "e.g. 6 slides on Vision 2027 flood measures"),

@@ -348,6 +348,8 @@ export default function App() {
               {n.count > 0 && <em className={n.alert ? "alert" : ""}>{n.count}</em>}
             </button>
           ))}
+          {/* The RTL Command Center (same agents as the phone app) — a separate app served by this server, opens in its own tab. */}
+          <a className="nav-cc" href="/command/" target="_blank" rel="noopener"><Icon name="external" /><span>RTL Command Center</span></a>
         </nav>
         <div className="side-foot">
           <div className="who"><span className="avatar">{(vault.currentUser() || "A").slice(0, 1).toUpperCase()}</span><div><b>{vault.currentUser()}</b><small>Administrator</small></div></div>

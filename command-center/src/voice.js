@@ -31,7 +31,7 @@ export async function stopListening() { if (native) try { await SpeechRecognitio
 export async function speak(text, lang = "en-IN", fallback = null) {
   if (!text) return true;
   try {
-    if (native) { await TextToSpeech.stop().catch(() => {}); await TextToSpeech.speak({ text, lang, rate: 1.0, pitch: 1.0, volume: 1.0, category: "playback" }); return true; }
+    if (native) { await TextToSpeech.stop().catch(() => {}); await TextToSpeech.speak({ text, lang, rate: 1.08, pitch: 1.0, volume: 1.0, category: "playback" }); return true; }
     if (globalThis.speechSynthesis) { await new Promise((res, rej) => { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.onend = res; u.onerror = rej; speechSynthesis.cancel(); speechSynthesis.speak(u); }); return true; }
   } catch {
     if (fallback?.text) return speak(fallback.text, fallback.lang);
@@ -51,7 +51,7 @@ const ALIASES = {
   deps: ["danish", "دانش", "दानिश"], monitor: ["iqbal", "اقبال", "इकबाल", "इक़बाल"], "video-lead": ["ayesha", "aisha", "عائشہ", "आयशा"],
   script: ["fatima", "فاطمہ", "फातिमा"], prompt: ["zain", "زین", "ज़ैन", "जैन"], generator: ["areeba", "عریبہ", "अरीबा"],
   voice: ["waqas", "وقاص", "वक़ास", "वकास"], editor: ["mariam", "maryam", "مریم", "मरियम"], social: ["sana", "ثنا", "सना"],
-  content: ["rabia", "رابعہ", "राबिया"], graphics: ["ali", "علی", "अली"], secp: ["adeel", "عدیل", "अदील"],
+  content: ["rabia", "رابعہ", "राबिया"], planner: ["hassan", "hasan", "حسن", "हसन"], graphics: ["ali", "علی", "अली"], secp: ["adeel", "عدیل", "अदील"],
   office: ["usman", "عثمان", "उस्मान"], mail: ["huma", "ہما", "हुमा"],
 };
 // Words that only call someone ("come", "aa jao", "bulao") — removed before the rest is taken as the job.
@@ -87,15 +87,17 @@ export async function ttsSupports(lang) {
 // Ask the PC runner's Claude (through the server's encrypted relay). Resolves with its reply or throws on timeout.
 import { api } from "@rb/api.js";
 import * as vault from "@rb/vault.js";
+let phoneCursor = null; // kept between turns, so each turn is one send + one wait (faster replies)
 export async function askBrain(text, ctx, ms = 45000) {
   const id = globalThis.crypto.randomUUID();
-  let { cursor } = await api("/api/relay?box=phone");
+  if (phoneCursor === null) phoneCursor = (await api("/api/relay?box=phone")).cursor;
+  let cursor = phoneCursor;
   await api("/api/relay", { method: "POST", body: { box: "runner", data: await vault.seal({ id, at: Date.now(), text, ...ctx }) } });
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const r = await api(`/api/relay?box=phone&after=${cursor}&wait=${Math.min(20, Math.ceil((end - Date.now()) / 1000))}`);
     for (const m of r.messages) {
-      cursor = Math.max(cursor, m.id);
+      cursor = Math.max(cursor, m.id); phoneCursor = cursor;
       const o = await vault.openSealed(m.data).catch(() => null);
       if (o?.re === id) return o;
     }
