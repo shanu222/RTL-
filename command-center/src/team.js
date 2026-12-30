@@ -82,6 +82,8 @@ export const AGENTS = [
     ["Read your instructions and attached file", "Make the slides / document", "Check it once more", "Send to the email or WhatsApp you choose", "Report"], "e.g. 6 slides on Vision 2027 flood measures"),
   A("mail", "office", "Huma", "Gmail Watcher", "#f97316", /gmail|email|mail|inbox|reply|deadline/i,
     ["Read your connected Gmail inboxes", "Find important mails and deadlines", "Tell you which need a reply and by when", "Draft replies — send only after your yes", "Report"], "e.g. Which emails need a reply this week?"),
+  A("company-mail", "company", "Zoya", "Company Email Manager", "#0ea5e9", /company (e-?mail|inbox|mail)|sustainablesolution360\.com|official (e-?mail|mail)|business email|client email|work email/i,
+    ["Read the company inbox (shahnawaz@sustainablesolution360.com)", "Sort client, partner and official mails", "Tell you what needs a reply and by when", "Draft replies in the company's voice — send only after your yes", "Report"], "e.g. Any client emails in the company inbox today?"),
 ];
 
 // What each member can actually do, and where (said in their introduction, used to hand work to the right person).
@@ -115,7 +117,8 @@ export const CAN = {
   planner: "write business plans, proposals and company profiles as Word / PDF",
   secp: "SECP / FBR / PSEB requirements, forms and drafts; files online only after your yes",
   office: "NDMA slides, letters and summaries",
-  mail: "read your Gmail inboxes, find deadlines, draft replies (sent only after your yes)",
+  mail: "read your personal Gmail inboxes, find deadlines, draft replies (sent only after your yes)",
+  "company-mail": "read and answer the company email (shahnawaz@sustainablesolution360.com) in its webmail on the PC — client, partner and official mails; sends only after your yes",
 };
 
 // Members you add yourself in the app (kept encrypted in your vault).

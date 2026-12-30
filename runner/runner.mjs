@@ -115,7 +115,12 @@ const job = (id) => (cc().queue || []).find((q) => q.id === id);
 const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (q) Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
 
 // Ask you in the phone app and wait for the answer.
+const waitingAsk = new Set(); // jobs this runner is waiting on right now
 async function askOwner(id, question) {
+  waitingAsk.add(id);
+  try { return await askOwnerWait(id, question); } finally { waitingAsk.delete(id); }
+}
+async function askOwnerWait(id, question) {
   await patchJob(id, { status: "Needs your yes", question, approval: null });
   log(`  ⏸ waiting for your yes: ${question}`);
   for (let i = 0; i < 8640; i++) {
@@ -144,6 +149,7 @@ function toolEnv() {
   if (s.google?.serviceAccountJson) {
     try { const f = path.join(os.tmpdir(), "rtl-google-sa.json"); fs.writeFileSync(f, s.google.serviceAccountJson, { mode: 0o600 }); e.GOOGLE_APPLICATION_CREDENTIALS = f; } catch {}
   }
+  if (c.companyMail?.url) { e.COMPANY_MAIL = c.companyMail.address || ""; e.COMPANY_WEBMAIL = c.companyMail.url; }
   if ((c.youtubeChannels || []).length) e.YOUTUBE_CHANNELS = c.youtubeChannels.join(" | ");
   return e;
 }
@@ -170,6 +176,7 @@ Rules you must follow:
 - Vercel and Railway: you have full account access with VERCEL_TOKEN and RAILWAY_API_TOKEN — create projects, link GitHub repos, set or change environment variables, redeploy, read logs and fix build errors. Ask first before deleting a project or service, or changing a live domain.
 - Analytics and data: get numbers straight from the source, not through other apps — Google service account at GOOGLE_APPLICATION_CREDENTIALS for the Play Developer API, Search Console API and GA4 Data API (if a property refuses, tell him to add the service account email as a user there); AdMob, YouTube Studio and anything else through the signed-in Google accounts in the browser; Vercel Analytics with VERCEL_TOKEN. Digital Performance 360 and Growth Desk are his own dashboards (find_project gives their links) — use them to cross-check.
 - YouTube: channels he has listed are in YOUTUBE_CHANNELS. Upload through YouTube Studio in the browser with the matching Google account; ask before publishing.
+- Company email (COMPANY_MAIL, webmail at COMPANY_WEBMAIL): open the webmail in the browser (already signed in), read and draft; send only after his yes. Personal Gmail is separate.
 - Canva: use canva.com in the browser (already signed in); design, then download the file into ./outputs.
 - Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
 - Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube (Studio), TikTok and LinkedIn (the RTL company page — he is admin): use their sites in the browser, already signed in.
@@ -296,13 +303,14 @@ How to talk:
 - Questions about what the team has or can do ("which Facebook pages do you have", "who handles this page", "which YouTube channels", "which Google accounts", "can you deploy on Vercel", "who uploads to YouTube"): answer straight from ACCOUNTS & ACCESS and the roster in the status — name the pages, channels, accounts and the member who does that work, and say plainly if something is not connected yet and how he can connect it.
 - If the answer needs a live look (is a file in Google Drive, what is on a YouTube channel, a site's current state, latest emails): start a short job for the right member to check and report back (e.g. "Check Google Drive (account …) for a file named … and report whether it exists and its link"), and tell him you've sent someone to look.
 - "Sync / update the data / refresh everything": set action "sync" (the PC re-syncs the Record Book and social numbers now). Data in the status says when it was last synced — mention it if it's old.
+- Jobs waiting for his yes are listed in the status as "Needs your yes" with their #id and question. When he answers by voice or chat ("ہاں بھیج دو", "yes send it", "نہیں"), set action "approve" with "approve" = that #id and "answer" = "yes" or "no", and confirm in one sentence what will happen. If more than one is waiting and it's unclear which, ask which one. Payments, purchases and permanent deletions still need a tap on the button — say so.
 - If he tells you a YouTube channel to remember ("add my channel …"), set action "add_channel" with "channel" = the channel name (and account if he said it).
 - "Check all accounts / links / connections": set action "check" (the PC re-tests every token and website) and say the results will be in the Access page in about a minute; also tell him what the last check (in the status) says is not connected.
 - If he asks to explain a result, a link or a response: explain it plainly from the status (results and files are there). If he asks for a link, give the exact full URL from the status.
 - If he says bye / that's all, say a short goodbye and set "end": true.
 CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel|approve","approve":"<#id for approve>","answer":"yes|no","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
@@ -546,6 +554,13 @@ for (;;) {
     if (Date.now() - lastBeat > 120000) await beat();
     const hr = cc().healthRequest, ha = cc().health?.at;
     if (!login?.alive && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
+    // A yes / no given after the runner restarted (or on another PC): pick the job up again instead of leaving it stuck.
+    for (const q of cc().queue || []) {
+      if (q.status === "Needs your yes" && q.approval?.answer && !waitingAsk.has(q.id)) {
+        if (q.approval.answer === "yes") await patchJob(q.id, { status: "Waiting for PC runner", text: `${q.text}\n(Shahnawaz already said YES to: "${q.question}". Do exactly that now without asking again.)`, question: null, approval: null });
+        else await patchJob(q.id, { status: "Cancelled", result: "You said no — nothing was done.", question: null });
+      }
+    }
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
     if (next && !login?.alive) { jobRunning = true; try { await runJob(next); } finally { jobRunning = false; } }
     else if (!login?.alive) {

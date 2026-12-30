@@ -121,11 +121,12 @@ export default function App() {
       `- Record Book data last synced: ${book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"} (the PC syncs automatically every ${cc.autoSyncHours ?? 3} h)`,
       `- Facebook / Instagram numbers${cc.socialStats?.at ? ` (as of ${new Date(cc.socialStats.at).toLocaleString()})` : ""}: ${(cc.socialStats?.pages || []).map((p) => `${p.page}: ${p.followers ?? p.likes ?? "?"} followers${p.ig ? `, Instagram @${p.ig.username} ${p.ig.followers} followers / ${p.ig.posts} posts` : ""}`).join("; ") || "not fetched yet"}`,
       `- YouTube, LinkedIn, TikTok and Canva have no API connection: for their latest numbers or files the team opens them in the PC browser (start a short job).`,
+      `- Company email ${cc.companyMail?.address || "shahnawaz@sustainablesolution360.com"}: Zoya handles it${cc.companyMail?.url ? ` (webmail ${cc.companyMail.url}${cc.accessDone?.companymail ? ", signed in on the PC" : ", not signed in yet"})` : " — not connected yet (Connect page → Company email)"}. Personal Gmail: Huma.`,
       `- Analytics: Noor reads Search Console, GA4, Play Console and AdMob directly (Google service account ${book.settings.sync?.google?.serviceAccountJson ? "available" : "not added"} + the signed-in Google accounts), plus Vercel Analytics, Digital Performance 360 and Growth Desk.`,
       `- Tokens: GitHub ${book.settings.sync?.github?.token ? "yes (repos, push)" : "no"}, Vercel ${book.settings.sync?.vercel?.token ? "yes (deploy, domains — Saad / Kamran)" : "no"}, Railway ${book.settings.sync?.railway?.token ? "yes (backends — Faisal / Saad)" : "no"}, Cloudflare ${book.settings.sync?.cloudflare?.token ? "yes" : "no"}, Namecheap ${cc.namecheap?.apiKey ? "yes" : "no"}, Resend ${cc.resend?.apiKey ? "yes" : "no"}, Play service account ${book.settings.sync?.google?.serviceAccountJson ? "yes" : "no"}`,
       `- Projects in the Record Book (${book.records.filter((r) => !isAccount(r)).length}): ${book.records.filter((r) => !isAccount(r)).slice(0, 60).map((r) => `${r.name}${r.frontend?.host ? ` [${r.frontend.host}]` : ""}${r.backend?.host ? ` [api ${r.backend.host}]` : ""}${r.android?.packageId ? " [Play]" : ""}`).join("; ")}`,
       `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
-      ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
+      ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"} (${a?.role || ""}): ${q.status}${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}${q.approval ? ` (already answered: ${q.approval.answer})` : ""}` : ""} — ${String(q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
   });
   const requestCheck = () => setCC({ healthRequest: new Date().toISOString() });
   const wakeAgent = (a) => { const aw = cc.awake || []; if (!aw.includes(a.id)) setCC({ awake: [...aw, a.id] }); };
@@ -139,7 +140,12 @@ export default function App() {
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
-        context={context} requestCheck={requestCheck} requestSync={() => setCC({ syncRequest: new Date().toISOString() })} addChannel={(ch) => setCC((c) => ({ youtubeChannels: [...new Set([...(c.youtubeChannels || []), String(ch).trim()])].filter(Boolean) }))} />
+        context={context} requestCheck={requestCheck} requestSync={() => setCC({ syncRequest: new Date().toISOString() })} approveJob={async (id, ans) => {
+          const q = (bookRef.current.settings.commandCenter?.queue || []).find((x) => x.status === "Needs your yes" && String(x.id).startsWith(String(id || "").replace("#", "")));
+          if (!q) return "none";
+          if (/\b(pay|payment|purchase|buy|charge|card|transfer money|delete permanently|permanently delete|drop table)\b/i.test(q.question || "") && ans === "yes") return "tap";
+          return (await setCC((c) => ({ queue: (c.queue || []).map((x) => (x.id === q.id ? { ...x, approval: { answer: ans === "yes" ? "yes" : "no", at: new Date().toISOString(), by: "voice" } } : x)) }))) ? "ok" : "fail";
+        }} addChannel={(ch) => setCC((c) => ({ youtubeChannels: [...new Set([...(c.youtubeChannels || []), String(ch).trim()])].filter(Boolean) }))} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
@@ -317,7 +323,7 @@ function Approvals({ cc, setCC }) {
     <div key={q.id} className="card approve" style={{ "--c": ag.color }}>
       <div className="row-h"><Avatar a={ag} state="working" /><div><b>{ag.name} needs your yes</b><small>{ag.role}</small></div></div>
       <p>{q.question}</p><p className="muted small">Job: {q.text}</p>
-      <div className="actions">{q.approval ? <Badge tone="info">Answer sent: {q.approval.answer}</Badge> : <>
+      <div className="actions">{q.approval ? <Badge tone="info">✓ You said {q.approval.answer} — your PC carries on within a few seconds</Badge> : <>
         <button className="primary sm" onClick={() => answer(q, "yes")}>Yes, do it</button>
         <button className="ghost sm danger" onClick={() => answer(q, "no")}>No</button></>}</div>
     </div>); });
@@ -570,7 +576,7 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
             setText(""); setFiles([]); setSendTo(""); setCompose(false);
           }}>Give {a.name} this job</button>
         </div>}
-        <Approvals cc={{ ...cc, queue: mine }} setCC={(p) => setCC((c) => ({ queue: (c.queue || []).map((x) => p.queue.find((y) => y.id === x.id) || x) }))} />
+        <Approvals cc={{ ...cc, queue: mine }} setCC={setCC} />
         {mine.length > 0 && <h3 className="sec">Work <span className="count">{mine.length}</span></h3>}
         <div className="ws-jobs">{mine.map((c) => { const tone = c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"; return (
           <div key={c.id} role="button" tabIndex={0} className={`ws-job ${tone}`} onClick={() => setOpen(open === c.id ? null : c.id)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(open === c.id ? null : c.id); }}>

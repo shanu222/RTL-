@@ -27,7 +27,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -81,6 +81,10 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       const who = a || st.current.agent;
       if (!(await queue(who.id, o.job, o.continues ? { continues: o.continues } : undefined))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
       setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = `✓ Job saved for ${who.name} — your PC starts it next.`;
+    }
+    if (o.action === "approve" && approveJob) {
+      const r = await approveJob(o.approve, o.answer);
+      st.current.note = r === "ok" ? `✓ ${o.answer === "no" ? "Told the team: no" : "Yes sent — the team carries on now"}` : r === "tap" ? "This one involves money or deleting — please tap Yes on the card yourself." : r === "none" ? "No job is waiting for a yes right now." : "Couldn't save your answer — tap it on the card.";
     }
     if (o.action === "sync" && requestSync && (await requestSync())) st.current.note = "✓ Your PC is syncing all data now.";
     if (o.action === "add_channel" && o.channel && addChannel && (await addChannel(o.channel))) st.current.note = `✓ Saved YouTube channel: ${o.channel}`;
