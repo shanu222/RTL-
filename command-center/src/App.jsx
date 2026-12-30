@@ -113,6 +113,12 @@ export default function App() {
     roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
     status: [pcOnline ? "PC runner: online" : "PC runner: offline",
       (cc.googleAccounts || []).length ? `Google accounts signed in on the PC: ${cc.googleAccounts.join(", ")}` : "No Google accounts listed yet",
+      `ACCOUNTS & ACCESS the team has (answer "which pages / channels / accounts do you have" from here):`,
+      `- Facebook Pages connected through the Meta API (Sana, Social Media Manager, posts to them): ${(cc.meta?.pages || []).map((p) => `${p.name}${p.ig ? ` (Instagram @${p.ig.username})` : " (no Instagram linked)"}`).join("; ") || "none yet"}`,
+      `- YouTube channels: ${(cc.youtubeChannels || []).join("; ") || "not listed yet (he can list them on the Connect page; the team can also open YouTube Studio in the PC browser to check)"}`,
+      `- Google accounts signed in on the PC browser (Gmail, Drive, YouTube, Flow, Play, Firebase, AdMob): ${(cc.googleAccounts || []).join(", ") || "not listed yet"}${cc.flowAccount ? `; Flow uses ${cc.flowAccount}` : ""}${cc.driveAccount ? `; Drive uses ${cc.driveAccount}` : ""}`,
+      `- Tokens: GitHub ${book.settings.sync?.github?.token ? "yes (repos, push)" : "no"}, Vercel ${book.settings.sync?.vercel?.token ? "yes (deploy, domains — Saad / Kamran)" : "no"}, Railway ${book.settings.sync?.railway?.token ? "yes (backends — Faisal / Saad)" : "no"}, Cloudflare ${book.settings.sync?.cloudflare?.token ? "yes" : "no"}, Namecheap ${cc.namecheap?.apiKey ? "yes" : "no"}, Resend ${cc.resend?.apiKey ? "yes" : "no"}, Play service account ${book.settings.sync?.google?.serviceAccountJson ? "yes" : "no"}`,
+      `- Projects in the Record Book (${book.records.filter((r) => !isAccount(r)).length}): ${book.records.filter((r) => !isAccount(r)).slice(0, 60).map((r) => `${r.name}${r.frontend?.host ? ` [${r.frontend.host}]` : ""}${r.backend?.host ? ` [api ${r.backend.host}]` : ""}${r.android?.packageId ? " [Play]" : ""}`).join("; ")}`,
       `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
       ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
   });
@@ -450,6 +456,14 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="hi-IN">Hindi</option>
             <option value="en-US">English (US)</option>
           </select></label>
+        <label>Phone listens with
+          <select value={cc.hearLang || ""} onChange={(e) => setCC({ hearLang: e.target.value || null })}>
+            <option value="">Best for spoken Urdu (Hindi recogniser — recommended)</option>
+            <option value="ur-PK">Urdu recogniser</option>
+            <option value="en-IN">English (India / Pakistan accent)</option>
+            <option value="en-US">English (US)</option>
+          </select></label>
+        <p className="muted small">Spoken Urdu and Hindi sound the same, and the phone's Hindi recogniser hears it much better; the team still answers in Urdu.</p>
         <label className="chk"><input type="checkbox" checked={cc.voiceOnOpen !== false} onChange={(e) => setCC({ voiceOnOpen: e.target.checked })} /> Start listening as soon as the app opens (works with "Hey Google, open RTL Command Center")</label>
         <label className="chk"><input type="checkbox" checked={cc.voiceGreeting !== false} onChange={(e) => setCC({ voiceGreeting: e.target.checked })} /> Say "Welcome back" when the app opens</label>
         <b>Dashboards</b>

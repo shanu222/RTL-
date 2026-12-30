@@ -62,6 +62,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
   const [ga, setGa] = useState((cc.googleAccounts || []).join("\n")), [rs, setRs] = useState("");
+  const [yt, setYt] = useState((cc.youtubeChannels || []).join("\n"));
   const mark = (id, v) => setCC({ accessDone: { ...(cc.accessDone || {}), [id]: v } });
   const okCount = items.filter((i) => i.ok).length;
   return (
@@ -88,6 +89,9 @@ export default function Access({ book, setCC, notify = () => {} }) {
           {i.input === "google" && <div className="form">
             <textarea rows={3} value={ga} onChange={(e) => setGa(e.target.value)} placeholder={"one email per line, e.g.\nshanu1998end@gmail.com"} />
             <button className={`primary sm ${busy === "ga" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("ga", () => setCC({ googleAccounts: ga.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /@/.test(x)) }), "Google accounts saved ✓")}>{busy === "ga" ? "Saving…" : "Save accounts"}</button></div>}
+          {i.id === "youtube" && <div className="form">
+            <textarea rows={3} value={yt} onChange={(e) => setYt(e.target.value)} placeholder={"Your YouTube channels, one per line, e.g.\nNET360 Preparation (shanu1998end@gmail.com)"} />
+            <button className={`primary sm ${busy === "yt" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("yt", () => setCC({ youtubeChannels: yt.split("\n").map((x) => x.trim()).filter(Boolean) }), "YouTube channels saved ✓")}>Save channels</button></div>}
           {["play", "meta", "youtube", "gmail", "drive", "secp", "canva", "firebase", "admob"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
         </div>))}
     </>

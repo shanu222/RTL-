@@ -87,7 +87,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     if (!st.current.alive) return null;
     window.dispatchEvent(new Event("cc-activity"));
     setPhase("listening"); setHeard("");
-    try { const t = (await listen(lang)) || ""; setHeard(t); setPhase("idle"); if (t.trim() && !st.current.paused) add({ me: true, text: t.trim() }); return st.current.paused ? null : t; }
+    try { const t = (await listen(settings.hearLang || (lang.startsWith("ur") ? "hi-IN" : lang))) || ""; setHeard(t); setPhase("idle"); if (t.trim() && !st.current.paused) add({ me: true, text: t.trim() }); return st.current.paused ? null : t; }
     catch (e) {
       setPhase("idle");
       if (/understand|no match|match|timeout|speech|busy|client/i.test(e.message || "") && !/allow|permission|available/i.test(e.message || "")) return "";
