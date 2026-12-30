@@ -79,7 +79,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     if (a) choose(a);
     if (o.action === "job" && o.job && (a || st.current.agent)) {
       const who = a || st.current.agent;
-      if (!(await queue(who.id, o.job))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
+      if (!(await queue(who.id, o.job, o.continues ? { continues: o.continues } : undefined))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
       setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = `✓ Job saved for ${who.name} — your PC starts it next.`;
     }
     if (o.action === "sync" && requestSync && (await requestSync())) st.current.note = "✓ Your PC is syncing all data now.";
@@ -170,7 +170,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       if (f.rest && f.rest.length >= 8) return propose(f.agent, f.rest);
       const a = f.agent;
       s.awaiting = "task";
-      await say(`Hi, I'm ${a.name}, your ${a.role}. ${a.steps?.[0] ? `I ${a.steps[0].charAt(0).toLowerCase()}${a.steps[0].slice(1)}, then ${a.steps[1]?.toLowerCase() || "do the work"}.` : ""} ${updateFrom(a, items)} What should I do?`);
+      await say(`Hi, I'm ${a.name}, your ${a.role}. ${a.can ? `I can ${a.can}.` : ""} ${updateFrom(a, items)} What should I do?`);
       return true;
     }
     if (s.awaiting === "task" && s.agent) return propose(s.agent, t);

@@ -95,6 +95,7 @@ export default function App() {
   CUSTOM = cc.customAgents || [];
   const setCC = (patch) => persist((b) => { const c = b.settings.commandCenter || {}; return { ...b, settings: { ...b.settings, commandCenter: { ...c, ...(typeof patch === "function" ? patch(c) : patch) } } }; });
   const queueCommand = async (section, text, extra = {}) => {
+    if (extra.continues) { const prev = (bookRef.current.settings.commandCenter?.queue || []).find((q) => String(q.id).startsWith(String(extra.continues).replace("#", ""))); extra = { ...extra, continues: prev?.id || undefined }; }
     const item = { id: uid(), section, agent: agentById(section).id, text, status: "Waiting for PC runner", createdAt: new Date().toISOString(), ...extra };
     const ok = await setCC((c) => ({ queue: [item, ...(c.queue || [])].slice(0, 200) }));
     if (ok) notify("Job saved — your PC starts it next."); return ok;
@@ -110,7 +111,7 @@ export default function App() {
   };
   // What Claude on the PC is told each turn: the team, what each one is doing, and what was finished (with links).
   const context = () => ({
-    roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | ${(a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
+    roster: teamNow().map((a) => `${a.id} | ${a.name} | ${a.role} | can: ${a.can || (a.steps || []).slice(0, 2).join("; ")}`).join("\n"),
     status: [pcOnline ? "PC runner: online" : "PC runner: offline",
       (cc.googleAccounts || []).length ? `Google accounts signed in on the PC: ${cc.googleAccounts.join(", ")}` : "No Google accounts listed yet",
       `ACCOUNTS & ACCESS the team has (answer "which pages / channels / accounts do you have" from here):`,
@@ -124,7 +125,7 @@ export default function App() {
       `- Tokens: GitHub ${book.settings.sync?.github?.token ? "yes (repos, push)" : "no"}, Vercel ${book.settings.sync?.vercel?.token ? "yes (deploy, domains — Saad / Kamran)" : "no"}, Railway ${book.settings.sync?.railway?.token ? "yes (backends — Faisal / Saad)" : "no"}, Cloudflare ${book.settings.sync?.cloudflare?.token ? "yes" : "no"}, Namecheap ${cc.namecheap?.apiKey ? "yes" : "no"}, Resend ${cc.resend?.apiKey ? "yes" : "no"}, Play service account ${book.settings.sync?.google?.serviceAccountJson ? "yes" : "no"}`,
       `- Projects in the Record Book (${book.records.filter((r) => !isAccount(r)).length}): ${book.records.filter((r) => !isAccount(r)).slice(0, 60).map((r) => `${r.name}${r.frontend?.host ? ` [${r.frontend.host}]` : ""}${r.backend?.host ? ` [api ${r.backend.host}]` : ""}${r.android?.packageId ? " [Play]" : ""}`).join("; ")}`,
       `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
-      ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
+      ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"} (${a?.role || ""}): ${q.status} — ${String(q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
   });
   const requestCheck = () => setCC({ healthRequest: new Date().toISOString() });
   const wakeAgent = (a) => { const aw = cc.awake || []; if (!aw.includes(a.id)) setCC({ awake: [...aw, a.id] }); };
@@ -134,7 +135,7 @@ export default function App() {
       {saving > 0 && <div className="savebar" role="status" aria-label="Saving" />}
             {intro && !WEB && <Intro team={teamNow()} greet={cc.voiceGreeting !== false && cc.voiceOnOpen === false} onDone={() => { setIntro(false); if (cc.voiceOnOpen !== false) setVoice("auto"); }} />}
       <VoiceStage open={!!voice} startWith={typeof voice === "string" && voice !== "auto" ? voice : null} greet={voice === "auto"} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
-        queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
+        queue={(id, text, extra) => queueCommand(id, text, extra || {})} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}

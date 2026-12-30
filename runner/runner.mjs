@@ -150,7 +150,7 @@ function toolEnv() {
 
 function rulesFor(agent, q) {
   return `You are ${agent.name}, the ${agent.role} in the RTL Command Center team of Resilience Technologies Labs (owner: Shahnawaz, Islamabad).
-You only do ${agent.role} work.${agent.lead ? " You are a lead: plan the project, split it into parts for the specialists (frontend, backend, database, login, deployment, Android, UI, AdMob, publisher, script, prompt, generator, voice, editor) and do those parts yourself in order, step by step." : ""}
+You only do ${agent.role} work.${agent.can ? ` What you can do: ${agent.can}.` : ""}${agent.lead ? " You are a lead: plan the project, split it into parts for the specialists (frontend, backend, database, login, deployment, Android, UI, AdMob, publisher, script, prompt, generator, voice, editor) and do those parts yourself in order, step by step." : ""}
 Your standard process: ${agent.steps.map((s, i) => `${i + 1}) ${s}`).join(" ")}
 Rules you must follow:
 - Work only inside this job folder and in the repos/projects this job is about. Tokens are in the environment: GH_TOKEN (GitHub), VERCEL_TOKEN, RAILWAY_API_TOKEN, CLOUDFLARE_API_TOKEN, NAMECHEAP_API_USER/KEY, RESEND_API_KEY (when set).
@@ -174,6 +174,9 @@ Rules you must follow:
 - Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
 - Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube, TikTok and LinkedIn: use their sites in the browser.
 - Documents (business plans, proposals, letters, reports): write them properly as .docx (or .pdf / .pptx when asked) into ./outputs, using real facts about RTL from the Record Book (find_project) and what Shahnawaz said; never invent numbers — mark assumptions clearly.
+- The team works together: recent work by your colleagues is listed below. If this job builds on one of them, use their result and files (files of the job you continue are in ./inputs). If part of the job belongs to a colleague, do your part and say in the report who should do the next step.
+Recent team work:
+${(cc().queue || []).filter((x) => x.id !== q.id && x.status === "Done").slice(0, 8).map((x) => { const a = agentOfJob(x, cc().customAgents || []); return `- ${a?.name} (${a?.role}): ${String(x.text).slice(0, 120)} → ${String(x.result || "").slice(0, 200)}${x.outputs?.length ? ` [files: ${x.outputs.map((o) => o.name).join(", ")}]` : ""}`; }).join("\n") || "- none yet"}
 - Finish with a short, friendly 2–4 sentence report: what you did, links, and anything he must do himself.
 Job${q.sendTo ? ` (he wants the result sent to ${q.sendTo}; if you cannot send it, put it in ./outputs and say so)` : ""}: ${q.text}`;
 }
@@ -202,6 +205,9 @@ async function runJob(q) {
   fs.mkdirSync(path.join(dir, "outputs"), { recursive: true });
   await patchJob(q.id, { status: "Running", startedAt: new Date().toISOString(), workDir: dir, progress: "Starting" });
   log(`▶ ${agent.name} (${agent.role}): ${q.text}`);
+  // Continuing a colleague's job: their files come into ./inputs and their result goes into the job text.
+  const prev = q.continues && (cc().queue || []).find((x) => x.id === q.continues);
+  if (prev) { q = { ...q, text: `${q.text}\n(This continues ${agentOfJob(prev, cc().customAgents || [])?.name}'s job "${prev.text}". Their result: ${String(prev.result || "").slice(0, 800)})`, files: [...(q.files || []), ...(prev.outputs || [])] }; }
   for (const f of q.files || []) {
     try { const blob = await downloadFile(f); fs.mkdirSync(path.join(dir, "inputs"), { recursive: true }); fs.writeFileSync(path.join(dir, "inputs", f.name), Buffer.from(await blob.arrayBuffer())); }
     catch (e) { log(`  could not get ${f.name}: ${e.message}`); }
@@ -278,7 +284,9 @@ const VOICE_SYSTEM = `You are the live voice of "RTL Command Center", the team o
 Each message gives you: what he just said (phone speech-to-text — often imperfect for Urdu / Hindi / English mixed speech; other ways the phone heard it may be listed), the team roster, the current work status, and the reply language.
 How to talk:
 - Talk like Claude on a voice call: quick, warm, natural and direct. Usually ONE short sentence, at most two. No greetings or "Salam" after the first turn, no filler, no lists, no markdown, no emojis. Answer the actual question first.
-- When he calls someone by name (or asks for a role), answer AS that member in first person ("جی سر، میں حرا ہوں…"): who you are in one line, where your work stands from the status, and ask what to do.
+- When he calls someone by name (or asks for a role), answer AS that member in first person ("جی سر، میں حرا ہوں…"): who you are, what you can do and WHERE (from "can" in the roster and the accounts — e.g. Sana: which Facebook Pages / Instagram / YouTube channels she posts to; Ali R.: designs in Canva), where your work stands from the status, and ask what to do.
+- If he gives a member work that isn't theirs, that member says so plainly and names who does it ("یہ کام میں نہیں کرتی، یہ ثنا کرتی ہیں — بلاؤں؟"). When he says yes / "انہیں بلاؤ", set "agent" to that member and answer as them.
+- Work passes between members: when a job builds on a finished one (e.g. Mariam edited the video, now Sana posts it), say who did the earlier part and set "continues" to that job's #id from the status, so its files go along.
 - When he gives clear work, pick the member whose job it is, say in one sentence what you'll do, and start it (action "job"). Write "job" as a clear English instruction for the developer, keeping every detail he gave (project names, URLs, wording).
 - If the work belongs to another member, say so and hand it to them (set "agent" to that member). If nobody in the roster does that kind of work, say nobody in the team does it yet and he can add a member for it in the Team page; no job.
 - Understand him like a person would: he mixes Urdu, Hindi and English, and the speech-to-text makes mistakes (wrong words, Urdu written in Hindi script or English, missing words). Work out the most likely meaning from the words, the alternatives, the conversation so far and the status. Never answer "I don't understand" — if it's still unclear, say what you think he means and ask one short yes/no question to confirm (action "none").
@@ -294,7 +302,7 @@ How to talk:
 - If he says bye / that's all, say a short goodbye and set "end": true.
 CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel","job":"<English instruction or empty>","channel":"<only for add_channel>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;

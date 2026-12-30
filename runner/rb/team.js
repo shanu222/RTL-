@@ -84,11 +84,45 @@ export const AGENTS = [
     ["Read your connected Gmail inboxes", "Find important mails and deadlines", "Tell you which need a reply and by when", "Draft replies — send only after your yes", "Report"], "e.g. Which emails need a reply this week?"),
 ];
 
+// What each member can actually do, and where (said in their introduction, used to hand work to the right person).
+export const CAN = {
+  "web-lead": "plan whole websites and web apps, split the work across the web team, create the private GitHub repo, and get it live on Vercel (and Railway for the backend)",
+  frontend: "build pages and screens in React / Vite, make sites responsive, connect them to APIs, push to GitHub",
+  backend: "build Node / Express APIs, deploy them on Railway, set Railway variables, read logs",
+  database: "design databases (Postgres / MongoDB), migrations, backups, fix slow queries",
+  auth: "Firebase and Google sign-in, authorized domains, protected pages; works in the Firebase console",
+  domain: "check and buy domains (only after your yes), connect them to Vercel, set Namecheap / Cloudflare DNS, HTTPS",
+  deploy: "create and link Vercel and Railway projects, deploy from GitHub, set or change environment variables, fix build errors, redeploy",
+  "app-lead": "plan Android apps and split the work across the app team",
+  android: "Capacitor / Android builds, native features, signed AAB / APK",
+  ui: "screens, icons, splash and Play Store screenshots (Canva or code)",
+  admob: "AdMob ad units and Play billing, in the AdMob console",
+  publisher: "Google Play Console: store listing, Data safety, uploading releases — submits only after your yes",
+  security: "fix security issues in your repos safely and redeploy",
+  bugs: "find and fix bugs from code and logs, then redeploy",
+  deps: "update npm packages safely",
+  monitor: "run the Record Book sync, check which sites are up, flag new issues",
+  "video-lead": "plan videos and run the video team end to end, then upload to Google Drive",
+  script: "write video scripts and captions",
+  prompt: "write prompts for Google Flow / Veo and other video tools",
+  generator: "generate video clips in Google Flow with your chosen Google account and download them",
+  voice: "make voice-overs (text to speech) and clean audio",
+  editor: "edit videos in Canva or with ffmpeg: cuts, captions, music, thumbnails; upload to Drive",
+  social: "post to your Facebook Pages and Instagram through the Meta API, upload to YouTube in YouTube Studio, LinkedIn and TikTok in the browser — always after your yes",
+  content: "write blog posts, descriptions and SEO text",
+  graphics: "design posters, banners, logos and social posts in Canva",
+  analytics: "read Search Console, GA4, Play Console, AdMob and Vercel Analytics directly and explain the numbers",
+  planner: "write business plans, proposals and company profiles as Word / PDF",
+  secp: "SECP / FBR / PSEB requirements, forms and drafts; files online only after your yes",
+  office: "NDMA slides, letters and summaries",
+  mail: "read your Gmail inboxes, find deadlines, draft replies (sent only after your yes)",
+};
+
 // Members you add yourself in the app (kept encrypted in your vault).
 export const customAgent = (c) => ({ id: c.id, dept: "custom", name: c.name, role: c.role, color: c.color || "#94a3b8", custom: true,
   skills: new RegExp((c.keywords || c.role).split(/[,\s]+/).filter((w) => w.length > 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "")).join("|") || "^$", "i"),
   steps: c.steps?.length ? c.steps : ["Understand the job", "Do it step by step on your PC", "Ask before anything public, paid or deleted", "Put files in ./outputs", "Report"], placeholder: `e.g. ${c.role} task` });
-export const teamWith = (custom = []) => [...AGENTS, ...custom.map(customAgent)];
+export const teamWith = (custom = []) => [...AGENTS.map((a) => ({ ...a, can: CAN[a.id] || "" })), ...custom.map(customAgent)];
 
 const LEGACY = { app: "app-lead", web: "web-lead", maintenance: "security", video: "video-lead", social: "social", office: "office", domain: "domain" };
 export const agentById = (id, custom = []) => teamWith(custom).find((a) => a.id === (LEGACY[id] || id)) || AGENTS.find((a) => a.id === "security");
