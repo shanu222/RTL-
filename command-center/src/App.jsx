@@ -7,7 +7,7 @@ import { uploadFile, downloadFile, formatSize } from "@rb/files.js";
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
-import { SERVER_KEY, USER_KEY, getServer, getUser } from "./boot.js";
+import { SERVER_KEY, USER_KEY, getServer, getUser, WEB } from "./boot.js";
 
 const SEV_TONE = { Critical: "danger", High: "danger", Medium: "warn", Low: "info", Info: "neutral" };
 const Badge = ({ tone = "neutral", children }) => <span className={`badge ${tone}`}>{children}</span>;
@@ -18,7 +18,9 @@ import Access, { accessStatus } from "./Access.jsx";
 import { Intro, VoiceStage } from "./Voice.jsx";
 import { Desk } from "./Desk.jsx";
 import MetaPublish from "./MetaPublish.jsx";
-import Chat, { Linkify, copyText } from "./Chat.jsx";
+import { Linkify, copyText } from "./Chat.jsx";
+import { lazy, Suspense } from "react";
+const Building3D = lazy(() => import("./Building3D.jsx"));
 import { bioAvailable, bioOn, bioSave, bioLoad, bioClear } from "./bio.js";
 let CUSTOM = [];
 const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
@@ -99,6 +101,7 @@ export default function App() {
   };
 
   if (phase === "setup") return <Setup onSave={(u) => { try { localStorage.setItem(SERVER_KEY, u); } catch {} globalThis.RTL_API_BASE = u; setServerState(u); location.reload(); }} />;
+  if (phase === "locked" && WEB) return <div className="hq-lock"><Suspense fallback={null}><Building3D team={teamNow()} queue={[]} awake={[]} mode="outside" /></Suspense><Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b, note) => { setBook(b); setPhase("open"); setIntro(true); if (note) setTimeout(() => notify(note), 2800); }} /></div>;
   if (phase === "locked") return <Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b, note) => { setBook(b); setPhase("open"); setIntro(true); if (note) setTimeout(() => notify(note), 2800); }} />;
   const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
   const summary = () => {
@@ -119,7 +122,7 @@ export default function App() {
   return (
     <div className="shell">
       {saving > 0 && <div className="savebar" role="status" aria-label="Saving" />}
-      {intro && <Intro team={teamNow()} greet={cc.voiceGreeting !== false && cc.voiceOnOpen === false} onDone={() => { setIntro(false); if (cc.voiceOnOpen !== false) setVoice("auto"); }} />}
+            {intro && !WEB && <Intro team={teamNow()} greet={cc.voiceGreeting !== false && cc.voiceOnOpen === false} onDone={() => { setIntro(false); if (cc.voiceOnOpen !== false) setVoice("auto"); }} />}
       <VoiceStage open={!!voice} startWith={typeof voice === "string" && voice !== "auto" ? voice : null} greet={voice === "auto"} onClose={() => setVoice(false)} team={teamNow()} items={cc.queue || []} custom={CUSTOM} settings={cc}
         queue={(id, text) => queueCommand(id, text)} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
@@ -128,21 +131,20 @@ export default function App() {
         context={context} requestCheck={requestCheck} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
-        {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} />}
+        {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
-        {tab === "chat" && <Chat team={teamNow()} context={context} queue={(id, text) => queueCommand(id, text)} requestCheck={requestCheck} online={!!pcOnline} />}
         {tab === "access" && <Access book={book} setCC={setCC} notify={notify} />}
         {tab === "set" && <Settings goAccess={() => setTab("access")} cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
       </main>
       <nav className="tabs">
-        {[["home", "⌂", "Command"], ["chat", "💬", "Chat"], ["cmd", "✦", "Team"], ["maint", "⚙", "Fixes"], ["docs", "🔒", "Docs"], ["upd", "◷", "Updates"], ["set", "≡", "Settings"]].map(([k, i, l]) => (
+        {[["home", "⌂", "Command"], ["cmd", "✦", "Team"], ["access", "🔌", "Connect"], ["maint", "⚙", "Fixes"], ["docs", "🔒", "Docs"], ["upd", "◷", "Updates"], ["set", "≡", "Settings"]].map(([k, i, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
-      {!voice && tab !== "chat" && <button className="mic-fab" aria-label="Talk to your team" onClick={() => setVoice(true)}>🎙</button>}
+      {!voice && <button className="mic-fab" aria-label="Talk to your team" onClick={() => setVoice(true)}>🎙</button>}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -211,7 +213,7 @@ function Lock({ server, onOpen, onChangeServer }) {
   );
 }
 
-function Home({ book, cc, go, setCC, talk }) {
+function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
   const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
   const recs = book.records.filter((r) => !isAccount(r));
   const open = recs.flatMap((r) => openFindings(r).map((f) => ({ r, f })));
@@ -225,19 +227,23 @@ function Home({ book, cc, go, setCC, talk }) {
   ];
   return (
     <>
+      {WEB && <Suspense fallback={<div className="hq hq-loading">Opening RTL Headquarters…</div>}><Building3D team={teamNow()} queue={cc.queue || []} awake={cc.awake || []} onTalk={talkTo} /></Suspense>}
+      <div className="home-grid"><div>
       <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
         <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● PC runner online (${cc.runner.host})` : "◌ PC runner offline — start it on your PC to run jobs"}</p>
         <button className="talk" onClick={talk}><span className="talk-mic">🎙</span><span><b>Talk to your team</b><small>Say a name: “Hira”, “Bilal aa jao”, or “Hamza, fix the Spendly issues”</small></span></button></section>
       {(() => { const a = accessStatus(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
       <Approvals cc={cc} setCC={setCC} />
       <div className="tiles">{tiles.map(([l, n, t]) => <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
-      <h3 className="sec">Your team</h3>
+      {!WEB && <><h3 className="sec">Your team</h3>
       <div className="team-strip">{teamNow().filter((a) => a.lead || ["security", "social", "office", "domain"].includes(a.id)).map((a) => { const busy = (cc.queue || []).some((q) => agentOfJob(q).id === a.id && q.status === "Running"); const awake = (cc.awake || []).includes(a.id); return (
-        <button key={a.id} className="mini-agent" onClick={() => go("cmd")}><Avatar a={a} state={busy ? "working" : awake ? "awake" : "asleep"} /><b>{a.name}</b><small>{a.role}</small></button>); })}</div>
+        <button key={a.id} className="mini-agent" onClick={() => openAgent(a.id)}><Avatar a={a} state={busy ? "working" : awake ? "awake" : "asleep"} /><b>{a.name}</b><small>{a.role}</small></button>); })}</div></>}
+      </div><div>
       {open.length > 0 && <><h3 className="sec">Top issues</h3>
         {open.sort((a, b) => sevRank(a.f.severity) - sevRank(b.f.severity)).slice(0, 5).map(({ r, f }) => (
           <div key={f.id} className="row"><Badge tone={SEV_TONE[f.severity]}>{f.severity}</Badge><div><b>{r.name}</b><small>{f.title}</small></div></div>
-        ))}<button className="ghost wide" onClick={() => go("maint")}>All issues</button></>}
+        ))}<div><button className="ghost wide" onClick={() => go("maint")}>All issues</button></div></>}
+      </div></div>
     </>
   );
 }

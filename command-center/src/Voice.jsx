@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
 import { checkScope, agentOfJob } from "./team.js";
 import { Desk } from "./Desk.jsx";
+import { Capacitor } from "@capacitor/core";
+import { placeFrom } from "./places.js";
+import { WEB } from "./boot.js";
+import { Linkify, copyText } from "./Chat.jsx";
 
 // Talk to the team: tap the mic, say a name ("Hira", "Bilal aa jao") and that member steps forward,
 // says what they do and where their work stands, and takes the job by voice ("…shall I start?" → "yes").
@@ -28,6 +32,11 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
   const [agent, setAgent] = useState(null), [said, setSaid] = useState(""), [heard, setHeard] = useState(""), [pending, setPending] = useState(null);
+  // The conversation, like a chat: what you said or typed, and every reply (also spoken).
+  const [log, setLog] = useState([]), [typed, setTyped] = useState("");
+  const listRef = useRef(null);
+  const add = (m) => setLog((x) => [...x, { at: Date.now(), ...m }].slice(-80));
+  useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); }, [log, phase]);
   const st = useRef({ agent: null, pending: null, awaiting: null, alive: true });
   const lang = settings.voiceLang || "ur-PK";
   const urdu = lang.startsWith("ur") || lang.startsWith("hi");
@@ -36,7 +45,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   useEffect(() => {
     st.current.alive = open;
     if (open) { const first = startWith ? team.find((x) => x.id === startWith) || null : null;
-      setAgent(first); setPending(null); setHeard(""); setStarted([]); st.current = { agent: first, pending: null, awaiting: first ? "task" : null, alive: true };
+      setAgent(first); setPending(null); setHeard(""); setStarted([]); setLog([]); st.current = { agent: first, pending: null, awaiting: first ? "task" : null, alive: true };
       setSaid(first ? (urdu ? `${first.name} سن رہا ہے — بتائیں کیا کرنا ہے۔` : `${first.name} is listening — what should I do?`) : urdu ? "کسی کا نام لیں یا سیدھا کام بتائیں — جیسے “حرا آ جاؤ” یا “ابھی کون کس کام پر ہے؟”" : "Say a name — for example “Hira”, “Bilal aa jao”, or “Hira, make the pricing page responsive”.");
       (async () => {
         online.current = brainOnline;
@@ -54,22 +63,23 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
 
   async function say(text, alt) {
     if (!st.current.alive) return; setSaid(text); setPhase("speaking");
+    add({ who: st.current.agent ? `${st.current.agent.name} · ${st.current.agent.role}` : "Command Center", color: st.current.agent?.color, text, note: st.current.note }); st.current.note = null;
     const ok = tts.current.alt && alt ? await speak(alt, "hi-IN") : await speak(text, tts.current.lang, alt ? { text: alt, lang: "hi-IN" } : null);
     if (!ok && urdu) setNeedVoice(true);
     setPhase("idle");
   }
   // Claude on the PC understands free speech (Urdu, Hindi, English) and answers as the right team member.
-  async function brain(t, ms) {
+  async function brain(t, ms, mode = "voice") {
     setPhase("thinking");
-    const o = await askBrain(t, { lang, wantAlt: urdu, agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() }, ms);
+    const o = await askBrain(t, { mode, lang, wantAlt: urdu, agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() }, ms);
     const a = o.agent && team.find((x) => x.id === o.agent);
     if (a) choose(a);
     if (o.action === "job" && o.job && (a || st.current.agent)) {
       const who = a || st.current.agent;
       if (!(await queue(who.id, o.job))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
-      setStarted((x) => [...x, `${who.name}: ${o.job}`]);
+      setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = `✓ Job saved for ${who.name} — your PC starts it next.`;
     }
-    if (o.action === "check" && requestCheck) await requestCheck();
+    if (o.action === "check" && requestCheck && (await requestCheck())) st.current.note = "✓ Checking every connection on your PC — results in about a minute (Connect tab).";
     await say(o.say || "…", o.say_alt || null);
     return !o.end && !o.error;
   }
@@ -77,28 +87,49 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     if (!st.current.alive) return null;
     window.dispatchEvent(new Event("cc-activity"));
     setPhase("listening"); setHeard("");
-    try { const t = (await listen(lang)) || ""; setHeard(t); setPhase("idle"); return t; }
+    try { const t = (await listen(lang)) || ""; setHeard(t); setPhase("idle"); if (t.trim() && !st.current.paused) add({ me: true, text: t.trim() }); return st.current.paused ? null : t; }
     catch (e) {
       setPhase("idle");
       if (/understand|no match|match|timeout|speech|busy|client/i.test(e.message || "") && !/allow|permission|available/i.test(e.message || "")) return "";
-      setSaid(e.message || "I couldn't hear you."); return null;
+      const m = /not-allowed|permission|allow/i.test(e.message || "") ? "Allow the microphone (browser or phone settings) to talk — or just type below." : e.message || "I couldn't hear you.";
+      setSaid(m); add({ who: "Command Center", text: m }); return null;
     }
   }
   // One conversation: listen → act → (if a question is open) listen again, up to a few turns.
   async function talk() {
     // Like a phone call: keeps listening until you say bye or close it. A long silence pauses it (tap the mic to go on).
-    let quiet = 0;
-    while (st.current.alive) {
+    let quiet = 0; st.current.paused = false;
+    while (st.current.alive && !st.current.paused) {
       const t = await hear();
       if (t === null) return;
       if (!t.trim()) { if (++quiet >= 6) { setSaid(urdu ? "میں یہیں ہوں — بات کرنی ہو تو مائیک دبائیں۔" : "I'm here — tap the mic to talk."); return; } continue; }
       quiet = 0;
+      if (await goPlace(t.trim())) continue;
       let more;
       // Always ask Claude on the PC first (the heartbeat on this phone can be a few minutes old); simple replies only if it doesn't answer.
       try { more = await brain(t.trim(), online.current ? 30000 : 10000); online.current = true; }
       catch { online.current = false; setPhase("idle"); more = await act(t.trim()); }
       if (!more) return;
     }
+  }
+  // "Take me to the web department / to Bilal / my office" — walks you there in the 3D building (web version).
+  async function goPlace(t) {
+    const pl = WEB && placeFrom(t, team, findAgent);
+    if (!pl) return false;
+    window.dispatchEvent(new CustomEvent("cc-goto", { detail: pl.id }));
+    const f = team.find((x) => x.id === pl.id); if (f) choose(f);
+    await say(urdu ? `جی، آپ کو ${pl.label} لے چلتا ہوں۔` : `Taking you to ${pl.label}.`, urdu ? `जी, आपको ${pl.label} ले चलता हूँ।` : null);
+    if (innerWidth < 1000) setTimeout(onClose, 600);
+    return true;
+  }
+  // Typing works in the same conversation: the reply shows here and is spoken too.
+  async function sendTyped() {
+    const t = typed.trim(); if (!t || phase === "thinking") return;
+    setTyped(""); st.current.paused = true; await stopListening(); stopSpeaking();
+    add({ me: true, text: t });
+    if (await goPlace(t)) return;
+    try { await brain(t, online.current ? 60000 : 15000, "chat"); online.current = true; }
+    catch { online.current = false; setPhase("idle"); await act(t); }
   }
   async function propose(a, job) {
     const sc = checkScope(a, job, custom);
@@ -138,31 +169,40 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   if (!open) return null;
   const a = agent;
   const running = (x) => items.find((q) => q.status === "Running" && agentOfJob(q, custom)?.id === x.id);
+  const all = () => copyText(log.map((m) => `${m.me ? "Me" : m.who}: ${m.text}${m.note ? `\n${m.note}` : ""}`).join("\n\n"));
   return (
-    <div className={`stage ${phase}`} style={{ "--c": a?.color || "#2dd4bf" }}>
-      <button className="stage-x" aria-label="Close" onClick={onClose}>✕</button>
-      {a && running(a) && phase !== "speaking" ? <div className="stage-desk"><Desk a={a} state="working" job={running(a)} /></div> :
-      <div className="stage-face" key={a?.id || "team"}>
-        <span className="halo" /><span className="halo h2" />
-        <span className="face-xl">{a ? a.name[0] : "◆"}</span>
-      </div>}
-      <h2 className="stage-name">{a ? a.name : "Your team"}</h2>
-      <p className="stage-role">{a ? a.role : urdu ? "آپ کی ٹیم سن رہی ہے" : "Listening for a name"}</p>
-      <div className="stage-bubble" dir="auto" aria-live="polite">{said}</div>
-      {heard && <p className="stage-heard">You: “{heard}”</p>}
-      {phase === "thinking" && <p className="stage-think"><i /><i /><i /></p>}
-      {started.length > 0 && <div className="stage-started">{started.map((x, i) => <span key={i}>✓ Job started — {x}</span>)}</div>}
-      {pending && phase !== "listening" && <div className="actions center-a">
-        <button className="primary" onClick={() => act("yes")}>Yes, start</button><button className="ghost" onClick={() => act("no")}>No</button></div>}
-      <div className="stage-bottom">
-        <button className={`mic-xl ${phase}`} aria-label={phase === "listening" ? "Stop listening" : "Talk"} disabled={phase === "thinking"} onClick={() => phase === "listening" ? stopListening() : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
-          {phase === "listening" ? <span className="bars"><i /><i /><i /><i /></span> : "🎙"}
-        </button>
-        <small>{phase === "listening" ? "Listening…" : phase === "thinking" ? "Thinking…" : phase === "speaking" ? "Tap to stop" : "Tap and speak"}</small>
-        {!online.current && phase === "idle" && <small className="warn-t">PC runner didn't answer — simple replies only. Keep the runner window open on the PC.</small>}
-        {needVoice && <button className="link" onClick={installVoices}>Phone has no Urdu voice — tap to install it (Google → Urdu)</button>}
-        {a && <button className="link" onClick={() => { onClose(); openAgent(a.id); }}>Open {a.name}'s page</button>}
+    <div className={`duet ${phase}`} style={{ "--c": a?.color || "#2dd4bf" }}>
+      <header className="duet-head">
+        <span className={`duet-orb ${phase}`}><span className="orb-in">{a ? a.name[0] : "◆"}</span></span>
+        <div className="duet-who"><b>{a ? a.name : "Your team"}</b><small>{phase === "listening" ? "Listening…" : phase === "thinking" ? "Thinking…" : phase === "speaking" ? "Speaking…" : a ? a.role : online.current ? "PC online — speak or type" : "PC offline — simple replies only"}</small></div>
+        {log.length > 0 && <button className="ghost xs" onClick={all}>Copy</button>}
+        {a && <button className="ghost xs" onClick={() => { onClose(); openAgent(a.id); }}>Page</button>}
+        <button className="duet-x" aria-label="Close" onClick={onClose}>✕</button>
+      </header>
+      {a && running(a) && <div className="duet-desk"><Desk a={a} state="working" job={running(a)} small /><span>Working: {running(a).text}</span></div>}
+      <div className="duet-list" ref={listRef} aria-live="polite">
+        {!log.length && <p className="duet-hint" dir="auto">{said}</p>}
+        {log.map((m, i) => (
+          <div key={i} className={`msg ${m.me ? "me" : ""}`} style={m.color ? { "--mc": m.color } : null}>
+            {!m.me && <small className="who">{m.who}</small>}
+            <div className="msg-text" dir="auto"><Linkify text={m.text} /></div>
+            {m.note && <small className="msg-note">{m.note}</small>}
+            {!m.me && <button className="link msg-copy" onClick={() => copyText(m.text)}>Copy</button>}
+          </div>))}
+        {phase === "listening" && heard === "" && <div className="msg me ghosted"><span className="bars sm"><i /><i /><i /><i /></span></div>}
+        {phase === "thinking" && <div className="msg"><p className="stage-think"><i /><i /><i /></p></div>}
+        {pending && phase !== "listening" && <div className="actions center-a"><button className="primary sm" onClick={() => act("yes")}>Yes, start</button><button className="ghost sm" onClick={() => act("no")}>No</button></div>}
+        {needVoice && Capacitor.isNativePlatform() && <button className="link" onClick={installVoices}>Phone has no Urdu voice — tap to install it (Google → Urdu)</button>}
       </div>
+      <form className="duet-bar" onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
+        <button type="button" className={`duet-mic ${phase}`} aria-label={phase === "listening" ? "Stop listening" : phase === "speaking" ? "Stop speaking" : "Speak"} disabled={phase === "thinking"}
+          onClick={() => phase === "listening" ? (st.current.paused = true, stopListening()) : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
+          {phase === "listening" ? <span className="bars"><i /><i /><i /><i /></span> : phase === "speaking" ? "■" : "🎙"}
+        </button>
+        <textarea rows={1} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type or tap the mic and speak…" dir="auto"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendTyped(); } }} />
+        <button className="primary sm" disabled={!typed.trim() || phase === "thinking"}>Send</button>
+      </form>
     </div>
   );
 }
