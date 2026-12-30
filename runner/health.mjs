@@ -59,6 +59,14 @@ async function tokens(sync, cc, planLoggedIn) {
       const j = await r.json().catch(() => ({}));
       return r.ok ? { ok: true, detail: `Key works — ${(j.data || []).length} domain(s)` } : { ok: false, detail: r.status === 401 || r.status === 403 ? "Resend key not accepted (needs Full access, not Sending only)" : `Resend said ${r.status}` };
     }),
+    t("metaapi", async () => {
+      if (!cc.meta?.token) return { ok: false, detail: "Add the Meta token on this page (from your phone)" };
+      try {
+        const r = await fetch(`https://graph.facebook.com/v21.0/me?access_token=${encodeURIComponent(cc.meta.token)}`);
+        const j = await r.json().catch(() => ({}));
+        return j.id ? { ok: true, detail: `Token works — ${cc.meta.pages?.length || 0} page(s); the PC can post too` } : { ok: false, detail: `Meta didn't accept the token: ${j.error?.message || r.status}` };
+      } catch { return { ok: false, blocked: true, detail: "Facebook is blocked on this PC's network — posts will go out from your phone" }; }
+    }),
     t("namecheap", async () => cc.namecheap?.apiKey ? { ok: true, detail: `Saved for ${cc.namecheap.user}` } : { ok: false, detail: "Add username + API key on this page" }),
   ]);
   return out;

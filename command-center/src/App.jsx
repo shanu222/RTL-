@@ -17,6 +17,7 @@ import SecureDocs from "./SecureDocs.jsx";
 import Access, { accessItems } from "./Access.jsx";
 import { Intro, VoiceStage } from "./Voice.jsx";
 import { Desk } from "./Desk.jsx";
+import MetaPublish from "./MetaPublish.jsx";
 import { bioAvailable, bioOn, bioSave, bioLoad, bioClear } from "./bio.js";
 let CUSTOM = [];
 const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
@@ -474,6 +475,7 @@ async function saveOutput(m) {
 }
 
 function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
+  const [pub, setPub] = useState(null);
   const [text, setText] = useState(""), [said, setSaid] = useState({}), [compose, setCompose] = useState(false), [open, setOpen] = useState(null), [about, setAbout] = useState(false);
   const [files, setFiles] = useState([]), [sendTo, setSendTo] = useState(""), [busy, setBusy] = useState("");
   const items = cc.queue || [], awake = cc.awake || [];
@@ -486,6 +488,7 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
     if (!a) return <button className="link back" onClick={() => setSel(null)}>‹ Team</button>;
     const st = stateOf(a);
     const mine = items.filter((q) => agentOfJob(q).id === a.id);
+    if (pub) return <MetaPublish file={pub.file} job={pub.job} cc={cc} setCC={setCC} onClose={() => setPub(null)} notify={(m) => window.dispatchEvent(new CustomEvent("cc-toast", { detail: m }))} />;
     const waiting = mine.filter((q) => q.status === "Waiting for PC runner").length;
     return (
       <div className="ws" style={{ "--c": a.color }}>
@@ -535,7 +538,9 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
               {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small>{c.result}</small>}
               {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="out-row">
                 <span className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>
-                {Capacitor.isNativePlatform() && <span className="link" onClick={(e) => { e.stopPropagation(); shareOutput(o); }}>↗ Post / share</span>}</span>)}</span>}
+                <span className="link" onClick={(e) => { e.stopPropagation(); setPub({ file: o, job: c }); }}>📣 Publish</span>
+                {Capacitor.isNativePlatform() && <span className="link" onClick={(e) => { e.stopPropagation(); shareOutput(o); }}>↗ Share</span>}</span>)}</span>}
+              {c.published?.length > 0 && <small className="ok-t">{c.published.join(" · ")}</small>}
               <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
               {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC({ queue: items.filter((x) => x.id !== c.id) }); }}>Remove</span>}
             </span>}

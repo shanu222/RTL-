@@ -244,3 +244,4 @@ button.busy::after { content: ""; position: absolute; left: 50%; top: 50%; width
 .rl-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .signin-btn { margin: 4px 6px 0 0; }
 .out-row { display: flex; gap: 14px; flex-wrap: wrap; }
+.pub { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; } .pub-row { display: flex; flex-direction: column; gap: 6px; }

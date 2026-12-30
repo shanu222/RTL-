@@ -1,5 +1,6 @@
 import { useState } from "react";
 import RemoteLogin, { SIGNIN_SITES } from "./RemoteLogin.jsx";
+import { MetaConnect } from "./MetaPublish.jsx";
 
 // Everything the team needs, asked for once at the start so no job later stops with "I don't have access".
 // Tokens already saved in the Record Book's Sync page are reused (nothing to type again).
@@ -16,6 +17,7 @@ export function accessItems(book) {
     { id: "resend", title: "Resend (app emails)", who: "Backend, Login & Firebase", ok: !!cc.resend?.apiKey, how: "resend.com → API Keys → Create API key → Permission: Full access → copy and paste it below.", input: "resend" },
     { id: "firebase", title: "Firebase console", who: "Login & Firebase Specialist", ok: !!done.firebase, how: "Sign in with the Google account that owns your Firebase projects (Sign in from phone, or Sign in to websites.bat)." },
     { id: "admob", title: "AdMob", who: "AdMob & Monetisation", ok: !!done.admob, how: "Sign in with the Google account that owns your AdMob apps." },
+    { id: "metaapi", title: "Meta API (post to Facebook & Instagram)", who: "Social Media Manager", ok: !!cc.meta?.pages?.length, how: "Lets the phone (and the PC, when Facebook isn't blocked there) publish to your Pages and Instagram. Free.", input: "metaapi" },
     { id: "meta", title: "Meta Business Suite (Facebook + Instagram)", who: "Social Media Manager", ok: !!done.meta, how: "Don't share passwords. In the runner's browser, sign in to business.facebook.com with your own account once — the portfolio 'Resilience Technologies Labs' already gives you admin on every Page and Instagram. Tick Done." },
     { id: "youtube", title: "YouTube / TikTok / LinkedIn", who: "Social Media Manager", ok: !!done.youtube, how: "Sign in once with Sign in to websites.bat on the PC (same Google account as the channel). Tick Done." },
     { id: "gmail", title: "Gmail inboxes", who: "Gmail Watcher", ok: !!done.gmail, how: "Sign in to each Gmail with Sign in to websites.bat on the PC (Google lets one browser hold several accounts). Tick Done." },
@@ -28,7 +30,7 @@ export function accessItems(book) {
 
 // Real status from the PC runner's connection check (tokens tested, websites opened in the team browser).
 const HEALTH_IDS = { claude: ["claude"], github: ["github"], vercel: ["vercel"], railway: ["railway"], cloudflare: ["cloudflare"], namecheap: ["namecheap"],
-  play: ["play"], meta: ["meta"], resend: ["resend"], firebase: ["firebase"], admob: ["admob"], youtube: ["youtube"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
+  play: ["play"], meta: ["meta"], metaapi: ["metaapi"], resend: ["resend"], firebase: ["firebase"], admob: ["admob"], youtube: ["youtube"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
 export function healthOf(cc, id) {
   const h = cc.health?.items; if (!h) return null;
   const parts = (HEALTH_IDS[id] || []).map((k) => h[k]).filter(Boolean);
@@ -41,6 +43,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
   const items = accessItems(book).map((i) => {
     const h = healthOf(cc, i.id);
     if (!h) return i;
+    if (i.id === "metaapi" && i.ok && h.ok !== true) return { ...i, checked: { ok: true, detail: h.blocked ? "Connected — posts go out from the phone (Facebook is blocked on the PC's network)" : "Connected" } };
     if (i.id === "resend" && i.ok && h.ok !== true) return { ...i, checked: { ok: null, detail: "Saved — press Check to test it" } };
     if (i.id === "namecheap" && i.ok) return { ...i, checked: { ok: true, detail: `Saved for ${cc.namecheap.user}` } };
     return { ...i, ok: h.ok === true, checked: h };
@@ -70,6 +73,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
             <button className={`primary sm ${busy === "nc" ? "busy" : ""}`} disabled={!nc.user || !nc.apiKey || !!busy} onClick={() => run("nc", () => setCC({ namecheap: { user: nc.user.trim(), apiKey: nc.apiKey.trim() } }), "Namecheap saved ✓")}>{busy === "nc" ? "Saving…" : "Save"}</button></div>}
           {SIGNIN_SITES[i.id] && <button className="ghost xs signin-btn" onClick={() => setSignin(SIGNIN_SITES[i.id])}>📱 Sign in from phone</button>}
           {i.id === "google" && <button className="ghost xs signin-btn" onClick={() => setSignin(SIGNIN_SITES.flow)}>📱 Open Google Flow</button>}
+          {i.input === "metaapi" && <MetaConnect cc={cc} setCC={setCC} notify={notify} />}
           {i.input === "resend" && !i.ok && <div className="form">
             <input type="password" value={rs} onChange={(e) => setRs(e.target.value)} placeholder="Resend API key (re_…)" />
             <button className={`primary sm ${busy === "rs" ? "busy" : ""}`} disabled={!rs.startsWith("re_") || !!busy} onClick={() => run("rs", () => setCC({ resend: { apiKey: rs.trim() } }), "Resend key saved ✓")}>Save</button></div>}
