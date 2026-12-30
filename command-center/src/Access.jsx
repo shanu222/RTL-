@@ -20,7 +20,8 @@ export function accessItems(book) {
     { id: "admob", title: "AdMob", who: "AdMob & Monetisation", ok: !!done.admob, how: "Sign in with the Google account that owns your AdMob apps." },
     { id: "metaapi", title: "Meta API (post to Facebook & Instagram)", who: "Social Media Manager", ok: !!cc.meta?.pages?.length, how: "Lets the phone (and the PC, when Facebook isn't blocked there) publish to your Pages and Instagram. Free.", input: "metaapi" },
     { id: "meta", title: "Meta Business Suite (Facebook + Instagram)", who: "Social Media Manager", ok: !!done.meta, how: "Don't share passwords. In the runner's browser, sign in to business.facebook.com with your own account once — the portfolio 'Resilience Technologies Labs' already gives you admin on every Page and Instagram. Tick Done." },
-    { id: "youtube", title: "YouTube / TikTok / LinkedIn", who: "Social Media Manager", ok: !!done.youtube, how: "Sign in once with Sign in to websites.bat on the PC (same Google account as the channel). Tick Done." },
+    { id: "linkedin", title: "LinkedIn (company page)", who: "Social Media Manager", ok: !!done.linkedin, how: "Sign in once in the team's browser (Sign in to websites.bat on the PC, or Sign in from phone) with the account that is admin of the RTL company page. Tick Done." },
+    { id: "youtube", title: "YouTube / TikTok", who: "Social Media Manager", ok: !!done.youtube, how: "Sign in once with Sign in to websites.bat on the PC (same Google account as the channel). Tick Done." },
     { id: "gmail", title: "Gmail inboxes", who: "Gmail Watcher", ok: !!done.gmail, how: "Sign in to each Gmail with Sign in to websites.bat on the PC (Google lets one browser hold several accounts). Tick Done." },
     { id: "google", title: "Google account for video tools", who: "Video Generator", ok: !!done.google, how: "Sign in to ONE Google account with Sign in to websites.bat on the PC for Flow / Gemini. Tick Done." },
     { id: "drive", title: "Google Drive (for sending you files)", who: "Video, Office", ok: !!done.drive, how: "Same browser sign-in; the team uploads finished files to a folder 'RTL Command Center' and sends you the link. Tick Done." },
@@ -31,7 +32,7 @@ export function accessItems(book) {
 
 // Real status from the PC runner's connection check (tokens tested, websites opened in the team browser).
 const HEALTH_IDS = { claude: ["claude"], github: ["github"], vercel: ["vercel"], railway: ["railway"], cloudflare: ["cloudflare"], namecheap: ["namecheap"],
-  play: ["play"], meta: ["meta"], metaapi: ["metaapi"], resend: ["resend"], firebase: ["firebase"], admob: ["admob"], youtube: ["youtube"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
+  play: ["play"], meta: ["meta"], metaapi: ["metaapi"], resend: ["resend"], firebase: ["firebase"], admob: ["admob"], youtube: ["youtube"], linkedin: ["linkedin"], gmail: ["gmail"], google: ["google", "flow"], drive: ["drive"], secp: ["secp"], canva: ["canva"] };
 export function healthOf(cc, id) {
   const h = cc.health?.items; if (!h) return null;
   const parts = (HEALTH_IDS[id] || []).map((k) => h[k]).filter(Boolean);
@@ -106,7 +107,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
           {i.id === "youtube" && <div className="form">
             <textarea rows={3} value={yt} onChange={(e) => setYt(e.target.value)} placeholder={"Your YouTube channels, one per line, e.g.\nNET360 Preparation (shanu1998end@gmail.com)"} />
             <button className={`primary sm ${busy === "yt" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("yt", () => setCC({ youtubeChannels: yt.split("\n").map((x) => x.trim()).filter(Boolean) }), "YouTube channels saved ✓")}>Save channels</button></div>}
-          {["play", "meta", "youtube", "gmail", "drive", "secp", "canva", "firebase", "admob"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
+          {["play", "meta", "youtube", "linkedin", "gmail", "drive", "secp", "canva", "firebase", "admob"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
         </div>))}
     </>
   );

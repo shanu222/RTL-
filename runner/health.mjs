@@ -14,9 +14,10 @@ const SITES = [
   ["admob", "https://admob.google.com/v2/home"],
   ["meta", "https://business.facebook.com/latest/home"],
   ["canva", "https://www.canva.com/"],
+  ["linkedin", "https://www.linkedin.com/feed/"],
   ["secp", "https://eservices.secp.gov.pk/eServices/"],
 ];
-const LOGGED_OUT_URL = /accounts\.google\.com\/(v3\/)?signin|ServiceLogin|\/login|\/signin|facebook\.com\/login|canva\.com\/(login|signup)/i;
+const LOGGED_OUT_URL = /accounts\.google\.com\/(v3\/)?signin|ServiceLogin|\/login|\/signin|facebook\.com\/login|canva\.com\/(login|signup)|linkedin\.com\/(authwall|uas\/login|checkpoint)/i;
 
 async function tokens(sync, cc, planLoggedIn) {
   const out = {};
