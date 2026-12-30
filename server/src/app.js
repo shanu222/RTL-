@@ -271,7 +271,7 @@ export function createApp(opts = {}) {
     app.use("/command", (req, res, next) => {
       res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=()");
       res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; " +
-        "connect-src 'self' https://graph.facebook.com https://graph-video.facebook.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+        "connect-src 'self' https://graph.facebook.com https://graph-video.facebook.com https://api.openai.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
       next();
     });
     app.use("/command", express.static(ccDist, { index: false, maxAge: "1h", setHeaders: (res, p) => {

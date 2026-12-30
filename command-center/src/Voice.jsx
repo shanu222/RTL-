@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { lastAlternatives, listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
+import { lastAlternatives, listenCloud, stopRecording, listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
 import { checkScope, agentOfJob } from "./team.js";
 import { Desk } from "./Desk.jsx";
 import { Capacitor } from "@capacitor/core";
@@ -92,7 +92,14 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     if (!st.current.alive) return null;
     window.dispatchEvent(new Event("cc-activity"));
     setPhase("listening"); setHeard("");
-    try { const t = (await listen(settings.hearLang || (lang.startsWith("ur") ? "hi-IN" : lang))) || ""; setHeard(t); setPhase("idle"); if (t.trim() && !st.current.paused) add({ me: true, text: t.trim() }); return st.current.paused ? null : t; }
+    try {
+      let t;
+      if (settings.openai?.apiKey && !st.current.cloudOff) {
+        try { t = await listenCloud(settings.openai.apiKey, { onLevel: (v) => setLive(v > 6 ? "🎙 …" : "") }); }
+        catch (e) { if (/key|credit|OpenAI/i.test(e.message)) { add({ who: "Command Center", text: `${e.message} Using the phone's own recogniser for now.` }); st.current.cloudOff = true; } else if (/Permission|NotAllowed/i.test(e.name + e.message)) throw e; }
+      }
+      if (t === undefined) t = (await listen(settings.hearLang || (lang.startsWith("ur") ? "hi-IN" : lang))) || ""; setHeard(t); setPhase("idle"); if (t.trim() && !st.current.paused) add({ me: true, text: t.trim() }); return st.current.paused ? null : t;
+    }
     catch (e) {
       setPhase("idle");
       if (/understand|no match|match|timeout|speech|busy|client/i.test(e.message || "") && !/allow|permission|available/i.test(e.message || "")) return "";
@@ -133,7 +140,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   // Typing works in the same conversation: the reply shows here and is spoken too.
   async function sendTyped() {
     const t = typed.trim(); if (!t || phase === "thinking") return;
-    setTyped(""); st.current.paused = true; await stopListening(); stopSpeaking();
+    setTyped(""); st.current.paused = true; await stopListening(); stopRecording(); stopSpeaking();
     add({ me: true, text: t });
     if (await goPlace(t)) return;
     try { await brain(t, online.current ? 60000 : 15000, "chat"); online.current = true; }
@@ -205,7 +212,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       </div>
       <form className="duet-bar" onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
         <button type="button" className={`duet-mic ${phase}`} aria-label={phase === "listening" ? "Stop listening" : phase === "speaking" ? "Stop speaking" : "Speak"} disabled={phase === "thinking"}
-          onClick={() => phase === "listening" ? (st.current.paused = true, stopListening()) : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
+          onClick={() => phase === "listening" ? (st.current.paused = true, stopListening(), stopRecording()) : phase === "speaking" ? (stopSpeaking(), setPhase("idle")) : talk()}>
           {phase === "listening" ? <span className="bars"><i /><i /><i /><i /></span> : phase === "speaking" ? "■" : "🎙"}
         </button>
         <textarea rows={1} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type or tap the mic and speak…" dir="auto"

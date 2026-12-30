@@ -121,3 +121,45 @@ export async function askBrain(text, ctx, ms = 45000) {
   }
   throw new Error("The PC didn't answer in time.");
 }
+
+// Better hearing (optional): record your voice and let OpenAI's speech model (Whisper / gpt-4o-transcribe) turn it
+// into text — it understands mixed Urdu / Hindi / English far better than the phone's built-in recogniser.
+// Uses your own OpenAI API key (Connect page); audio goes straight from this device to OpenAI, nothing is stored.
+const NAMES = "RTL, Resilience Technologies Labs, Shahnawaz, Bilal, Hira, Faisal, Nida, Omar, Kamran, Saad, Zara, Ahmed, Mahnoor, Rehan, Ayesha, Hamza, Usama, Danish, Iqbal, Fatima, Zain, Areeba, Waqas, Mariam, Sana, Rabia, Ali, Noor, Hassan, Adeel, Usman, Huma, Vercel, Railway, GitHub, Facebook, Instagram, YouTube, Canva, Google Drive, NET360, Spendly, SHE360, deploy";
+let recStop = null;
+export function stopRecording() { try { recStop?.(); } catch {} }
+export async function listenCloud(apiKey, { onLevel } = {}) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+  an.fftSize = 1024; src.connect(an); const buf = new Uint8Array(an.fftSize);
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+  const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const blob = await new Promise((resolve) => {
+    let spoke = false, quietSince = Date.now(), started = Date.now(), raf;
+    const end = () => { cancelAnimationFrame(raf); if (rec.state !== "inactive") rec.stop(); };
+    recStop = end;
+    rec.onstop = () => resolve(spoke ? new Blob(chunks, { type: rec.mimeType || "audio/webm" }) : null);
+    const tick = () => {
+      an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf) sum += (v - 128) ** 2;
+      const rms = Math.sqrt(sum / buf.length); onLevel?.(rms);
+      const now = Date.now();
+      if (rms > 6) { spoke = true; quietSince = now; }
+      if ((spoke && now - quietSince > 1500) || (!spoke && now - started > 8000) || now - started > 45000) return end();
+      raf = requestAnimationFrame(tick);
+    };
+    rec.start(250); tick();
+  });
+  stream.getTracks().forEach((t) => t.stop()); ctx.close().catch(() => {}); recStop = null;
+  if (!blob) return "";
+  const fd = new FormData();
+  fd.append("file", blob, `speech.${(blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm")}`);
+  fd.append("model", "gpt-4o-transcribe");
+  fd.append("prompt", `Pakistani speaker mixing Urdu, Hindi and English. Write Urdu in Urdu script and English words in English. Names: ${NAMES}.`);
+  let r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: fd });
+  if (r.status === 404 || r.status === 400) { fd.set("model", "whisper-1"); r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: fd }); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 401 ? "OpenAI key not accepted — check it on the Connect page." : r.status === 429 ? "OpenAI: no credit left or too many requests." : j.error?.message || `OpenAI error ${r.status}`);
+  lastAlternatives = [];
+  return (j.text || "").trim();
+}

@@ -14,6 +14,7 @@ export function accessItems(book) {
     { id: "cloudflare", title: "Cloudflare", who: "Domains, Storage", ok: !!s.cloudflare?.token, how: "Record Book → Sync → Cloudflare token." },
     { id: "play", title: "Google Play Console", who: "Play Publisher", ok: !!s.google?.serviceAccountJson && !!done.play, how: "Service account is in Sync. Also sign in to Play Console once with Sign in to websites.bat on the PC (start the runner, it opens the browser on the first Play job) and tick Done." },
     { id: "namecheap", title: "Namecheap", who: "Domain & DNS", ok: !!cc.namecheap?.apiKey, how: "Namecheap → Profile → Tools → API Access → enable, whitelist your PC's IP, then paste username + API key below.", input: "namecheap" },
+    { id: "openai", title: "Better hearing (OpenAI speech)", who: "Voice — all team members", ok: !!cc.openai?.apiKey, how: "Optional, small cost. platform.openai.com → sign in → Billing: add a payment method and a little credit (e.g. $5) → API keys → Create new secret key → copy it and paste it below. The app then hears mixed Urdu / Hindi / English much better.", input: "openai" },
     { id: "resend", title: "Resend (app emails)", who: "Backend, Login & Firebase", ok: !!cc.resend?.apiKey, how: "resend.com → API Keys → Create API key → Permission: Full access → copy and paste it below.", input: "resend" },
     { id: "firebase", title: "Firebase console", who: "Login & Firebase Specialist", ok: !!done.firebase, how: "Sign in with the Google account that owns your Firebase projects (Sign in from phone, or Sign in to websites.bat)." },
     { id: "admob", title: "AdMob", who: "AdMob & Monetisation", ok: !!done.admob, how: "Sign in with the Google account that owns your AdMob apps." },
@@ -62,6 +63,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
   const [ga, setGa] = useState((cc.googleAccounts || []).join("\n")), [rs, setRs] = useState("");
+  const [oa, setOa] = useState("");
   const [yt, setYt] = useState((cc.youtubeChannels || []).join("\n"));
   const mark = (id, v) => setCC({ accessDone: { ...(cc.accessDone || {}), [id]: v } });
   const okCount = items.filter((i) => i.ok).length;
@@ -96,6 +98,11 @@ export default function Access({ book, setCC, notify = () => {} }) {
           {i.input === "google" && <div className="form">
             <textarea rows={3} value={ga} onChange={(e) => setGa(e.target.value)} placeholder={"one email per line, e.g.\nshanu1998end@gmail.com"} />
             <button className={`primary sm ${busy === "ga" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("ga", () => setCC({ googleAccounts: ga.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /@/.test(x)) }), "Google accounts saved ✓")}>{busy === "ga" ? "Saving…" : "Save accounts"}</button></div>}
+          {i.input === "openai" && <div className="form">
+            {i.ok && <p className="small ok-t">✓ Key saved — the mic now uses OpenAI to hear you.</p>}
+            <input type="password" value={oa} onChange={(e) => setOa(e.target.value)} placeholder={i.ok ? "Paste a new key to replace it" : "OpenAI API key (sk-…)"} />
+            <div className="actions"><button className={`primary sm ${busy === "oa" ? "busy" : ""}`} disabled={!oa.startsWith("sk-") || !!busy} onClick={() => run("oa", async () => { const ok = await setCC({ openai: { apiKey: oa.trim() } }); setOa(""); return ok; }, "OpenAI key saved ✓")}>Save</button>
+            {i.ok && <button className="ghost sm" disabled={!!busy} onClick={() => run("oa", () => setCC({ openai: null }), "Removed — using the phone's own recogniser")}>Remove</button>}</div></div>}
           {i.id === "youtube" && <div className="form">
             <textarea rows={3} value={yt} onChange={(e) => setYt(e.target.value)} placeholder={"Your YouTube channels, one per line, e.g.\nNET360 Preparation (shanu1998end@gmail.com)"} />
             <button className={`primary sm ${busy === "yt" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("yt", () => setCC({ youtubeChannels: yt.split("\n").map((x) => x.trim()).filter(Boolean) }), "YouTube channels saved ✓")}>Save channels</button></div>}
