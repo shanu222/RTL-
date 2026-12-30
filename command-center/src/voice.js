@@ -23,13 +23,26 @@ export async function listen(lang = "en-IN") {
   }
   const SR = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
   if (!SR) throw new Error("Voice isn't supported in this browser.");
+  // Browser (web version): keep listening through pauses in a long sentence, finish ~1.6 s after you stop talking.
   return new Promise((resolve, reject) => {
-    const r = new SR(); r.lang = lang; r.interimResults = false; r.maxAlternatives = 4;
-    r.onresult = (e) => { const res = [...e.results[0]].map((x) => x.transcript); lastAlternatives = res.slice(1); resolve(res[0] || ""); }; r.onerror = (e) => reject(new Error(e.error)); r.onend = () => resolve("");
-    r.start();
+    const r = new SR(); r.lang = lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 4;
+    let finals = [], alts = [], timer = null, done = false;
+    const finish = () => { if (done) return; done = true; clearTimeout(timer); try { r.stop(); } catch {} lastAlternatives = alts; resolve(finals.join(" ").trim()); };
+    r.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) { finals.push(res[0].transcript.trim()); alts = [...res].slice(1).map((x) => x.transcript); }
+      }
+      clearTimeout(timer); timer = setTimeout(finish, 1600);
+      window.dispatchEvent(new CustomEvent("cc-hearing", { detail: [...e.results].map((x) => x[0].transcript).join(" ") }));
+    };
+    r.onerror = (e) => { if (done) return; done = true; clearTimeout(timer); e.error === "no-speech" ? resolve("") : reject(new Error(e.error)); };
+    r.onend = () => finish();
+    webRec = r; r.start();
   });
 }
-export async function stopListening() { if (native) try { await SpeechRecognition.stop(); } catch {} }
+let webRec = null;
+export async function stopListening() { if (native) { try { await SpeechRecognition.stop(); } catch {} } else { try { webRec?.stop(); } catch {} } }
 
 // Speaks; if the phone has no voice for that language, tries the fallback (e.g. the same sentence in Hindi script).
 export async function speak(text, lang = "en-IN", fallback = null) {

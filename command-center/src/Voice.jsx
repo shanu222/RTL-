@@ -27,7 +27,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -35,6 +35,9 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   // The conversation, like a chat: what you said or typed, and every reply (also spoken).
   const [log, setLog] = useState([]), [typed, setTyped] = useState("");
   const listRef = useRef(null);
+  const [live, setLive] = useState("");
+  useEffect(() => { const f = (e) => setLive(e.detail); window.addEventListener("cc-hearing", f); return () => window.removeEventListener("cc-hearing", f); }, []);
+  useEffect(() => { if (phase !== "listening") setLive(""); }, [phase]);
   const add = (m) => setLog((x) => [...x, { at: Date.now(), ...m }].slice(-80));
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); }, [log, phase]);
   const st = useRef({ agent: null, pending: null, awaiting: null, alive: true });
@@ -79,6 +82,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       if (!(await queue(who.id, o.job))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
       setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = `✓ Job saved for ${who.name} — your PC starts it next.`;
     }
+    if (o.action === "sync" && requestSync && (await requestSync())) st.current.note = "✓ Your PC is syncing all data now.";
     if (o.action === "add_channel" && o.channel && addChannel && (await addChannel(o.channel))) st.current.note = `✓ Saved YouTube channel: ${o.channel}`;
     if (o.action === "check" && requestCheck && (await requestCheck())) st.current.note = "✓ Checking every connection on your PC — results in about a minute (Connect tab).";
     await say(o.say || "…", o.say_alt || null);
@@ -194,7 +198,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
             {m.note && <small className="msg-note">{m.note}</small>}
             {!m.me && <button className="link msg-copy" onClick={() => copyText(m.text)}>Copy</button>}
           </div>))}
-        {phase === "listening" && heard === "" && <div className="msg me ghosted"><span className="bars sm"><i /><i /><i /><i /></span></div>}
+        {phase === "listening" && heard === "" && <div className="msg me ghosted">{live ? <span dir="auto">{live}</span> : <span className="bars sm"><i /><i /><i /><i /></span>}</div>}
         {phase === "thinking" && <div className="msg"><p className="stage-think"><i /><i /><i /></p></div>}
         {pending && phase !== "listening" && <div className="actions center-a"><button className="primary sm" onClick={() => act("yes")}>Yes, start</button><button className="ghost sm" onClick={() => act("no")}>No</button></div>}
         {needVoice && Capacitor.isNativePlatform() && <button className="link" onClick={installVoices}>Phone has no Urdu voice — tap to install it (Google → Urdu)</button>}

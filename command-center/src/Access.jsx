@@ -69,6 +69,13 @@ export default function Access({ book, setCC, notify = () => {} }) {
     <>
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
       <button className={`primary wide ${asked || busy === "hc" ? "busy" : ""}`} disabled={asked || !!busy} onClick={() => run("hc", () => setCC({ healthRequest: new Date().toISOString() }), "Asked your PC to check — results in about a minute")}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
+      <div className="card"><b>Keep data up to date</b>
+        <p className="muted small">Your PC runs the Record Book sync by itself{Number(cc.autoSyncHours ?? 3) > 0 ? ` every ${cc.autoSyncHours ?? 3} hours` : " only when you ask"} and refreshes Facebook / Instagram numbers. Last sync: {book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"}{book.settings.sync?.lastRunBy ? ` (${book.settings.sync.lastRunBy})` : ""}.</p>
+        <div className="actions">
+          <button className={`primary sm ${busy === "sy" || (cc.syncRequest && (!cc.syncDone || cc.syncRequest > cc.syncDone)) ? "busy" : ""}`} disabled={!!busy || (cc.syncRequest && (!cc.syncDone || cc.syncRequest > cc.syncDone))} onClick={() => run("sy", () => setCC({ syncRequest: new Date().toISOString() }), "Asked your PC to sync now")}>{cc.syncRequest && (!cc.syncDone || cc.syncRequest > cc.syncDone) ? "Syncing on your PC…" : "Sync now"}</button>
+          <select value={String(cc.autoSyncHours ?? 3)} onChange={(e) => setCC({ autoSyncHours: Number(e.target.value) })} aria-label="Automatic sync">
+            <option value="1">Every hour</option><option value="3">Every 3 hours</option><option value="6">Every 6 hours</option><option value="24">Once a day</option><option value="0">Only when I ask</option>
+          </select></div></div>
       {cc.health?.at && <p className="muted small">Last checked by your PC: {new Date(cc.health.at).toLocaleString()}</p>}
       <p className="muted small">Give everything once. Website sign-ins: on the PC double-click "Sign in to websites.bat" — it opens the team's browser with every site in tabs; you type passwords there yourself.</p>
       {items.map((i) => (

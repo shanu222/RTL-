@@ -287,13 +287,14 @@ How to talk:
 - Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
 - Questions about what the team has or can do ("which Facebook pages do you have", "who handles this page", "which YouTube channels", "which Google accounts", "can you deploy on Vercel", "who uploads to YouTube"): answer straight from ACCOUNTS & ACCESS and the roster in the status — name the pages, channels, accounts and the member who does that work, and say plainly if something is not connected yet and how he can connect it.
 - If the answer needs a live look (is a file in Google Drive, what is on a YouTube channel, a site's current state, latest emails): start a short job for the right member to check and report back (e.g. "Check Google Drive (account …) for a file named … and report whether it exists and its link"), and tell him you've sent someone to look.
+- "Sync / update the data / refresh everything": set action "sync" (the PC re-syncs the Record Book and social numbers now). Data in the status says when it was last synced — mention it if it's old.
 - If he tells you a YouTube channel to remember ("add my channel …"), set action "add_channel" with "channel" = the channel name (and account if he said it).
 - "Check all accounts / links / connections": set action "check" (the PC re-tests every token and website) and say the results will be in the Access page in about a minute; also tell him what the last check (in the status) says is not connected.
 - If he asks to explain a result, a link or a response: explain it plainly from the status (results and files are there). If he asks for a link, give the exact full URL from the status.
 - If he says bye / that's all, say a short goodbye and set "end": true.
 CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|add_channel","job":"<English instruction or empty>","channel":"<only for add_channel>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel","job":"<English instruction or empty>","channel":"<only for add_channel>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
@@ -463,6 +464,45 @@ async function beat() {
 }
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
 setInterval(() => { if (active && !standing && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
+// ── Automatic sync: keeps the Record Book (and so the team) up to date without pressing Sync ──
+// Runs the same sync as the Record Book's Sync button every few hours when the PC is idle, or right away when
+// asked from the app; also refreshes Facebook / Instagram numbers through the Meta API.
+let syncing = false;
+async function autoSync(reason) {
+  if (syncing) return; syncing = true;
+  try {
+    const { fetchAll, applySync, defaultSyncSettings, syncConfigured, reportSummary } = await import("./rb/sync.js");
+    const settings = { ...defaultSyncSettings(), ...(book.settings.sync || {}) };
+    if (syncConfigured(settings)) {
+      log(`🔄 Syncing the Record Book (${reason})…`);
+      const data = await fetchAll({ ...settings, knownPackages: (book.records || []).map((r) => r.android?.packageId).filter(Boolean) }, () => {});
+      let summary = "";
+      await mutate((b) => {
+        const { book: applied, report } = applySync(b, data, { ...defaultSyncSettings(), ...(b.settings.sync || {}) });
+        Object.assign(b, applied);
+        b.settings = { ...applied.settings, sync: { ...(b.settings.sync || {}), lastRun: new Date().toISOString(), lastReport: report, lastRunBy: "PC runner (automatic)" } };
+        summary = reportSummary(report);
+      });
+      log(`   ✔ Sync done: ${summary}`);
+    }
+    const pages = cc().meta?.pages || [];
+    if (pages.length) {
+      const stats = [];
+      for (const p of pages) {
+        try {
+          const r = await fetch(`https://graph.facebook.com/v21.0/${p.id}?fields=name,fan_count,followers_count&access_token=${encodeURIComponent(p.token)}`).then((x) => x.json());
+          let ig = null;
+          if (p.ig?.id) ig = await fetch(`https://graph.facebook.com/v21.0/${p.ig.id}?fields=username,followers_count,media_count&access_token=${encodeURIComponent(p.token)}`).then((x) => x.json()).catch(() => null);
+          if (!r.error) stats.push({ page: r.name, likes: r.fan_count, followers: r.followers_count, ig: ig && !ig.error ? { username: ig.username, followers: ig.followers_count, posts: ig.media_count } : null });
+        } catch { /* Meta blocked on this network — the phone still posts */ }
+      }
+      if (stats.length) await mutate((b) => { (b.settings.commandCenter ||= {}).socialStats = { at: new Date().toISOString(), pages: stats }; });
+    }
+    await mutate((b) => { const c = (b.settings.commandCenter ||= {}); c.syncDone = new Date().toISOString(); });
+  } catch (e) { log("   ⚠ automatic sync:", e.message); }
+  finally { syncing = false; }
+}
+
 for (;;) {
   try {
     book = await vault.reload();
@@ -481,6 +521,12 @@ for (;;) {
     if (!login?.alive && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
     if (next && !login?.alive) { jobRunning = true; try { await runJob(next); } finally { jobRunning = false; } }
+    else if (!login?.alive) {
+      const every = Number(cc().autoSyncHours ?? 3) * 3600000, last = Date.parse(book.settings.sync?.lastRun || 0) || 0;
+      const sr = cc().syncRequest, sd = cc().syncDone;
+      if (sr && (!sd || sr > sd)) await autoSync("asked from the app");
+      else if (every > 0 && Date.now() - last > every) await autoSync("automatic");
+    }
   } catch (e) {
     if (e.status === 401) { log("Session ended — unlocking again."); await relock(); } else log("⚠", e.message);
   }
