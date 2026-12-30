@@ -7,21 +7,25 @@ import { TextToSpeech } from "@capacitor-community/text-to-speech";
 
 const native = Capacitor.isNativePlatform();
 
+// Other ways the phone heard the same sentence — sent to Claude so it can pick the right meaning.
+export let lastAlternatives = [];
 export async function listen(lang = "en-IN") {
+  lastAlternatives = [];
   if (native) {
     const { available } = await SpeechRecognition.available();
     if (!available) throw new Error("Speech recognition isn't available on this phone (install or update the Google app).");
     let p = await SpeechRecognition.checkPermissions();
     if (p.speechRecognition !== "granted") p = await SpeechRecognition.requestPermissions();
     if (p.speechRecognition !== "granted") throw new Error("Allow the microphone for RTL Command Center to talk to the team.");
-    const r = await SpeechRecognition.start({ language: lang, maxResults: 3, partialResults: false, popup: false });
+    const r = await SpeechRecognition.start({ language: lang, maxResults: 5, partialResults: false, popup: false });
+    lastAlternatives = (r?.matches || []).slice(1, 5);
     return r?.matches?.[0] || "";
   }
   const SR = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
   if (!SR) throw new Error("Voice isn't supported in this browser.");
   return new Promise((resolve, reject) => {
-    const r = new SR(); r.lang = lang; r.interimResults = false; r.maxAlternatives = 1;
-    r.onresult = (e) => resolve(e.results[0][0].transcript); r.onerror = (e) => reject(new Error(e.error)); r.onend = () => resolve("");
+    const r = new SR(); r.lang = lang; r.interimResults = false; r.maxAlternatives = 4;
+    r.onresult = (e) => { const res = [...e.results[0]].map((x) => x.transcript); lastAlternatives = res.slice(1); resolve(res[0] || ""); }; r.onerror = (e) => reject(new Error(e.error)); r.onend = () => resolve("");
     r.start();
   });
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
+import { lastAlternatives, listen, speak, stopListening, stopSpeaking, findAgent, isYes, isNo, isStatus, isGoodbye, ttsSupports, askBrain, installVoices } from "./voice.js";
 import { checkScope, agentOfJob } from "./team.js";
 import { Desk } from "./Desk.jsx";
 import { Capacitor } from "@capacitor/core";
@@ -71,7 +71,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
   // Claude on the PC understands free speech (Urdu, Hindi, English) and answers as the right team member.
   async function brain(t, ms, mode = "voice") {
     setPhase("thinking");
-    const o = await askBrain(t, { mode, lang, wantAlt: urdu, agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() }, ms);
+    const o = await askBrain(t, { mode, lang, wantAlt: urdu, alternatives: mode === "voice" ? lastAlternatives : [], agent: st.current.agent ? `${st.current.agent.name} (${st.current.agent.id})` : "", ...context() }, ms);
     const a = o.agent && team.find((x) => x.id === o.agent);
     if (a) choose(a);
     if (o.action === "job" && o.job && (a || st.current.agent)) {
@@ -107,8 +107,11 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       if (await goPlace(t.trim())) continue;
       let more;
       // Always ask Claude on the PC first (the heartbeat on this phone can be a few minutes old); simple replies only if it doesn't answer.
-      try { more = await brain(t.trim(), online.current ? 30000 : 10000); online.current = true; }
-      catch { online.current = false; setPhase("idle"); more = await act(t.trim()); }
+      try { more = await brain(t.trim(), online.current ? 35000 : 15000); online.current = true; }
+      catch {
+        try { more = await brain(t.trim(), 30000); online.current = true; } // one more try: the PC may have been busy
+        catch { online.current = false; setPhase("idle"); more = await act(t.trim()); }
+      }
       if (!more) return;
     }
   }
@@ -162,7 +165,8 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     if (isStatus(t)) { await say(summary()); return false; }
     const guess = team.find((a) => a.skills?.test?.(t));
     if (guess) { choose(guess); return propose(guess, t); }
-    await say("Say a team member's name first — for example: Hira, make the pricing page responsive.");
+    await say(urdu ? "آپ کا PC ابھی جواب نہیں دے رہا، اس لیے میں پوری بات نہیں سمجھ سکا۔ PC پر رنر کھلا رکھیں — یا کسی ٹیم ممبر کا نام لے کر کام بتائیں۔" : "Your PC isn't answering right now, so I can't understand everything. Keep the runner open on the PC — or say a team member's name and the job.",
+      urdu ? "आपका PC अभी जवाब नहीं दे रहा, इसलिए मैं पूरी बात नहीं समझ सका। PC पर रनर खुला रखें — या किसी टीम मेंबर का नाम लेकर काम बताएं।" : null);
     return false;
   }
 

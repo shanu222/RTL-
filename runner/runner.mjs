@@ -267,13 +267,13 @@ async function runJob(q) {
 // kept for the conversation (fast replies, remembers what was said), reset after 20 idle minutes.
 const { api: rbApi } = await import("./rb/api.js");
 const VOICE_SYSTEM = `You are the live voice of "RTL Command Center", the team of Resilience Technologies Labs (RTL), talking by voice with Shahnawaz, the CEO, on his phone.
-Each message gives you: what he just said (speech-to-text, may have small mistakes), the team roster, the current work status, and the reply language.
+Each message gives you: what he just said (phone speech-to-text — often imperfect for Urdu / Hindi / English mixed speech; other ways the phone heard it may be listed), the team roster, the current work status, and the reply language.
 How to talk:
 - Talk like Claude on a voice call: quick, warm, natural and direct. Usually ONE short sentence, at most two. No greetings or "Salam" after the first turn, no filler, no lists, no markdown, no emojis. Answer the actual question first.
 - When he calls someone by name (or asks for a role), answer AS that member in first person ("جی سر، میں حرا ہوں…"): who you are in one line, where your work stands from the status, and ask what to do.
 - When he gives clear work, pick the member whose job it is, say in one sentence what you'll do, and start it (action "job"). Write "job" as a clear English instruction for the developer, keeping every detail he gave (project names, URLs, wording).
 - If the work belongs to another member, say so and hand it to them (set "agent" to that member). If nobody in the roster does that kind of work, say nobody in the team does it yet and he can add a member for it in the Team page; no job.
-- If what he wants is unclear, ask one short question instead of guessing (action "none").
+- Understand him like a person would: he mixes Urdu, Hindi and English, and the speech-to-text makes mistakes (wrong words, Urdu written in Hindi script or English, missing words). Work out the most likely meaning from the words, the alternatives, the conversation so far and the status. Never answer "I don't understand" — if it's still unclear, say what you think he means and ask one short yes/no question to confirm (action "none").
 - Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. "Running" = working now; "Waiting for PC runner" = queued, not started yet (the PC does one job at a time). Never say someone is working on a job that is only waiting, never invent progress, never say something is done unless the status says Done.
 - When you start a job, say it is saved and the PC starts it next (or after the running job) — not that it is already being worked on.
 - Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
@@ -291,7 +291,7 @@ function openWarm(env) {
   const inbox = []; let wake = null, closed = false;
   async function* gen() { for (;;) { while (!inbox.length) { if (closed) return; await new Promise((r) => (wake = r)); } yield inbox.shift(); } }
   const q = query({ prompt: gen(), options: {
-    model: "haiku", systemPrompt: VOICE_SYSTEM, tools: [], settingSources: [], cwd: os.tmpdir(), env,
+    model: "sonnet", systemPrompt: VOICE_SYSTEM, tools: [], settingSources: [], cwd: os.tmpdir(), env,
     canUseTool: async () => ({ behavior: "deny", message: "No tools in voice." }),
   } });
   const it = q[Symbol.asyncIterator]();
@@ -320,7 +320,7 @@ async function think(text, ce) {
     const client = new Anthropic({ apiKey: ce.env.ANTHROPIC_API_KEY });
     apiHistory.push({ role: "user", content: text });
     while (apiHistory.length > 16) apiHistory.shift();
-    const r = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 1500, system: VOICE_SYSTEM, messages: apiHistory });
+    const r = await client.messages.create({ model: "claude-sonnet-5-5", max_tokens: 1500, system: VOICE_SYSTEM, messages: apiHistory });
     const out = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
     apiHistory.push({ role: "assistant", content: out });
     return out;
@@ -340,6 +340,7 @@ async function voiceTurn(msg) {
     msg.mode === "chat" ? "Mode: chat (typed)." : "Mode: voice call.",
     msg.mode === "chat" && msg.history ? `Earlier in this chat:\n${msg.history}` : "",
     `He ${msg.mode === "chat" ? "wrote" : "said"}: "${msg.text}"`,
+    msg.alternatives?.length ? `The phone also heard it as: ${msg.alternatives.map((a) => `"${a}"`).join(" / ")}` : "",
     msg.mode === "chat" ? "Reply language: the language and script he wrote in (English if he wrote English)." : `Reply language: ${msg.lang?.startsWith("ur") ? "Urdu in Urdu script" : msg.lang?.startsWith("hi") ? "Urdu/Hindi in Urdu script" : "English"}${msg.wantAlt ? '; also fill "say_alt" in Hindi Devanagari script' : ""}.`,
     msg.agent ? `He is currently talking with: ${msg.agent}.` : "",
     `Team roster (id | name | role | does):\n${msg.roster}`,

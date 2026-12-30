@@ -175,70 +175,73 @@ function person(color, letter, seed = 0) {
   return g;
 }
 
+// Floor plan: a corridor down the middle and a separate walled room (with a door) for each department on both
+// sides; the CEO office is its own room. Name tags show only in the room you are in, so nothing looks crowded.
+const ROOM_W = 13, ROOM_D = 11, CORR = 4;
+const ROOM_X = [-21, -7, 7, 21];
 function buildInterior(team, ceoName) {
-  const g = new THREE.Group(), people = [], zones = {};
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(68, 0.2, 50), new THREE.MeshStandardMaterial({ map: woodTex(), roughness: .45, metalness: .05 }));
-  floor.position.set(0, -0.1, 0); floor.receiveShadow = true; g.add(floor);
-  // Outer glass walls with a city view feel; windows on the back wall.
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x9fd8f5, transparent: true, opacity: .18, metalness: .3, roughness: .1 });
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(68, 4, .2), new THREE.MeshStandardMaterial({ map: windowsTexture(40, 3, 21), emissiveMap: windowsTexture(40, 3, 21), emissive: 0xffffff, emissiveIntensity: .25 }));
-  backWall.position.set(0, 2, -25); g.add(backWall);
-  for (const x of [-34, 34]) { const w = new THREE.Mesh(new THREE.BoxGeometry(.2, 4, 50), wallMat); w.position.set(x, 2, 0); g.add(w); }
-  const brand = textSprite("RESILIENCE TECHNOLOGIES LABS", { color: "#2dd4bf", bg: "rgba(7,21,33,.9)", size: 56 }); brand.position.set(0, 3.2, -24.6); brand.scale.multiplyScalar(1.2); g.add(brand);
+  const g = new THREE.Group(), people = [], zones = {}, signs = [];
+  const W = 4 * ROOM_W + 4, D = 2 * ROOM_D + CORR + 2;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(W, 0.2, D), new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: .6 }));
+  base.position.y = -0.1; base.receiveShadow = true; g.add(base);
+  const corridor = new THREE.Mesh(new THREE.BoxGeometry(W - 2, 0.02, CORR), new THREE.MeshStandardMaterial({ map: woodTex(), roughness: .35 }));
+  corridor.position.y = 0.01; corridor.receiveShadow = true; g.add(corridor);
+  const wallM = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: .85 }), trim = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: .5 });
+  const WALL_H = 2.6, T = .18;
+  const wall = (w, d, x, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, d), wallM); m.position.set(x, WALL_H / 2, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(w + .01, .06, d + .01), trim); t.position.set(x, WALL_H, z); g.add(t); };
+  // Outer walls (low on the front so you can see in), window wall at the back.
+  wall(W, T, 0, -D / 2); wall(T, D, -W / 2, 0); wall(T, D, W / 2, 0);
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(W - 1, 1.6), new THREE.MeshStandardMaterial({ map: windowsTexture(40, 2, 21), emissiveMap: windowsTexture(40, 2, 21), emissive: 0xffffff, emissiveIntensity: .35 }));
+  win.position.set(0, 1.5, -D / 2 + T / 2 + .01); g.add(win);
 
   const depts = DEPTS.map((d) => ({ ...d, members: team.filter((a) => a.dept === d.id) })).filter((d) => d.members.length);
-  depts.slice(0, 8).forEach((d, i) => {
-    const [cx, cz] = ZONE_POS[i], color = DEPT_COLOR[d.id] || 0x94a3b8;
-    const zone = new THREE.Mesh(new THREE.BoxGeometry(ZONE_W, 0.03, ZONE_D), new THREE.MeshStandardMaterial({ map: carpetTex(`#${new THREE.Color(color).lerp(new THREE.Color(0x334155), .72).getHexString()}`), roughness: 1 }));
-    zone.position.set(cx, 0.02, cz); zone.receiveShadow = true; g.add(zone);
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .92, transparent: true, opacity: .35, roughness: .04, metalness: 0, thickness: .05, ior: 1.5, envMapIntensity: 1.2 });
-    const frame = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .35 });
-    for (const [w, d2, x, z] of [[ZONE_W, .08, 0, -ZONE_D / 2], [.08, ZONE_D, -ZONE_W / 2, 0], [.08, ZONE_D, ZONE_W / 2, 0]]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(w, 2.2, d2), glassMat); p.position.set(cx + x, 1.1, cz + z); g.add(p);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(w, .06, d2 + .02), frame); top.position.set(cx + x, 2.22, cz + z); g.add(top);
+  const slots = [...depts.slice(0, 7).map((d) => ({ kind: "dept", d })), { kind: "ceo" }];
+  slots.forEach((slot, i) => {
+    const north = i < 4, cx = ROOM_X[i % 4], cz = north ? -(CORR / 2 + ROOM_D / 2) : CORR / 2 + ROOM_D / 2;
+    const dir = north ? 1 : -1; // people face the corridor (and the camera looking in from it)
+    const color = slot.kind === "ceo" ? 0xf59e0b : DEPT_COLOR[slot.d.id] || 0x94a3b8, hex = `#${new THREE.Color(color).getHexString()}`;
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - T, 0.02, ROOM_D - T), new THREE.MeshStandardMaterial({ map: carpetTex(slot.kind === "ceo" ? "#3b302a" : `#${new THREE.Color(color).lerp(new THREE.Color(0x334155), .7).getHexString()}`), roughness: 1 }));
+    fl.position.set(cx, 0.015, cz); fl.receiveShadow = true; g.add(fl);
+    // Side walls between rooms, and the corridor wall with a door gap and a glass panel.
+    wall(T, ROOM_D, cx - ROOM_W / 2, cz); wall(T, ROOM_D, cx + ROOM_W / 2, cz);
+    const cwz = cz + dir * ROOM_D / 2;
+    wall(ROOM_W / 2 - 1.2, T, cx - ROOM_W / 4 - .6, cwz);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W / 2 - 1.2, WALL_H, .06), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .9, transparent: true, opacity: .3, roughness: .05 }));
+    glass.position.set(cx + ROOM_W / 4 + .6, WALL_H / 2, cwz); g.add(glass);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, .2, T + .04), trim); doorFrame.position.set(cx, 2.2, cwz); g.add(doorFrame);
+    const title = slot.kind === "ceo" ? "CEO Office" : slot.d.title;
+    const plate = textSprite(title, { border: hex, size: 40 }); plate.position.set(cx, 3.05, cwz + dir * .3); g.add(plate); signs.push(plate);
+    const id = slot.kind === "ceo" ? "ceo" : slot.d.id;
+    zones[id] = { x: cx, z: cz, dir, title };
+    if (slot.kind === "ceo") {
+      const { g: cdesk, screenMat } = desk(0xf59e0b); cdesk.scale.set(1.25, 1, 1.15); cdesk.position.set(cx, 0, cz - dir * 1.5); cdesk.rotation.y = north ? 0 : Math.PI; g.add(cdesk);
+      screenMat.emissiveIntensity = 1; const me = person(0x111827, "S", 1); cdesk.add(me);
+      const meTag = textSprite(`${ceoName} · CEO`, { border: "#f59e0b", size: 40 }); meTag.position.set(0, 1.85, -.95); cdesk.add(meTag); meTag.userData.room = "ceo";
+      const leather = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: .45 }), sofa = new THREE.Group();
+      [[0, .25, 0, 3.2, .4, 1], [0, .65, -.4, 3.2, .6, .25], [-1.55, .45, 0, .2, .5, 1], [1.55, .45, 0, .2, .5, 1]].forEach(([x, y, z, w, h, d]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), leather); m.position.set(x, y, z); m.castShadow = true; sofa.add(m); });
+      sofa.position.set(cx - 3.6, 0, cz + dir * 2.6); sofa.rotation.y = north ? Math.PI : 0; g.add(sofa);
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, .4), new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: .6 })); shelf.position.set(cx + 3.8, 1.1, cz - dir * (ROOM_D / 2 - .4)); shelf.castShadow = true; g.add(shelf);
+      for (let k = 0; k < 9; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(.12, .4, .3), new THREE.MeshStandardMaterial({ color: [0x1d4ed8, 0xb91c1c, 0x047857, 0xf59e0b][k % 4] })); b.position.set(cx + 2.7 + k * .27, 1.55 - (k > 4 ? .7 : 0), cz - dir * (ROOM_D / 2 - .7)); g.add(b); }
+      signs.push(meTag); people.push({ id: "ceo-me", group: cdesk, p: me, screenMat, tag: meTag, x: cx, z: cz, dir, dept: "ceo", ceo: true });
+    } else {
+      slot.d.members.forEach((a, k) => {
+        const col = k % 3, row = Math.floor(k / 3), rows = Math.ceil(slot.d.members.length / 3);
+        const x = cx - 4 + col * 4, z = cz - dir * (rows - 1) * 1.6 + dir * row * 3.2;
+        const { g: dg, screenMat } = desk(new THREE.Color(a.color).getHex());
+        dg.position.set(x, 0, z); dg.rotation.y = north ? 0 : Math.PI; g.add(dg);
+        const p = person(new THREE.Color(a.color).getHex(), a.name[0], k + i * 3); dg.add(p);
+        const tag = textSprite(a.name, { border: a.color, size: 38 }); tag.position.set(0, 1.85, -.95); dg.add(tag);
+        p.traverse((o) => { o.userData.agentId = a.id; }); tag.userData.agentId = a.id;
+        people.push({ id: a.id, name: a.name, group: dg, p, screenMat, tag, x, z, dir, dept: slot.d.id });
+      });
     }
-    const label = floorText(d.title, `#${color.toString(16).padStart(6, "0")}`); label.position.set(cx - 2.6, 0.06, cz + ZONE_D / 2 - .8); g.add(label);
-    const sign = textSprite(d.title, { border: `#${color.toString(16).padStart(6, "0")}`, size: 40 }); sign.position.set(cx, 3.1, cz - ZONE_D / 2 + .2); g.add(sign);
-    zones[d.id] = { x: cx, z: cz, title: d.title };
-    d.members.forEach((a, k) => {
-      const col = k % 3, row = Math.floor(k / 3);
-      const x = cx - 4.6 + col * 4.6, z = cz - 3.6 + row * 3.4;
-      const { g: dg, screenMat } = desk(new THREE.Color(a.color).getHex());
-      dg.position.set(x, 0, z); g.add(dg);
-      const p = person(new THREE.Color(a.color).getHex(), a.name[0], k + i * 3); dg.add(p);
-      const tag = textSprite(a.name, { border: a.color, size: 38 }); tag.position.set(0, 1.85, -.95); dg.add(tag);
-      p.traverse((o) => { o.userData.agentId = a.id; }); tag.userData.agentId = a.id;
-      people.push({ id: a.id, name: a.name, group: dg, p, screenMat, tag, x, z, dept: d.id });
-    });
+    // A plant in the room's corner.
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(.3, .25, .5), new THREE.MeshStandardMaterial({ color: 0x78350f })); pot.position.set(cx + ROOM_W / 2 - .7, .25, cz - dir * (ROOM_D / 2 - .7)); g.add(pot);
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(.6, 12, 10), new THREE.MeshStandardMaterial({ color: 0x16a34a })); leaf.position.set(pot.position.x, 1, pot.position.z); leaf.castShadow = true; g.add(leaf);
   });
-  // The CEO's office: a glass room at the front with a larger desk.
-  const ceo = { x: 0, z: 18 };
-  const ceoFloor = new THREE.Mesh(new THREE.BoxGeometry(16, .04, 10), new THREE.MeshStandardMaterial({ map: carpetTex("#3b302a"), roughness: 1 })); ceoFloor.receiveShadow = true;
-  ceoFloor.position.set(ceo.x, .03, ceo.z); g.add(ceoFloor);
-  const cg = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .92, transparent: true, opacity: .35, roughness: .04, ior: 1.5 }), cf = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: .4 });
-  for (const [w, d2, x, z] of [[16, .08, 0, -5], [.08, 10, -8, 0], [.08, 10, 8, 0]]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(w, 2.6, d2), cg); p.position.set(ceo.x + x, 1.3, ceo.z + z); g.add(p);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(w, .08, d2 + .02), cf); t.position.set(ceo.x + x, 2.62, ceo.z + z); g.add(t);
-  }
-  const { g: cdesk, screenMat: ceoScreen } = desk(0xf59e0b); cdesk.scale.set(1.25, 1, 1.15); cdesk.position.set(ceo.x, 0, ceo.z - 1); g.add(cdesk);
-  const me = person(0x111827, "S", 1); cdesk.add(me); ceoScreen.emissiveIntensity = .9;
-  const meTag = textSprite(`${ceoName} · CEO`, { border: "#f59e0b", size: 40 }); meTag.position.set(ceo.x, 2.4, ceo.z - 2.2); g.add(meTag);
-  const ceoSign = textSprite("CEO OFFICE", { color: "#fde68a", border: "#f59e0b", size: 42 }); ceoSign.position.set(ceo.x, 3.2, ceo.z - 4.8); g.add(ceoSign);
-  const leather = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: .45 });
-  const sofa = new THREE.Group();
-  [[0, .25, 0, 3.2, .4, 1], [0, .65, -.4, 3.2, .6, .25], [-1.55, .45, 0, .2, .5, 1], [1.55, .45, 0, .2, .5, 1]].forEach(([x, y, z, w, h, d]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), leather); m.position.set(x, y, z); m.castShadow = true; sofa.add(m); });
-  sofa.position.set(ceo.x - 5, 0, ceo.z + 2.8); sofa.rotation.y = Math.PI; g.add(sofa);
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, .05, 32), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: .8, roughness: .05, transparent: true })); table.position.set(ceo.x - 5, .42, ceo.z + 1.4); g.add(table);
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(5, 3.4), new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(ceo.x - 5, .05, ceo.z + 2); g.add(rug);
-  const shelf = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, .4), new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: .6 })); shelf.position.set(ceo.x + 5.5, 1.1, ceo.z - 4.6); shelf.castShadow = true; g.add(shelf);
-  for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(.12, .4, .3), new THREE.MeshStandardMaterial({ color: [0x1d4ed8, 0xb91c1c, 0x047857, 0xf59e0b][i % 4] })); b.position.set(ceo.x + 4.3 + i * .27, 1.55 - (i > 4 ? .7 : 0), ceo.z - 4.4); g.add(b); }
-  const plantMat = new THREE.MeshStandardMaterial({ color: 0x16a34a });
-  for (const [x, z] of [[ceo.x + 6.8, ceo.z - 4], [-32, -23], [32, -23], [-32, 22], [32, 22]]) {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(.35, .3, .6), new THREE.MeshStandardMaterial({ color: 0x78350f })); pot.position.set(x, .3, z); g.add(pot);
-    const l = new THREE.Mesh(new THREE.SphereGeometry(.7, 12, 10), plantMat); l.position.set(x, 1.2, z); g.add(l);
-  }
-  zones.ceo = { x: ceo.x, z: ceo.z, title: "Your office" };
-  return { g, people, zones, ceoScreen };
+  zones.floor = { x: 0, z: 0, title: "Whole floor" };
+  return { g, people, zones, signs };
 }
 
 export default function Building3D({ team, queue, awake, onTalk, mode = "inside", ceoName = "Shahnawaz" }) {
@@ -275,9 +278,13 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
     const view = (id) => {
       const z = inside.zones[id] || inside.people.find((p) => p.id === id);
       if (!z) return false;
-      const isPerson = !inside.zones[id];
-      const target = new THREE.Vector3(z.x, isPerson ? 1.1 : 0.6, z.z + (isPerson ? -0.6 : id === "ceo" ? -1 : 0));
-      const pos = isPerson ? new THREE.Vector3(z.x + 2.6, 3.6, z.z + 6.5) : id === "ceo" ? new THREE.Vector3(z.x + 5, 8, z.z + 11) : new THREE.Vector3(z.x, 13, z.z + 15);
+      const isPerson = !inside.zones[id], room = isPerson ? z.dept : id;
+      let pos, target;
+      if (id === "floor") { pos = new THREE.Vector3(0, 46, 34); target = new THREE.Vector3(0, 0, 0); }
+      else if (isPerson) { target = new THREE.Vector3(z.x, 1.1, z.z - z.dir * .9); pos = new THREE.Vector3(z.x + 1.6, 3.4, z.z + z.dir * 4.2); }
+      else { target = new THREE.Vector3(z.x, 0.6, z.z); pos = new THREE.Vector3(z.x, 10.5, z.z + z.dir * 11.5); }
+      // Name tags only in the room you are looking at; door signs stay.
+      for (const p of inside.people) p.tag.visible = id === "floor" ? false : p.dept === room;
       inside.g.visible = true; outside.visible = false; scene.fog.near = 60; scene.background = new THREE.Color(0x0b1d2a);
       flyTo(pos, target); setHere(id); return true;
     };
@@ -287,7 +294,7 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
       flyTo(new THREE.Vector3(0, 4, 22), new THREE.Vector3(0, 3, 0), reduce ? 0 : 1600, () => {
         el.classList.add("hq-flash"); setTimeout(() => el.classList.remove("hq-flash"), 700);
         inside.g.visible = true; outside.visible = false; scene.background = new THREE.Color(0x0b1d2a);
-        camera.position.set(0, 9, 40); controls.target.set(0, 1, 18); view("ceo");
+        camera.position.set(14, 8, 30); controls.target.set(14, 1, 9); view("ceo");
       });
     };
     api.current = { view, enter };
@@ -304,7 +311,7 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
       if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6 || !inside.g.visible) return;
       const r = renderer.domElement.getBoundingClientRect(); ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ptr, camera);
-      const hit = ray.intersectObjects(inside.people.flatMap((p) => [p.p, p.tag]), true).find((h) => h.object.userData.agentId);
+        const hit = ray.intersectObjects(inside.people.filter((p) => !p.ceo).flatMap((p) => [p.p, p.tag]), true).find((h) => h.object.userData.agentId);
       if (hit) onTalk?.(hit.object.userData.agentId);
     };
     renderer.domElement.addEventListener("pointerdown", onDown); renderer.domElement.addEventListener("pointerup", onUp);
@@ -325,6 +332,7 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
         last = now;
         const { queue: q, awake: aw } = stateRef.current;
         for (const p of inside.people) {
+          if (p.ceo) continue;
           const working = q.some((j) => j.status === "Running" && (j.agent === p.id || j.section === p.id));
           const ready2 = !working && (aw.includes(p.id) || q.some((j) => j.status === "Waiting for PC runner" && (j.agent === p.id || j.section === p.id)));
           const { head, arms, body } = p.p.userData;
@@ -361,6 +369,7 @@ export default function Building3D({ team, queue, awake, onTalk, mode = "inside"
         </div>
         <nav className="hq-nav" aria-label="Go to">
           <button className={here === "ceo" ? "on" : ""} onClick={() => api.current?.view("ceo")}>👔 My office</button>
+          <button className={here === "floor" ? "on" : ""} onClick={() => api.current?.view("floor")}>🏢 Whole floor</button>
           {depts.map((d) => <button key={d.id} className={here === d.id ? "on" : ""} onClick={() => api.current?.view(d.id)}>{d.title}</button>)}
           <select aria-label="Go to a team member" value="" onChange={(e) => e.target.value && api.current?.view(e.target.value)}>
             <option value="">Go to a person…</option>
