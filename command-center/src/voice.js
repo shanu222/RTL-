@@ -55,7 +55,7 @@ const ALIASES = {
   deps: ["danish", "دانش", "दानिश"], monitor: ["iqbal", "اقبال", "इकबाल", "इक़बाल"], "video-lead": ["ayesha", "aisha", "عائشہ", "आयशा"],
   script: ["fatima", "فاطمہ", "फातिमा"], prompt: ["zain", "زین", "ज़ैन", "जैन"], generator: ["areeba", "عریبہ", "अरीबा"],
   voice: ["waqas", "وقاص", "वक़ास", "वकास"], editor: ["mariam", "maryam", "مریم", "मरियम"], social: ["sana", "ثنا", "सना"],
-  content: ["rabia", "رابعہ", "राबिया"], planner: ["hassan", "hasan", "حسن", "हसन"], graphics: ["ali", "علی", "अली"], secp: ["adeel", "عدیل", "अदील"],
+  content: ["rabia", "رابعہ", "राबिया"], planner: ["hassan", "hasan", "حسن", "हसन"], analytics: ["noor", "nur", "نور", "नूर"], graphics: ["ali", "علی", "अली"], secp: ["adeel", "عدیل", "अदील"],
   office: ["usman", "عثمان", "उस्मान"], mail: ["huma", "ہما", "हुमा"],
 };
 // Words that only call someone ("come", "aa jao", "bulao") — removed before the rest is taken as the job.

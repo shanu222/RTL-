@@ -140,6 +140,11 @@ function toolEnv() {
   if (c.namecheap?.apiKey) { e.NAMECHEAP_API_USER = c.namecheap.user; e.NAMECHEAP_API_KEY = c.namecheap.apiKey; }
   if (c.resend?.apiKey) e.RESEND_API_KEY = c.resend.apiKey;
   if (c.meta?.pages?.length) e.META_PAGES = JSON.stringify(c.meta.pages);
+  // Google service account (from the Record Book's Sync page) for direct API access: Play Console, Search Console, GA4.
+  if (s.google?.serviceAccountJson) {
+    try { const f = path.join(os.tmpdir(), "rtl-google-sa.json"); fs.writeFileSync(f, s.google.serviceAccountJson, { mode: 0o600 }); e.GOOGLE_APPLICATION_CREDENTIALS = f; } catch {}
+  }
+  if ((c.youtubeChannels || []).length) e.YOUTUBE_CHANNELS = c.youtubeChannels.join(" | ");
   return e;
 }
 
@@ -162,6 +167,9 @@ Rules you must follow:
 - For Google Flow use the Google account ${cc().flowAccount} unless the job names another one.` : ""}
 - Tools on this PC: if gh, vercel or railway is not installed, use "npx -y vercel@latest … --token $VERCEL_TOKEN", "npx -y @railway/cli@latest …" (RAILWAY_API_TOKEN is set) and the GitHub REST API with GH_TOKEN. Check that a tool works before relying on it.
 - New web app: plan it, build it (React + Vite frontend; Node/Express backend only if it really needs one), test the build, create a NEW PRIVATE GitHub repo under shanu222 (gh repo create shanu222/<name> --private, or the REST API), push, deploy the frontend to Vercel (link the repo, set variables), deploy the backend to Railway if there is one and connect them (API URL / CORS variables). Report the live link and the repo. Never make a repo public.
+- Vercel and Railway: you have full account access with VERCEL_TOKEN and RAILWAY_API_TOKEN — create projects, link GitHub repos, set or change environment variables, redeploy, read logs and fix build errors. Ask first before deleting a project or service, or changing a live domain.
+- Analytics and data: get numbers straight from the source, not through other apps — Google service account at GOOGLE_APPLICATION_CREDENTIALS for the Play Developer API, Search Console API and GA4 Data API (if a property refuses, tell him to add the service account email as a user there); AdMob, YouTube Studio and anything else through the signed-in Google accounts in the browser; Vercel Analytics with VERCEL_TOKEN. Digital Performance 360 and Growth Desk are his own dashboards (find_project gives their links) — use them to cross-check.
+- YouTube: channels he has listed are in YOUTUBE_CHANNELS. Upload through YouTube Studio in the browser with the matching Google account; ask before publishing.
 - Canva: use canva.com in the browser (already signed in); design, then download the file into ./outputs.
 - Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
 - Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube, TikTok and LinkedIn: use their sites in the browser.
@@ -279,12 +287,13 @@ How to talk:
 - Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
 - Questions about what the team has or can do ("which Facebook pages do you have", "who handles this page", "which YouTube channels", "which Google accounts", "can you deploy on Vercel", "who uploads to YouTube"): answer straight from ACCOUNTS & ACCESS and the roster in the status — name the pages, channels, accounts and the member who does that work, and say plainly if something is not connected yet and how he can connect it.
 - If the answer needs a live look (is a file in Google Drive, what is on a YouTube channel, a site's current state, latest emails): start a short job for the right member to check and report back (e.g. "Check Google Drive (account …) for a file named … and report whether it exists and its link"), and tell him you've sent someone to look.
+- If he tells you a YouTube channel to remember ("add my channel …"), set action "add_channel" with "channel" = the channel name (and account if he said it).
 - "Check all accounts / links / connections": set action "check" (the PC re-tests every token and website) and say the results will be in the Access page in about a minute; also tell him what the last check (in the status) says is not connected.
 - If he asks to explain a result, a link or a response: explain it plainly from the status (results and files are there). If he asks for a link, give the exact full URL from the status.
 - If he says bye / that's all, say a short goodbye and set "end": true.
 CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check","job":"<English instruction or empty>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|add_channel","job":"<English instruction or empty>","channel":"<only for add_channel>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;

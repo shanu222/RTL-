@@ -117,6 +117,7 @@ export default function App() {
       `- Facebook Pages connected through the Meta API (Sana, Social Media Manager, posts to them): ${(cc.meta?.pages || []).map((p) => `${p.name}${p.ig ? ` (Instagram @${p.ig.username})` : " (no Instagram linked)"}`).join("; ") || "none yet"}`,
       `- YouTube channels: ${(cc.youtubeChannels || []).join("; ") || "not listed yet (he can list them on the Connect page; the team can also open YouTube Studio in the PC browser to check)"}`,
       `- Google accounts signed in on the PC browser (Gmail, Drive, YouTube, Flow, Play, Firebase, AdMob): ${(cc.googleAccounts || []).join(", ") || "not listed yet"}${cc.flowAccount ? `; Flow uses ${cc.flowAccount}` : ""}${cc.driveAccount ? `; Drive uses ${cc.driveAccount}` : ""}`,
+      `- Analytics: Noor reads Search Console, GA4, Play Console and AdMob directly (Google service account ${book.settings.sync?.google?.serviceAccountJson ? "available" : "not added"} + the signed-in Google accounts), plus Vercel Analytics, Digital Performance 360 and Growth Desk.`,
       `- Tokens: GitHub ${book.settings.sync?.github?.token ? "yes (repos, push)" : "no"}, Vercel ${book.settings.sync?.vercel?.token ? "yes (deploy, domains — Saad / Kamran)" : "no"}, Railway ${book.settings.sync?.railway?.token ? "yes (backends — Faisal / Saad)" : "no"}, Cloudflare ${book.settings.sync?.cloudflare?.token ? "yes" : "no"}, Namecheap ${cc.namecheap?.apiKey ? "yes" : "no"}, Resend ${cc.resend?.apiKey ? "yes" : "no"}, Play service account ${book.settings.sync?.google?.serviceAccountJson ? "yes" : "no"}`,
       `- Projects in the Record Book (${book.records.filter((r) => !isAccount(r)).length}): ${book.records.filter((r) => !isAccount(r)).slice(0, 60).map((r) => `${r.name}${r.frontend?.host ? ` [${r.frontend.host}]` : ""}${r.backend?.host ? ` [api ${r.backend.host}]` : ""}${r.android?.packageId ? " [Play]" : ""}`).join("; ")}`,
       `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
@@ -134,7 +135,7 @@ export default function App() {
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
-        context={context} requestCheck={requestCheck} />
+        context={context} requestCheck={requestCheck} addChannel={(ch) => setCC((c) => ({ youtubeChannels: [...new Set([...(c.youtubeChannels || []), String(ch).trim()])].filter(Boolean) }))} />
       <header className="top"><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div><button className="ghost sm" onClick={() => lock()}>Lock</button></header>
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}

@@ -27,7 +27,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -79,6 +79,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       if (!(await queue(who.id, o.job))) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
       setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = `✓ Job saved for ${who.name} — your PC starts it next.`;
     }
+    if (o.action === "add_channel" && o.channel && addChannel && (await addChannel(o.channel))) st.current.note = `✓ Saved YouTube channel: ${o.channel}`;
     if (o.action === "check" && requestCheck && (await requestCheck())) st.current.note = "✓ Checking every connection on your PC — results in about a minute (Connect tab).";
     await say(o.say || "…", o.say_alt || null);
     return !o.end && !o.error;

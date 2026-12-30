@@ -70,6 +70,8 @@ export const AGENTS = [
     ["Read the brief", "Write the article / description", "SEO title and keywords", "Hand to Social or Web team", "Report"], "e.g. Blog post about TestLoop for developers"),
   A("graphics", "marketing", "Ali R.", "Graphic Designer", "#7c3aed", /poster|banner|graphic|logo|flyer|image/i,
     ["Read the brief", "Design in Canva", "Sizes for each platform", "Export files", "Report"], "e.g. Instagram post for Ludo Royale launch"),
+  A("analytics", "marketing", "Noor", "Data & Analytics Analyst", "#6366f1", /analytics|traffic|visitors|search console|ga4|google analytics|ranking|seo report|installs|downloads|admob earning|revenue report|growth desk|digital performance|dp360|stats|report on/i,
+    ["Pull the numbers straight from the source (Search Console, GA4, Play Console, AdMob, Vercel Analytics, Growth Desk)", "Compare with last week / month", "Explain what changed and why", "Suggest what to do next", "Put the report in the app"], "e.g. How did NET360's traffic do this week?"),
   // Company & legal
   A("secp", "company", "Adeel", "Company Secretary (SECP)", "#14b8a6", /secp|smc|private limited|pvt|company|resolution|annual return|form [a-z0-9]+|director|share|fbr|ntn|pseb|registration|compliance/i,
     ["Check the official SECP / FBR / PSEB pages and your company records", "Tell you what is due or needed (forms, fees, deadlines, documents)", "Prepare drafts: resolutions, forms, letters (into ./outputs)", "Fill online forms in your PC browser only when you say so", "Submit or pay only after your yes; report every step"], "e.g. What do I need to convert RTL from SMC to private limited?"),
