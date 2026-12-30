@@ -364,7 +364,9 @@ async function handleLogin(msg) {
     if (msg.type === "login-start") {
       if (jobRunning) return sendPhone({ type: "login-error", sid: msg.sid, error: "A job is using the team browser right now — try again when it finishes." });
       await login?.end();
-      for (let i = 0; i < 90 && healthRunning; i++) await sleep(1000); // let a running connection check finish first
+      if (healthRunning) await sendPhone({ type: "login-status", sid: msg.sid, text: "Your PC is finishing a connection check — about a minute…" }).catch(() => {});
+      for (let i = 0; i < 120 && healthRunning; i++) await sleep(1000); // let a running connection check finish first
+      await sendPhone({ type: "login-status", sid: msg.sid, text: "Opening the page in the team browser on your PC…" }).catch(() => {});
       const { startLogin } = await import("./login.mjs");
       const sid = msg.sid;
       login = await startLogin({ profileDir: path.join(HERE, "browser-profile"), url: msg.url, log, send: (o) => sendPhone({ ...o, sid }) });

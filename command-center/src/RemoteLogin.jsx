@@ -31,6 +31,7 @@ export default function RemoteLogin({ site, onClose }) {
             const o = await vault.openSealed(m.data).catch(() => null);
             if (!o || o.sid !== sid.current) continue;
             if (o.type === "login-frame") { setImg(`data:image/jpeg;base64,${o.img}`); setDims({ w: o.w, h: o.h }); setAt(o.url); setStatus(""); }
+            if (o.type === "login-status" && !imgRef.current?.src) setStatus(o.text);
             if (o.type === "login-error") { setErr(o.error); setStatus(""); }
             if (o.type === "login-closed") { setStatus("Closed."); alive.current = false; }
           }
@@ -53,7 +54,7 @@ export default function RemoteLogin({ site, onClose }) {
     <div className="rl">
       <div className="rl-top"><b>{site[0]}</b><small>{at ? new URL(at).host : "on your PC's team browser"}</small><button className="primary sm" onClick={done}>Done</button></div>
       <div className="rl-screen">
-        {img ? <img ref={imgRef} src={img} alt={`${site[0]} on your PC`} onClick={tap} /> : <div className="rl-wait"><span className="spin" />{status}</div>}
+        {img ? <img ref={imgRef} src={img} alt={`${site[0]} on your PC`} onClick={tap} /> : !err && <div className="rl-wait"><span className="spin" />{status}<small>If "Sign in to websites" is open on the PC, close it first — both use the same browser.</small></div>}
         {err && <p className="error">{err}</p>}
       </div>
       <div className="rl-keys">

@@ -80,8 +80,8 @@ async function sites(profileDir, log) {
     const page = await ctx.newPage();
     for (const [id, url] of SITES) {
       try {
-        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-        await page.waitForTimeout(2500);
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 });
+        await page.waitForTimeout(1500);
         const now = page.url();
         const pw = await page.locator('input[type="password"]:visible').count().catch(() => 0);
         const signInBtn = id === "flow" || id === "canva" ? await page.getByRole("button", { name: /^(sign in|log in)$/i }).count().catch(() => 0) : 0;
