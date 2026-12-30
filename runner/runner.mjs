@@ -347,7 +347,26 @@ async function think(text, ce) {
   }
   if (!warm || Date.now() - warmAt > 20 * 60000) { warm?.close(); warm = openWarm(ce.env); }
   warmAt = Date.now();
-  try { return await warm.ask(text); } catch (e) { warm?.close(); warm = null; throw e; }
+  try { return await warm.ask(text); }
+  catch (e) {
+    warm?.close(); warm = null;
+    if (AUTH_ERR.test(e.message) || /^auth: /.test(e.message)) throw e;
+    log("   voice: warm session failed (", e.message.slice(0, 120), ") — trying a fresh one");
+    // A fresh single question, first with Sonnet, then Haiku, so a reply always comes back.
+    for (const model of ["sonnet", "haiku"]) {
+      try { return await oneShot(text, ce.env, model); } catch (e2) { log(`   voice: ${model} failed:`, e2.message.slice(0, 160)); if (AUTH_ERR.test(e2.message)) throw e2; }
+    }
+    throw e;
+  }
+}
+async function oneShot(text, env, model) {
+  let out = "";
+  for await (const m of query({ prompt: text, options: { model, systemPrompt: VOICE_SYSTEM, tools: [], settingSources: [], cwd: os.tmpdir(), env, maxTurns: 1,
+    canUseTool: async () => ({ behavior: "deny", message: "No tools in voice." }) } })) {
+    if (m.type === "assistant") for (const b of m.message?.content || []) if (b.type === "text") out += b.text;
+    if (m.type === "result") { const txt = out || m.result || ""; if (m.subtype !== "success" || m.is_error || AUTH_ERR.test(txt)) throw new Error(txt || m.subtype); return txt; }
+  }
+  return out;
 }
 function parseReply(raw) {
   const m = String(raw).match(/\{[\s\S]*\}/);
@@ -383,7 +402,7 @@ async function voiceLoop() {
         log(`🎙 "${String(msg.text).slice(0, 120)}"`);
         const started = Date.now();
         let reply;
-        try { reply = await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? "معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔" : "Sorry, I couldn't answer that — please say it again.", action: "none", error: e.message }; }
+        try { reply = await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? `معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔ (وجہ: ${String(e.message).slice(0, 120)})` : `Sorry, I couldn't answer that — please say it again. (Reason: ${String(e.message).slice(0, 120)})`, action: "none", error: e.message }; }
         log(`   ↳ ${String(reply.say || "").slice(0, 120)} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
         await rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal({ re: msg.id, ...reply }) } });
       }
