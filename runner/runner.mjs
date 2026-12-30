@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import readline from "node:readline";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { query, tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -33,8 +34,20 @@ const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 cfg.server ||= "https://rtl-production.up.railway.app";
+// Moved to another PC or Windows account? The saved code and website sign-ins are locked to the old one,
+// so set them aside (nothing is deleted) and start fresh here.
+const HOST_ID = `${os.hostname()}/${os.userInfo().username}`;
+if (cfg.host && cfg.host !== HOST_ID) {
+  log(`New PC detected (was ${cfg.host}). Setting up fresh here.`);
+  try { fs.unlinkSync(path.join(HERE, "secret.dat")); } catch {}
+  const prof = path.join(HERE, "browser-profile");
+  if (fs.existsSync(prof)) try { fs.renameSync(prof, path.join(HERE, `browser-profile-old-${cfg.host.replace(/[^\w-]+/g, "_")}`)); } catch {}
+}
+cfg.runnerId ||= crypto.randomUUID();
+if (cfg.host !== HOST_ID) cfg.runnerId = crypto.randomUUID();
 if (!cfg.user) { cfg.user = await ask("Record Book username: "); }
-fs.writeFileSync(CONFIG, JSON.stringify({ server: cfg.server, user: cfg.user }, null, 2));
+fs.writeFileSync(CONFIG, JSON.stringify({ server: cfg.server, user: cfg.user, host: HOST_ID, runnerId: cfg.runnerId }, null, 2));
+const TAKEOVER = process.argv.includes("--takeover");
 globalThis.RTL_API_BASE = cfg.server;
 
 const vault = await import("./rb/vault.js");
@@ -327,6 +340,7 @@ async function voiceLoop() {
       const r = await rbApi(`/api/relay?box=runner&after=${cursor}&wait=25`);
       for (const m of r.messages) {
         cursor = Math.max(cursor, m.id);
+        if (!isLeader()) continue; // another PC is the active runner
         let msg; try { msg = await vault.openSealed(m.data); } catch { continue; }
         if (msg?.type?.startsWith("login-")) { loginChain = loginChain.then(() => handleLogin(msg)); continue; } // in order: tap, then type
         if (!msg?.id || Date.now() - (msg.at || 0) > 60000) continue;
@@ -362,6 +376,10 @@ async function handleLogin(msg) {
   } catch (e) { log("⚠ phone sign-in:", e.message); await sendPhone({ type: "login-error", sid: msg.sid, error: e.message.slice(0, 200) }).catch(() => {}); }
 }
 for (const sig of ["SIGINT", "SIGHUP", "SIGTERM", "SIGBREAK"]) process.on(sig, async () => { try { await login?.end(); } catch {} process.exit(0); });
+function isLeader() {
+  const r = cc().runner;
+  return !r || !r.id || r.id === cfg.runnerId || Date.now() - new Date(r.lastSeen).getTime() > 5 * 60000;
+}
 let relocking = null;
 const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
 voiceLoop();
@@ -385,11 +403,27 @@ async function runHealth() {
 let healthDone = false;
 
 // Main loop: one job at a time, oldest first. Heartbeat so the phone can show "PC online".
-let lastBeat = 0;
+let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
+async function beat() {
+  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; });
+  lastBeat = Date.now();
+}
+// Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
+setInterval(() => { if (active && !standing && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
 for (;;) {
   try {
     book = await vault.reload();
-    if (Date.now() - lastBeat > 120000) { await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; }); lastBeat = Date.now(); }
+    // Only one PC works at a time. If another PC's runner is alive, wait; take over when it goes quiet
+    // (turned off) — or straight away when started with "Make this PC the main runner.bat".
+    if (!takeover && !isLeader()) {
+      active = false;
+      if (!standing) { standing = true; log(`⏸ Standing by — the runner on ${cc().runner?.host} is active. This PC takes over automatically when that one stops.`); }
+      await sleep(60000); continue;
+    }
+    if (standing) { standing = false; log("▶ This PC is now the active runner."); }
+    takeover = false;
+    active = true;
+    if (Date.now() - lastBeat > 120000) await beat();
     const hr = cc().healthRequest, ha = cc().health?.at;
     if (!login?.alive && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
     const next = [...(cc().queue || [])].reverse().find((x) => x.status === "Waiting for PC runner");
