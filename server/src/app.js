@@ -273,10 +273,11 @@ export function createApp(opts = {}) {
   }));
   const cloud = opts.cloudSwitch || makeCloudSwitch();
   if (!opts.cloudSwitch) setInterval(() => cloud.tick().catch(() => {}), 60 * 1000).unref();
-  app.use("/api/relay", relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud));
+  const relay = relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud);
+  app.use("/api/relay", relay);
   const rl = (limit) => rateLimit({ windowMs: 60 * 1000, limit, standardHeaders: "draft-7", legacyHeaders: false });
   app.use("/api/google", googleRouter(requireAuth, rl(60)));
-  app.use("/api/ring", ringRouter(requireAuth, rl(60), rl(120)));
+  app.use("/api/ring", ringRouter(requireAuth, rl(60), rl(120), relay.toRunner));
   app.use("/api/monitor", monitorRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }), opts.fetchImpl));
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));

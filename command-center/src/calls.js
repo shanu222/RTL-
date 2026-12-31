@@ -16,6 +16,13 @@ export async function registerCalls() {
   if (Native) await Native.start({ url: base(), token: t }).catch(() => {});
   return t;
 }
+// Lets this phone talk on its own call screen: it makes a key, keeps it in the phone's secure store, and the vault gets a copy.
+export async function pairTalk(cc, setCC, lang) {
+  const t = ringToken(); if (!Native?.talkSetup || !t) return;
+  const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  const need = !cc.callKeys?.[h], r = await Native.talkSetup({ on: !cc.callTalkOff, lang, dev: h, renew: need });
+  if (r?.key && !(await setCC((c) => ({ callKeys: Object.fromEntries([...Object.entries(c.callKeys || {}), [h, { key: r.key, at: new Date().toISOString() }]].slice(-12)) })))) await Native.talkSetup({ on: false, lang, dev: h, forget: true }).catch(() => {});
+}
 export async function answered(id) {
   const t = ringToken(); if (!t || !id) return;
   Native?.stopRinging().catch(() => {});

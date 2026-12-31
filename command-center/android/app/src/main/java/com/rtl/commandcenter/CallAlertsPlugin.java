@@ -21,7 +21,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 /** Starts the call service and hands an answered call to the app. */
-@CapacitorPlugin(name = "CallAlerts", permissions = { @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }) })
+@CapacitorPlugin(name = "CallAlerts", permissions = { @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }), @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }) })
 public class CallAlertsPlugin extends Plugin {
     private static String pending;
     private static CallAlertsPlugin self;
@@ -44,6 +44,26 @@ public class CallAlertsPlugin extends Plugin {
         catch (Exception e) { call.reject("Couldn't start: " + e.getMessage()); }
     }
 
+    /** Talking on the call screen: on or off, the language, and a new key when the vault has none for this phone. */
+    @PluginMethod
+    public void talkSetup(PluginCall call) {
+        try {
+            if (call.getBoolean("forget", false)) CallKey.forget();
+            JSObject o = new JSObject();
+            boolean on = call.getBoolean("on", true);
+            if (on && (call.getBoolean("renew", false) || !CallKey.has())) o.put("key", CallKey.make());
+            CallService.prefs(getContext()).edit().putBoolean("talk", on).putString("lang", call.getString("lang", "ur-PK")).apply();
+            call.resolve(o);
+        } catch (Exception e) { call.reject("Couldn't set up talking on the call screen: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void askMic(PluginCall call) {
+        PermissionState s = getPermissionState("mic");
+        if (s == PermissionState.DENIED) { open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName()))); call.resolve(); }
+        else if (s != PermissionState.GRANTED) requestPermissionForAlias("mic", call, "asked"); else call.resolve();
+    }
+
     @PluginMethod
     public void getPending(PluginCall call) {
         synchronized (CallAlertsPlugin.class) { JSObject o = new JSObject(); if (pending != null) o.put("id", pending); pending = null; call.resolve(o); }
@@ -57,7 +77,7 @@ public class CallAlertsPlugin extends Plugin {
         Context c = getContext();
         boolean full = Build.VERSION.SDK_INT < 34 || c.getSystemService(NotificationManager.class).canUseFullScreenIntent();
         call.resolve(new JSObject().put("running", CallService.running).put("notifications", NotificationManagerCompat.from(c).areNotificationsEnabled())
-            .put("battery", c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(c.getPackageName())).put("fullScreen", full));
+            .put("battery", c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(c.getPackageName())).put("fullScreen", full).put("mic", getPermissionState("mic") == PermissionState.GRANTED));
     }
 
     @PluginMethod

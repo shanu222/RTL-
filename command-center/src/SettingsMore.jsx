@@ -19,9 +19,12 @@ export function CallsCard({ cc, setCC, notify }) {
   return <div className="card form"><b>Calls from the team</b>
     <p className="muted small">Your phone and the open web page ring like a call. Answer it and the team tells you what happened.</p>
     {KINDS.map(([k, t]) => <label key={k} className="chk"><input type="checkbox" checked={r[k] !== false} onChange={(e) => set({ [k]: e.target.checked })} /> {t}</label>)}
+    <label className="chk"><input type="checkbox" checked={!cc.callTalkOff} onChange={(e) => setCC({ callTalkOff: !e.target.checked })} /> Talk on the call screen without opening the app</label>
+    {!cc.callTalkOff && <p className="muted small">Whoever holds the phone when it rings can then answer, hear the message and give work, also when it is locked. A yes to publishing, paying or deleting always needs the opened app.</p>}
     <div className="inline"><label>Quiet from<select value={r.quietFrom ?? ""} onChange={(e) => set({ quietFrom: e.target.value === "" ? "" : Number(e.target.value) })}>{hours.map(([v, t]) => <option key={t} value={v}>{t}</option>)}</select></label><label>until<select value={r.quietTo ?? ""} disabled={(r.quietFrom ?? "") === ""} onChange={(e) => set({ quietTo: e.target.value === "" ? "" : Number(e.target.value) })}>{hours.map(([v, t]) => <option key={t} value={v}>{t}</option>)}</select></label></div>
     <p className="muted small">Security alerts ring at any hour.</p>
     {Native && st && <><p className="small">{st.running ? "✓ Listening for calls, also when the app is closed." : "The call service is off."}</p>
+      {!st.mic && <button className="primary sm" onClick={() => Native.askMic().then(load)}>Allow the microphone (to talk in a call)</button>}
       {!st.notifications && <button className="primary sm" onClick={() => Native.askNotifications().then(load)}>Allow notifications (needed to ring)</button>}
       {!st.battery && <button className="primary sm" onClick={() => Native.askBattery().then(load)}>Let it run in the background</button>}
       {!st.fullScreen && <button className="ghost sm" onClick={() => Native.askFullScreen().then(load)}>Show calls on the lock screen</button>}</>}

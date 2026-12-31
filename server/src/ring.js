@@ -9,7 +9,7 @@ import { randomToken, sha256 } from "./security.js";
 const KINDS = new Set(["done", "problem", "yes", "security", "mail", "test"]);
 const TTL = 30 * 60 * 1000, MAX_DEVICES = 12;
 
-export function ringRouter(requireAuth, limiter, waitLimiter) {
+export function ringRouter(requireAuth, limiter, waitLimiter, toRunner = () => {}) {
   const r = express.Router(), state = new Map();
   let seq = Date.now();
   const of = (u) => { if (!state.has(u)) state.set(u, { events: [], waiters: new Set() }); return state.get(u); };
@@ -31,7 +31,7 @@ export function ringRouter(requireAuth, limiter, waitLimiter) {
   r.post("/call", limiter, requireAuth, wrap(async (req, res) => {
     const { id, kind } = req.body || {};
     if (typeof id !== "string" || !/^[\w-]{6,60}$/.test(id) || !KINDS.has(kind)) return res.status(400).json({ error: "Invalid call." });
-    push(req.user.id, { type: "call", id, kind }); res.json({ ok: true, devices: ((await store.getMeta("ring_devices")) || []).filter((d) => d.userId === req.user.id).length });
+    rang.set(req.user.id, Date.now()); push(req.user.id, { type: "call", id, kind }); res.json({ ok: true, devices: ((await store.getMeta("ring_devices")) || []).filter((d) => d.userId === req.user.id).length });
   }));
   r.post("/answered", limiter, (req, res, next) => { req.next = next; device(req, res, next); }, (req, res) => {
     const id = String(req.body?.id || ""); if (!/^[\w-]{6,60}$/.test(id)) return res.status(400).json({ error: "Invalid." });
@@ -45,6 +45,25 @@ export function ringRouter(requireAuth, limiter, waitLimiter) {
     const done = () => { clearTimeout(t); s.waiters.delete(done); send(); };
     const t = setTimeout(done, wait); s.waiters.add(done);
     res.on("close", () => { clearTimeout(t); s.waiters.delete(done); });
+  });
+  // Talking on the phone's own call screen: ciphertext between that phone and the runner, kept in memory for two minutes.
+  // A phone's key works only for messages of its own and only within 30 minutes of a call.
+  const known = (req, res, next) => { req.next = next; device(req, res, next); }, said = new Map(), rang = new Map();
+  const devId = (d) => d.h.slice(0, 16), sayBox = (k) => { if (!said.has(k)) said.set(k, { list: [], waiters: new Set() }); return said.get(k); };
+  r.post("/talk", limiter, known, (req, res) => {
+    const data = req.body?.data; if (typeof data !== "string" || !/^[A-Za-z0-9+/=]{40,20000}$/.test(data)) return res.status(400).json({ error: "Invalid." });
+    if (Date.now() - (rang.get(req.device.userId) || 0) > TTL * 2) return res.status(403).json({ error: "No call now." });
+    toRunner(req.device.userId, JSON.stringify({ dev: devId(req.device), data })); res.json({ ok: true, cursor: seq });
+  });
+  r.post("/say", limiter, requireAuth, wrap(async (req, res) => {
+    const { dev, data } = req.body || {}; if (typeof data !== "string" || data.length > 60000 || !((await store.getMeta("ring_devices")) || []).some((d) => d.userId === req.user.id && devId(d) === dev)) return res.status(400).json({ error: "Invalid." });
+    const b = sayBox(dev); b.list = [...b.list.filter((x) => Date.now() - x.at < 120000), { seq: ++seq, at: Date.now(), data }].slice(-20); for (const f of [...b.waiters]) f(); res.json({ ok: true });
+  }));
+  r.get("/talk", waitLimiter, known, (req, res) => {
+    const b = sayBox(devId(req.device)), after = Number(req.query.after) || 0, wait = Math.max(0, Math.min(Number(req.query.wait) || 0, 25)) * 1000;
+    const pick = () => b.list.filter((x) => x.seq > after && Date.now() - x.at < 120000), send = () => { if (!res.writableEnded) { const l = pick(); res.json({ messages: l.map((x) => x.data), cursor: l.at(-1)?.seq || after }); } };
+    if (pick().length || !wait) return send();
+    const done = () => { clearTimeout(t); b.waiters.delete(done); send(); }, t = setTimeout(done, wait); b.waiters.add(done); res.on("close", () => { clearTimeout(t); b.waiters.delete(done); });
   });
   return r;
 }

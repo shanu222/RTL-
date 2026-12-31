@@ -39,3 +39,14 @@ test("a longer idle time is only for the session that asked, and never above the
   assert.equal((await api("/api/session/idle", { method: "POST", body: { minutes: 1 } })).minutes, 30);
   assert.equal((await fetch(`${base}/api/session/idle`, { method: "POST" })).status, 401);
 });
+test("talking on the call screen: only after a call, only between that phone and the owner", async () => {
+  const { token } = await api("/api/ring/devices", { method: "POST", body: { name: "phone" } }), { createHash } = await import("node:crypto"), dev = createHash("sha256").update(token).digest("hex").slice(0, 16);
+  const h = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, box = (await api("/api/relay?box=runner")).cursor;
+  await api("/api/ring/call", { method: "POST", body: { id: "alert-5678", kind: "done" } });
+  const data = "A".repeat(60), r = await fetch(`${base}/api/ring/talk`, { method: "POST", headers: h, body: JSON.stringify({ data }) }); assert.equal(r.status, 200); const { cursor } = await r.json();
+  const got = await api(`/api/relay?box=runner&after=${box}`); assert.deepEqual(JSON.parse(got.messages.at(-1).data), { dev, data });
+  const pending = fetch(`${base}/api/ring/talk?wait=10&after=${cursor}`, { headers: h }).then((x) => x.json());
+  await api("/api/ring/say", { method: "POST", body: { dev, data: "BBBB" } }); assert.deepEqual((await pending).messages, ["BBBB"]);
+  assert.equal((await fetch(`${base}/api/ring/say`, { method: "POST", headers: h, body: JSON.stringify({ dev, data: "x" }) })).status, 401);
+  assert.equal((await fetch(`${base}/api/ring/talk`, { method: "POST", body: "{}" })).status, 401);
+});

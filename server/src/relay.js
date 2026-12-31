@@ -20,14 +20,12 @@ export function relayRouter(requireAuth, limiter, cloud = null) {
   const key = (u, b) => `${u}:${b}`;
   const fresh = (k) => (boxes.get(k) || []).filter((m) => Date.now() - m.at < TTL);
 
+  const put = (u, b, data) => { const k = key(u, b), m = { id: ++seq, data, at: Date.now() }; boxes.set(k, [...fresh(k), m].slice(-MAX)); for (const f of waiters.get(k) || []) f(); return m.id; };
+  r.toRunner = (u, data) => put(u, "runner", data); // from a phone's call screen (see ring.js)
   r.post("/", limiter, requireAuth, (req, res) => {
     const { box, data } = req.body || {};
     if (!BOXES.has(box) || typeof data !== "string" || !data || data.length > 200_000) return res.status(400).json({ error: "Invalid message." });
-    const k = key(req.user.id, box), m = { id: ++seq, data, at: Date.now() };
-    const list = [...fresh(k), m].slice(-MAX);
-    boxes.set(k, list);
-    for (const f of waiters.get(k) || []) f();
-    res.json({ id: m.id });
+    res.json({ id: put(req.user.id, box, data) });
   });
 
   r.get("/", limiter, requireAuth, (req, res) => {

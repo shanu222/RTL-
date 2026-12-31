@@ -133,12 +133,14 @@ export const stripOver = (t) => String(t || "").replace(OVER, "").trim();
 let session = null;
 export const finishListening = () => session?.finish();
 export const cancelListening = () => session?.cancel();
+// Stops listening only if nothing is being said right now, so an answer never cuts him off.
+export const interruptIfQuiet = () => (session?.quiet() ? (session.cancel(), true) : false);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function listenLong({ key, lang = "en-IN", autoSend = 0, onText = () => {}, onLevel = () => {}, idleStop = 300, onNotice = () => {} }) {
   if (session) { session.cancel(); await wait(250); }
   const parts = []; let live = "", done = false, cancelled = false, last = Date.now(), wake = () => {}, stopNow = () => {};
-  const me = session = { finish() { if (!done) { done = true; stopNow(); wake(); } }, cancel() { cancelled = true; if (!done) { done = true; stopNow(); wake(); } } };
+  const me = session = { finish() { if (!done) { done = true; stopNow(); wake(); } }, quiet: () => !parts.length && !live && Date.now() - last > 1200, cancel() { cancelled = true; if (!done) { done = true; stopNow(); wake(); } } };
   const show = () => onText([...parts, live].filter(Boolean).join(" "));
   const heard = (t) => { t = String(t || "").trim(); live = ""; if (t) { last = Date.now(); parts.push(t); window.dispatchEvent(new Event("cc-activity")); } show(); if (endsWithOver(parts.join(" "))) me.finish(); };
   const tick = setInterval(() => {

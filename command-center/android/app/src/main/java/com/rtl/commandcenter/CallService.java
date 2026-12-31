@@ -103,13 +103,16 @@ public class CallService extends Service {
                     if ("answered".equals(e.optString("type"))) { if (e.optString("id").equals(ringingId)) stopRinging(this); if (e.optString("id").equals(call)) call = null; }
                     else { call = e.optString("id"); kind = e.optString("kind"); }
                 }
-                if (call != null && !MainActivity.visible) ring(call, kind);
+                if (call != null && !MainActivity.visible && !CallActivity.talking) ring(call, kind);
                 pause = 15000;
             } catch (InterruptedException e) { return; }
             catch (Exception e) { try { Thread.sleep(pause); } catch (InterruptedException x) { return; } pause = Math.min(pause * 2, 5 * 60000); }
             finally { if (h != null) h.disconnect(); }
         }
     }
+
+    /** Answering then stays on the call screen: the app isn't opened. */
+    static boolean canTalk(Context c) { return prefs(c).getBoolean("talk", false) && CallKey.has(); }
 
     static String words(String kind) {
         switch (kind) {
@@ -132,7 +135,7 @@ public class CallService extends Service {
         PowerManager.WakeLock wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rtl:call");
         wl.acquire(50000);
         ringingId = id;
-        PendingIntent answer = open(id, 2);
+        PendingIntent answer = canTalk(this) ? PendingIntent.getActivity(this, 2, new Intent(this, CallActivity.class).putExtra("callId", id).putExtra("kind", kind).putExtra("answer", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE) : open(id, 2);
         PendingIntent decline = PendingIntent.getService(this, 3, new Intent(this, CallService.class).setAction("decline").putExtra("callId", id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent full = PendingIntent.getActivity(this, 4, new Intent(this, CallActivity.class).putExtra("callId", id).putExtra("kind", kind).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Person team = new Person.Builder().setName("RTL team").setImportant(true).build();
@@ -171,13 +174,15 @@ public class CallService extends Service {
             try { if (player != null) { player.stop(); player.release(); } } catch (Exception ignored) {} player = null;
             try { if (vibrator != null) vibrator.cancel(); } catch (Exception ignored) {} vibrator = null;
             try { c.getSystemService(NotificationManager.class).cancel(ID_CALL); } catch (Exception ignored) {}
-            CallActivity.closeAll();
+            CallActivity.closeRinging();
         });
     }
 
-    private void tellAnswered(String id) {
+    private void tellAnswered(String id) { tellAnswered(this, id); }
+
+    static void tellAnswered(Context c, String id) {
         try {
-            SharedPreferences p = prefs(this);
+            SharedPreferences p = prefs(c);
             HttpURLConnection h = (HttpURLConnection) new URL(p.getString("url", "") + "/api/ring/answered").openConnection();
             h.setRequestMethod("POST"); h.setDoOutput(true); h.setConnectTimeout(15000); h.setReadTimeout(15000);
             h.setRequestProperty("Authorization", "Bearer " + p.getString("token", "")); h.setRequestProperty("Content-Type", "application/json");

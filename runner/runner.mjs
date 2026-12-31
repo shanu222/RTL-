@@ -589,6 +589,9 @@ Reply with ONLY one JSON object, no other text:
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
+const { makeCallTalk } = await import("./calltalk.mjs");
+const onCall = makeCallTalk({ cc, mutate, reload: async () => { book = await vault.reload(); }, turn: (m) => voiceTurn(m), team: () => teamWith(cc().customAgents || []), agentOfJob, log,
+  send: (dev, data) => rbApi("/api/ring/say", { method: "POST", body: { dev, data } }) });
 let warm = null, warmAt = 0, voiceBusy = Promise.resolve();
 function openWarm(env) {
   const inbox = []; let wake = null, closed = false;
@@ -707,10 +710,11 @@ async function voiceLoop() {
       for (const m of r.messages) {
         cursor = Math.max(cursor, m.id);
         if (!isLeader()) continue; // another PC is the active runner
+        if (m.data[0] === "{") { try { const c = JSON.parse(m.data); if (c.dev) { onCall(c); continue; } } catch {} } // the phone's call screen
         let msg; try { msg = await vault.openSealed(m.data); } catch { continue; }
         if (msg?.type?.startsWith("login-")) { loginChain = loginChain.then(() => handleLogin(msg)); continue; } // in order: tap, then type
         if (msg?.type === "rpc" && msg.rid) { if (Date.now() - (msg.at || 0) < 90000) handleRpc(msg); continue; }
-        if (!msg?.id || Date.now() - (msg.at || 0) > 60000) continue;
+        if (!msg?.id || Date.now() - (msg.at || 0) > 120000) continue;
         log(`🎙 "${String(msg.text).slice(0, 120)}"`);
         const started = Date.now();
         let reply;

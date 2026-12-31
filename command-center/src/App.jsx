@@ -2,7 +2,8 @@ import { CloudCard } from "./CloudCard.jsx";
 import Desks, { findFiles } from "./Desks.jsx";
 import { DOC_FETCH, deskById, expenseTotals, costTotals, money, BACKGROUND } from "./desks.js";
 import { Ring } from "./Ring.jsx";
-import { registerCalls, ringToken } from "./calls.js";
+import { useTidy } from "./fold.js";
+import { registerCalls, ringToken, pairTalk } from "./calls.js";
 import { LockTime, CallsCard, PlanCard } from "./SettingsMore.jsx";
 import { shareOutput, saveOutput } from "./FileActions.jsx";
 import { api } from "@rb/api.js";
@@ -82,7 +83,10 @@ export default function App() {
   }, [phase, book?.settings?.commandCenter?.autoLock, lock]);
 
   // This device can ring from now on (its own small key; see calls.js).
-  useEffect(() => { if (phase === "open") registerCalls().catch(() => {}); }, [phase]);
+  useEffect(() => { if (phase === "open") registerCalls().then(() => setRingReady(true)).catch(() => {}); }, [phase]);
+  const [ringReady, setRingReady] = useState(false), ccNow = book?.settings?.commandCenter;
+  useEffect(() => { if (phase === "open" && ringReady) pairTalk(ccNow || {}, setCC, ccNow?.voiceLang || "ur-PK").catch(() => {}); }, [phase, ringReady, ccNow?.callTalkOff, ccNow?.voiceLang]);
+  const bodyRef = useRef(null); useTidy(bodyRef, `${phase}:${tab}`, tab === "access" || tab === "set");
   // A call was answered: get its message and open the talk screen with it (after unlocking, if it was locked).
   const [talkCall, setTalkCall] = useState(null);
   useEffect(() => { if (phase !== "open" || !callId) return; (async () => {
@@ -192,7 +196,7 @@ export default function App() {
       <Ring onAnswer={setCallId} find={(id) => { const a = (cc.alerts || []).find((x) => x.id === id); return a && { ...a, who: teamNow().find((m) => m.id === a.agent)?.name }; }} />
       <header className="top"><div className="brand"><img className="brand-logo" src="./rtl-logo.png" alt="" /><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div></div>
         <div className="actions"><Bell cc={cc} setCC={setCC} notify={notify} /><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
-      <main className="body">
+      <main className="body" ref={bodyRef}>
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
@@ -540,9 +544,9 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="en-IN">English (India / Pakistan accent)</option>
             <option value="en-US">English (US)</option>
           </select></label>
-        <label>In call mode, send what I said
-          <select value={String(cc.voiceAutoSend || 0)} onChange={(e) => setCC({ voiceAutoSend: Number(e.target.value) })}>
-            <option value="0">Only when I tap Send or say “over”</option><option value="4">After 4 seconds of silence</option><option value="8">After 8 seconds of silence</option><option value="15">After 15 seconds of silence</option>
+        <label>In a call, answer me after
+          <select value={String(cc.callPause ?? "")} onChange={(e) => setCC({ callPause: e.target.value === "" ? "" : Number(e.target.value) })}>
+            <option value="">A short pause (like Claude)</option><option value="4">4 seconds of silence</option><option value="8">8 seconds of silence</option><option value="0">Only when I tap Send now or say “over”</option>
           </select></label>
         <p className="muted small">Spoken Urdu and Hindi sound the same, and the phone's Hindi recogniser hears it much better; the team still answers in Urdu.</p>
         <label className="chk"><input type="checkbox" checked={cc.voiceOnOpen !== false} onChange={(e) => setCC({ voiceOnOpen: e.target.checked })} /> Start listening as soon as the app opens (works with "Hey Google, open RTL Command Center")</label>
@@ -559,7 +563,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.2.0</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.3.0</p></div>
     </>
   );
 }
