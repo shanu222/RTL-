@@ -142,8 +142,7 @@ ${JSON.stringify(part.map((m, n) => ({ n, from: `${m.from} <${m.addr}>`, subject
     const t = make?.smtp ? make.smtp(a) : nodemailer.createTransport({ host: s.smtp, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: a.address, pass: pass(a) }, connectionTimeout: 20000 });
     const info = await t.sendMail(msg);
     if (!s.gmail && !make) await using(a, async (c) => { // Gmail keeps a copy itself; other servers need it
-      const { default: MailComposer } = await import("nodemailer/lib/mail-composer/index.js");
-      const raw = await new MailComposer(msg).compile().build(), box = (await c.list()).find((x) => x.specialUse === "\\Sent")?.path || "Sent";
+      const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true }).sendMail({ ...msg, messageId: info.messageId })).message, box = (await c.list()).find((x) => x.specialUse === "\\Sent")?.path || "Sent";
       await c.append(box, raw, ["\\Seen"]);
     }).catch((e) => log("   (no copy in Sent:", e.message, ")"));
     log(`📤 mail sent from ${a.address} to ${list.join(", ")}`);
