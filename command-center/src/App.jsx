@@ -126,6 +126,7 @@ export default function App() {
       `- Facebook Pages connected through the Meta API (Sana, Social Media Manager, posts to them): ${(cc.meta?.pages || []).map((p) => `${p.name}${p.ig ? ` (Instagram @${p.ig.username})` : " (no Instagram linked)"}`).join("; ") || "none yet"}`,
       `- YouTube channels: ${(cc.youtubeChannels || []).join("; ") || "not listed yet (he can list them on the Connect page; the team can also open YouTube Studio in the PC browser to check)"}`,
       `- Google accounts signed in on the PC browser (Gmail, Drive, YouTube, Flow, Play, Firebase, AdMob): ${(cc.googleAccounts || []).join(", ") || "not listed yet"}${cc.flowAccount ? `; Flow uses ${cc.flowAccount}` : ""}${cc.driveAccount ? `; Drive uses ${cc.driveAccount}` : ""}`,
+      `- RTL apps (registry on the PC): ${(cc.apps || []).map((x) => `${x.name}${x.live ? ` live ${x.live}` : ""}${x.admin ? " [admin API connected]" : ""}${(cc.appOwners || {})[x.name] ? ` — managed by ${teamNow().find((m) => m.id === cc.appOwners[x.name])?.name || "?"}` : ""}`).join("; ") || "not scanned yet (Connect → Apps & admin panels → Scan my apps)"}. Work on an app goes to its manager if one is assigned.`,
       `- Record Book data last synced: ${book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"} (the PC syncs automatically every ${cc.autoSyncHours ?? 3} h)`,
       `- Facebook / Instagram numbers${cc.socialStats?.at ? ` (as of ${new Date(cc.socialStats.at).toLocaleString()})` : ""}: ${(cc.socialStats?.pages || []).map((p) => `${p.page}: ${p.followers ?? p.likes ?? "?"} followers${p.ig ? `, Instagram @${p.ig.username} ${p.ig.followers} followers / ${p.ig.posts} posts` : ""}`).join("; ") || "not fetched yet"}`,
       `- YouTube, LinkedIn, TikTok and Canva have no API connection: for their latest numbers or files the team opens them in the PC browser (start a short job).`,
@@ -164,7 +165,7 @@ export default function App() {
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
         {tab === "upd" && <Updates book={book} cc={cc} queue={queueCommand} />}
         {tab === "docs" && <SecureDocs cc={cc} setCC={setCC} notify={notify} />}
-        {tab === "access" && <Access book={book} setCC={setCC} notify={notify} />}
+        {tab === "access" && <Access book={book} setCC={setCC} notify={notify} queue={queueCommand} />}
         {tab === "set" && <Settings goAccess={() => setTab("access")} cc={cc} setCC={setCC} server={server} onChangeServer={() => { lock(); setPhase("setup"); }} notify={notify} />}
       </main>
       <nav className="tabs">
@@ -457,6 +458,17 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="1">1 — one after another</option><option value="2">2 at once</option><option value="3">3 at once (recommended)</option><option value="4">4 at once</option><option value="5">5 at once (fast PC only)</option>
           </select></label>
         <p className="muted small">Each job gets its own browser window with your sign-ins. A job that builds on another (e.g. "post the video Mariam made") waits for it automatically. More at once uses more of your Claude plan and your PC's memory.</p>
+        <div className="card"><b>PC runner</b>
+          {cc.runner?.host ? <>
+            <p className="small">Running on <b>{cc.runner.host}</b>{cc.runner.lastSeen && ` · last seen ${new Date(cc.runner.lastSeen).toLocaleTimeString()}`}</p>
+            {cc.runner.folder && <p className="small muted">Folder: {cc.runner.folder}<br />Start it with “START HERE.bat” in that folder.</p>}
+            <p className="small">Version {cc.runner.version || "old (before self-update)"}{cc.runner.updateNote ? ` · ${cc.runner.updateNote}` : ""}</p>
+          </> : <p className="small muted">No PC runner has connected yet.</p>}
+          <div className="row"><button className="primary xs" disabled={!cc.runner?.version} onClick={() => setCC({ runnerUpdateRequest: new Date().toISOString() }).then((ok) => ok && notify("The PC updates itself from GitHub and restarts in a new window (when no task is running)."))}>Update the PC runner now</button>
+            <label className="small"><input type="checkbox" checked={cc.autoUpdate !== false} onChange={(e) => setCC({ autoUpdate: e.target.checked })} style={{ width: "auto" }} /> Update by itself (every 30 min when idle)</label></div>
+          {!cc.runner?.version && cc.runner?.host && <p className="muted small">This runner is older than self-update: copy the new runner files into its folder once and restart it — after that it updates itself.</p>}
+          <p className="muted small">Only one PC runs the team at a time; another PC with the runner open waits and takes over if this one stops. The app can't switch on a runner on a PC where it isn't running.</p>
+        </div>
         <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.runner?.memory ? <>{cc.runner.memory} {cc.runner.memoryDrive ? <Badge tone="ok">syncs to Google Drive</Badge> : <Badge tone="warn">on the PC only</Badge>}</> : "shown when the PC runner is on"}</p>
         {cc.runner?.memory && !cc.runner.memoryDrive && <p className="muted small">To keep it in Google Drive (shahnawaz9974balouch@gmail.com): install Google Drive for Desktop on the PC, sign in with that account, then restart the runner — it moves into My Drive by itself.</p>}
         <CostCompare cc={cc} setCC={setCC} notify={notify} />

@@ -120,6 +120,30 @@ const cc = () => (book.settings.commandCenter ||= {});
 const job = (id) => (cc().queue || []).find((q) => q.id === id);
 const { makeMemory } = await import("./memory.mjs");
 const memory = makeMemory(HERE, (k) => cc()[k]);
+const { makeApps } = await import("./apps.mjs");
+const updater = await import("./updater.mjs");
+const STARTED = new Date().toISOString();
+let updateNote = "", lastUpdateCheck = 0;
+// Self-update when idle: every 30 minutes, or right away when asked from the app.
+async function maybeUpdate() {
+  const req = cc().runnerUpdateRequest, asked = req && req > STARTED && req > (cc().runner?.updateCheckedAt || "");
+  if (!asked && (cc().autoUpdate === false || Date.now() - lastUpdateCheck < 30 * 60000)) return;
+  if (running.size || login?.alive || healthRunning) return;
+  lastUpdateCheck = Date.now();
+  try {
+    const { changed } = await updater.checkForUpdate(HERE, log);
+    if (!changed.length) { updateNote = `Up to date (checked ${new Date().toLocaleTimeString()})`; await beat(); return; }
+    log(`⬆ Update found (${changed.length} file${changed.length > 1 ? "s" : ""}) — updating and restarting…`);
+    updateNote = `Updating ${changed.length} file(s)…`; await beat();
+    await updater.applyUpdate(HERE, changed, log);
+    updateNote = `Updated ${new Date().toLocaleString()} — restarting`; await beat();
+    updater.restart(HERE);
+    await sleep(60000);
+  } catch (e) { updateNote = `Update check failed: ${e.message.slice(0, 120)}`; log("⚠ update:", e.message); await beat().catch(() => {}); }
+}
+const apps = makeApps(HERE);
+const syncApps = () => mutate((b) => { b.settings.commandCenter.apps = apps.summary(); }).catch(() => {});
+syncApps();
 log(`🧠 Company memory: ${memory.where()}${memory.onDrive() ? " (syncs to Google Drive)" : " — install Google Drive for Desktop to keep it in Google Drive too"}`);
 const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (q) Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
 
@@ -191,10 +215,14 @@ Rules you must follow:
 - Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
 - Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube (Studio), TikTok and LinkedIn (the RTL company page — he is admin): use their sites in the browser, already signed in.
 - Documents (business plans, proposals, letters, reports): write them properly as .docx (or .pdf / .pptx when asked) into ./outputs, using real facts about RTL from the Record Book (find_project) and what Shahnawaz said; never invent numbers — mark assumptions clearly.
+- RTL apps: apps_list gives each app's REAL project folder (the one matching the live Play version), its signing key and the live version. To change an app: work on that project (or its repo), make the change, raise versionCode above the live one, build the signed AAB (and an APK for testing) with that app's own key — the passwords are in the signingNotes file; read them there, never print or copy them — and put the AAB/APK in ./outputs. Never use an old project copy or a new key.
+- Publishing to Google Play: only after ask_owner ("Publish <app> <version> to the <track> track?"). Upload with the Play Developer API (service account at GOOGLE_APPLICATION_CREDENTIALS: edits.insert → bundles.upload → tracks.update → edits.commit) or in Play Console in the browser. Then update the app's liveVersion with apps_update.
+- Admin panels: for an app's data (users, content, settings, orders…) use app_admin — never open the admin page in the browser if its API is connected. Ask_owner before deleting anything or changes that affect many users. If an app's admin API isn't in the registry yet, read its backend code to find it and save it with apps_update.
 - Colleagues may be working at the same time as you, each in their own browser window — don't close other windows, and don't change something a running colleague is working on.
 - The team works together: recent work by your colleagues is listed below. If this job builds on one of them, use their result and files (files of the job you continue are in ./inputs). If part of the job belongs to a colleague, do your part and say in the report who should do the next step.
 Working right now / waiting (your colleagues — know who does what, don't duplicate their work):
 ${(cc().queue || []).filter((x) => x.id !== q.id && /Running|Waiting|Needs your yes/.test(x.status)).slice(0, 10).map((x) => { const a = agentOfJob(x, cc().customAgents || []); return `- ${a?.name} (${a?.role}) — ${x.status}: ${String(x.text).slice(0, 120)}`; }).join("\n") || "- nobody else"}
+${(() => { const mine = Object.entries(cc().appOwners || {}).filter(([, id]) => id === agent.id).map(([n]) => n); return mine.length ? `You are the assigned manager of these apps (their admin panel, data, updates and reports): ${mine.join(", ")}. Use app_admin for their admin work.\n` : ""; })()}App managers in the team: ${Object.entries(cc().appOwners || {}).map(([n, id]) => `${n} → ${teamWith(cc().customAgents || []).find((a) => a.id === id)?.name || id}`).join("; ") || "none assigned yet"}
 What you have learned from earlier work (your memory — follow it):
 ${memory.member(agent.id) || "- nothing yet"}
 What the whole company has learned:
@@ -244,9 +272,9 @@ async function runJob(q, slot = 0) {
       async ({ question }) => ({ content: [{ type: "text", text: (await askOwner(q.id, question)) ? "YES — approved by Shahnawaz." : "NO — declined. Do not do it." }] })),
     // His projects as recorded in the RTL Record Book: repo, hosting, links, and the files he uploaded there
     // (e.g. zipped app code). No passwords or secrets are returned.
-    tool("find_project", "Look up one of Shahnawaz's projects in the RTL Record Book by name (or part of it): repo, Vercel/Railway/Play links, and the files he uploaded for it.", { name: z.string() },
+    tool("find_project", "Look up one of Shahnawaz's projects in the RTL Record Book by name (or part of it; \"*\" lists every project): repo, Vercel/Railway/Play links, and the files he uploaded for it.", { name: z.string() },
       async ({ name }) => {
-        const n = name.toLowerCase(), recs = (book.records || []).filter((r) => `${r.name} ${r.repo?.url || ""}`.toLowerCase().includes(n)).slice(0, 5);
+        const n = name.toLowerCase().replace("*", ""), recs = (book.records || []).filter((r) => `${r.name} ${r.repo?.url || ""}`.toLowerCase().includes(n)).slice(0, n ? 5 : 200);
         if (!recs.length) return { content: [{ type: "text", text: `No project matching "${name}". Projects: ${(book.records || []).map((r) => r.name).slice(0, 80).join(", ")}` }] };
         const info = recs.map((r) => ({ name: r.name, kind: r.kind, status: r.status, repo: r.repo?.url, frontend: r.frontend?.url, frontendHost: r.frontend?.host,
           backend: r.backend?.url, backendHost: r.backend?.host, vercel: (r.sync?.vercel || []).map((v) => v.name), railway: (r.sync?.railway || []).map((v) => v.name),
@@ -258,6 +286,17 @@ async function runJob(q, slot = 0) {
       async ({ query }) => { const h = memory.search(query); return { content: [{ type: "text", text: h.length ? h.join("\n") : "Nothing found in the company memory." }] }; }),
     tool("remember", "Save one lasting fact or lesson to your memory and the company memory (e.g. Shahnawaz's preference, how an app's admin works, an account detail). Never save passwords or keys.", { note: z.string() },
       async ({ note }) => { memory.note(agent.id, note.slice(0, 600)); return { content: [{ type: "text", text: "Saved." }] }; }),
+    tool("apps_list", "The RTL apps registry on this PC: every Play app and web app with its real project folder, signing key file, live Google Play version, web link, admin panel link and admin API (endpoints).", {},
+      async () => ({ content: [{ type: "text", text: JSON.stringify(apps.list(), null, 1).slice(0, 30000) || "[] — empty: nobody has scanned the apps yet." }] })),
+    tool("apps_update", "Add or update one app in the RTL apps registry. patch is JSON with any of: kind (play|web), package, liveVersion (e.g. \"1.0.3 (code 7)\"), projectDir, keystore, signingNotes (path of the file where the key passwords are written — never the passwords), aab, repo, webUrl, adminUrl, adminApi {base, auth: login|token|none, loginPath, userField, passField, tokenField, tokenHeader, endpoints:[{method,path,what}]}.", { name: z.string(), patch: z.string() },
+      async ({ name, patch }) => { let p; try { p = JSON.parse(patch); } catch { return { content: [{ type: "text", text: "patch must be JSON." }] }; } apps.update(name, p); await syncApps(); return { content: [{ type: "text", text: "Saved." }] }; }),
+    tool("app_admin", "Use an RTL app's admin panel directly through its API (no browser): read or change its data. method GET/POST/PUT/PATCH/DELETE, path from the app's adminApi endpoints, body as JSON text.", { app: z.string(), method: z.string(), path: z.string(), body: z.string().optional() },
+      async ({ app, method, path: p, body }) => {
+        const m = method.toUpperCase(), a = apps.find(app);
+        if (m === "DELETE" || /bulk|all|reset|wipe/i.test(p)) { if (!(await askOwner(q.id, `${agent.name} wants to ${m} ${p} in ${a?.name || app}'s admin. OK?`))) return { content: [{ type: "text", text: "Declined by Shahnawaz." }] }; }
+        try { const login = (cc().adminLogins || {})[a?.name || app]; return { content: [{ type: "text", text: await apps.call(app, m, p, body ? JSON.parse(body) : undefined, login) }] }; }
+        catch (e) { return { content: [{ type: "text", text: `Error: ${e.message}` }] }; }
+      }),
     tool("get_project_file", "Download a file Shahnawaz uploaded to a project in the RTL Record Book into ./inputs (decrypted). Use the file id from find_project.", { fileId: z.string() },
       async ({ fileId }) => {
         const f = (book.records || []).flatMap((r) => r.attachments || []).find((x) => x.id === fileId);
@@ -297,6 +336,7 @@ async function runJob(q, slot = 0) {
     await patchJob(q.id, { status, result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
     let lessons = ""; try { lessons = fs.readFileSync(path.join(dir, "lessons.md"), "utf8"); fs.rmSync(path.join(dir, "lessons.md")); } catch {}
     memory.job(agent, q, status, result, lessons);
+    syncApps();
     log(`✔ ${agent.name} finished ($${cost.toFixed(2)}): ${result.slice(0, 160)}`);
   } catch (e) {
     if (ac.signal.aborted) { await stopped(q, agent, dir, said); return; }
@@ -370,6 +410,7 @@ How to talk:
 - If he tells you a YouTube channel to remember ("add my channel …"), set action "add_channel" with "channel" = the channel name (and account if he said it).
 - "Check all accounts / links / connections": set action "check" (the PC re-tests every token and website) and say the results will be in the Access page in about a minute; also tell him what the last check (in the status) says is not connected.
 - If he asks to explain a result, a link or a response: explain it plainly from the status (results and files are there). If he asks for a link, give the exact full URL from the status.
+- Work on one RTL app (its admin data, a fix, a new version, a report): give it to that app's manager from "RTL apps" in the status, if one is assigned; app builds/publishing otherwise go to Zara (app-lead) / Ayesha K. (publisher).
 - STOP a task ("stop it", "روک دو", "بند کرو یہ کام"): set action "stop" and "target" = the #id of the Running or waiting job (if unclear which, ask). Say it is being stopped and he'll get what was done so far.
 - CHANGE a task that is running or waiting ("change it to…", "اس میں یہ کر دو", "نہیں، ایسے کرو"): set action "change", "target" = its #id and "job" = the full updated English instruction (the old task with his changes). Say the old one stops now and the updated one starts from where it got to.
 - "Daily update", "what did everyone do today", "سب کی رپورٹ": set action "standup" (each member reports and suggests improvements; it shows under the 🔔 bell → Daily in about a minute). If DAILY UPDATE in the status is recent, answer from it.
@@ -591,7 +632,7 @@ function startJobs() {
 // Main loop: jobs start in parallel (see above), oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
 async function beat() {
-  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive() }; });
+  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive(), folder: HERE, version: updater.localVersion(HERE), started: STARTED, updateNote, updateCheckedAt: lastUpdateCheck ? new Date(lastUpdateCheck).toISOString() : "" }; });
   lastBeat = Date.now();
 }
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
@@ -692,6 +733,7 @@ for (;;) {
       }
     }
     startJobs();
+    await maybeUpdate();
     const ur = cc().standupRequest, ua = cc().standup?.at, h = new Date().getHours();
     if ((ur && (!ua || ur > ua)) || (h >= 21 && (!ua || new Date(ua).toDateString() !== new Date().toDateString()))) await dailyUpdate();
     if (!running.size && !login?.alive) {

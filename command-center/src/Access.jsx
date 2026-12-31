@@ -1,3 +1,4 @@
+import { AppsCard } from "./Apps.jsx";
 import { useState } from "react";
 import RemoteLogin, { SIGNIN_SITES } from "./RemoteLogin.jsx";
 import { MetaConnect } from "./MetaPublish.jsx";
@@ -56,7 +57,7 @@ export function accessStatus(book) {
   });
 }
 
-export default function Access({ book, setCC, notify = () => {} }) {
+export default function Access({ book, setCC, notify = () => {}, queue }) {
   const cc = book.settings.commandCenter || {};
   const items = accessStatus(book);
   const [busy, setBusy] = useState(""), [signin, setSignin] = useState(null);
@@ -74,6 +75,7 @@ export default function Access({ book, setCC, notify = () => {} }) {
     <>
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
       <button className={`primary wide ${asked || busy === "hc" ? "busy" : ""}`} disabled={asked || !!busy} onClick={() => run("hc", () => setCC({ healthRequest: new Date().toISOString() }), "Asked your PC to check — results in about a minute")}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
+      {queue && <AppsCard cc={cc} setCC={setCC} notify={notify} queue={queue} />}
       <div className="card"><b>Keep data up to date</b>
         <p className="muted small">Your PC runs the Record Book sync by itself{Number(cc.autoSyncHours ?? 3) > 0 ? ` every ${cc.autoSyncHours ?? 3} hours` : " only when you ask"} and refreshes Facebook / Instagram numbers. Last sync: {book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"}{book.settings.sync?.lastRunBy ? ` (${book.settings.sync.lastRunBy})` : ""}.</p>
         <div className="actions">

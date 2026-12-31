@@ -12,3 +12,4 @@ rtl-record-book-backup-*.json
 .DS_Store
 runner/sessions.local.json
 runner/company-memory/
+runner/apps.local.json
