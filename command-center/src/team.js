@@ -201,7 +201,7 @@ export function assignManagers(cc, appNames) {
     if (!custom.some((c) => c.id === id)) {
       const name = MANAGERS.find((n) => !taken.has(n)) || `${app} Manager`; taken.add(name);
       custom.push({ id, name, role: `${app} Manager`, keywords: app.length > 4 ? app : `${app} app`, color: "#7dd3fc",
-        can: `manage ${app}: its admin panel and data through the code, uploads, updates, costs, reviews and reports`,
+        can: `manage ${app}: admin data and uploads through the code, updates, costs, reviews`,
         steps: [`Look up ${app} (apps_list, find_project)`, "Read or change its data through the admin API, uploads included", "For code, a Play build or a post, follow that specialist's rules and do it", "Check it in the web and the Android app", "Report"] });
     }
     owners[app] = id; added++;
