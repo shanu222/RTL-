@@ -9,6 +9,7 @@ import os from "node:os";
 import readline from "node:readline";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { execSync } from "node:child_process";
 import { query, tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
@@ -80,6 +81,23 @@ function addToStartup() {
   fs.writeFileSync(STARTUP, `@echo off\r\ncd /d "${HERE}"\r\nstart "RTL Command Center - Runner" /min cmd /k node runner.mjs\r\n`);
 }
 
+// Watchdog: a Windows scheduled task checks every 5 minutes that the runner is running and starts it again if
+// it crashed or its window was closed. "Stop RTL Runner.bat" turns the watchdog off and stops the runner on purpose.
+function setupWatchdog() {
+  if (process.platform !== "win32") return;
+  try {
+    const wd = path.join(HERE, "watchdog.cmd"), stop = path.join(HERE, "Stop RTL Runner.bat");
+    const wdText = `@echo off\r\ncd /d "${HERE}"\r\npowershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \\"Name='node.exe'\\" | Where-Object { $_.CommandLine -match 'runner\\.mjs' }) { exit 0 } else { exit 1 }"\r\nif errorlevel 1 start "RTL Command Center - Runner" /min cmd /k node runner.mjs\r\n`;
+    const stopText = `@echo off\r\necho Stopping the RTL runner and its watchdog...\r\nschtasks /Change /TN "RTL Runner Watchdog" /DISABLE >nul 2>&1\r\npowershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name='node.exe'\\" | Where-Object { $_.CommandLine -match 'runner\\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"\r\necho Stopped. Run START HERE.bat to start it again (that also turns the watchdog back on).\r\npause\r\n`;
+    if (!fs.existsSync(wd) || fs.readFileSync(wd, "utf8") !== wdText) fs.writeFileSync(wd, wdText);
+    if (!fs.existsSync(stop) || fs.readFileSync(stop, "utf8") !== stopText) fs.writeFileSync(stop, stopText);
+    const vbs = path.join(HERE, "watchdog.vbs"), vbsText = `CreateObject("WScript.Shell").Run """${wd}""", 0, False\r\n`; // runs the check without flashing a window
+    if (!fs.existsSync(vbs) || fs.readFileSync(vbs, "utf8") !== vbsText) fs.writeFileSync(vbs, vbsText);
+    execSync(`schtasks /Create /F /SC MINUTE /MO 5 /TN "RTL Runner Watchdog" /TR "wscript.exe \\"${vbs}\\""`, { stdio: "ignore" });
+    log("🛡 Watchdog on: if this window closes or crashes, the runner starts again within 5 minutes. (Stop on purpose: Stop RTL Runner.bat)");
+  } catch (e) { log("⚠ watchdog:", e.message.slice(0, 160)); }
+}
+
 let book;
 async function unlock() {
   if (isWin && fs.existsSync(SECRET)) {
@@ -104,6 +122,7 @@ async function unlock() {
   log("Unlocked. Waiting for jobs from the phone app… (keep this window open; close it to stop)");
 }
 await unlock();
+setupWatchdog();
 
 // Read-modify-write on the newest copy of the vault, retrying if the phone saved in between.
 async function mutate(fn) {
