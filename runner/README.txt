@@ -17,6 +17,14 @@ MORE THAN ONE PC
   automatically when the active PC is turned off.
   To switch now: on the PC you want, double-click  Make this PC the main runner.bat
 
+IF THE PC OR THE CLOUD SERVER GOES OFF DURING A TASK
+  Nothing is lost: the task goes back in line and carries on from its saved
+  progress. The same happens when Claude's usage limit is reached.
+
+LONG TASKS
+  Company costs, app usage, documents and similar jobs run a part a day in the
+  background when nobody else is working (Settings -> Work the team does by itself).
+
 OTHER FILES
   Start RTL Runner.bat        - start the runner by hand
   Sign in to websites.bat     - sign in to sites on this PC itself (instead of from the phone)

@@ -12,6 +12,7 @@ export function Bell({ cc, setCC, notify }) {
   const [seen, setSeen] = useState(() => { try { return localStorage.getItem(SEEN) || ""; } catch { return ""; } });
   const q = cc.queue || [];
   const running = q.filter((x) => RUN.test(x.status));
+  const alerts = (cc.alerts || []).filter((x) => !x.jobId).slice(0, 15);
   const updates = q.filter((x) => !RUN.test(x.status)).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))).slice(0, 40);
   const fresh = updates.filter((x) => String(x.updatedAt || x.createdAt) > seen).length;
   const badge = running.length + fresh;
@@ -28,6 +29,7 @@ export function Bell({ cc, setCC, notify }) {
         </div>
         <div className="bell-list">
           {tab === "run" && (running.length ? running.map((x) => <RunItem key={x.id} x={x} setCC={setCC} notify={notify} />) : <p className="muted small">Nothing running. Say or type a task and it shows here.</p>)}
+          {tab === "upd" && alerts.map((x) => <div className="bell-item" key={x.id}><div className="bell-head">{x.kind === "security" ? "🛡" : x.kind === "mail" ? "📬" : "📣"} <b>{x.title}</b> <small className="muted">{ago(x.at)}</small></div><p className="small muted">{x.text}</p></div>)}
           {tab === "upd" && (updates.length ? updates.map((x) => <UpdItem key={x.id} x={x} />) : <p className="muted small">No updates yet.</p>)}
           {tab === "day" && <Daily cc={cc} setCC={setCC} notify={notify} />}
         </div>
@@ -55,7 +57,7 @@ function RunItem({ x, setCC, notify }) {
   return (
     <div className="bell-item">
       <div className="bell-head"><b>{a?.name}</b> <span className={`pill ${x.status === "Running" ? "run" : ""}`}>{x.stopRequest ? "Stopping…" : x.change ? "Updating…" : x.status}</span> <small className="muted">#{String(x.id).slice(0, 6)}</small></div>
-      <p className="small">{String(x.text).slice(0, 220)}</p>
+      <p className="small">{String(x.title || x.text).slice(0, 220)}</p>
       {x.progress && <p className="small muted">Now: {x.progress}</p>}
       {x.question && <p className="small">❓ {x.question}</p>}
       {edit === null ? <div className="row">
@@ -75,7 +77,7 @@ function UpdItem({ x }) {
   return (
     <div className="bell-item">
       <div className="bell-head">{icon} <b>{a?.name}</b> <span className="pill">{x.status}</span> <small className="muted">{ago(x.updatedAt || x.createdAt)}</small></div>
-      <p className="small">{String(x.text).slice(0, 160)}</p>
+      <p className="small">{String(x.title || x.text).slice(0, 160)}</p>
       {x.result && <p className="small muted">{String(x.result).slice(0, 400)}</p>}
       {x.outputs?.length > 0 && <p className="small">📎 {x.outputs.map((o) => o.name).join(", ")} (in the member's page)</p>}
     </div>

@@ -13,3 +13,7 @@ rtl-record-book-backup-*.json
 runner/sessions.local.json
 runner/company-memory/
 runner/apps.local.json
+runner/browser-profile*/
+runner/whatsapp-profile/
+runner/secret.dat
+runner/.team-data-at

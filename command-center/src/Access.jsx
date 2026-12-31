@@ -2,6 +2,7 @@ import { AppsCard } from "./Apps.jsx";
 import { useState } from "react";
 import RemoteLogin, { SIGNIN_SITES } from "./RemoteLogin.jsx";
 import { MetaConnect } from "./MetaPublish.jsx";
+import { InboxesCard, WhatsAppCard, VoiceCard, MetaLiveCard } from "./Inboxes.jsx";
 
 // Everything the team needs, asked for once at the start so no job later stops with "I don't have access".
 // Tokens already saved in the Record Book's Sync page are reused (nothing to type again).
@@ -15,7 +16,7 @@ export function accessItems(book) {
     { id: "cloudflare", title: "Cloudflare", who: "Domains, Storage", ok: !!s.cloudflare?.token, how: "Record Book → Sync → Cloudflare token." },
     { id: "play", title: "Google Play Console", who: "Play Publisher", ok: !!s.google?.serviceAccountJson && !!done.play, how: "Service account is in Sync. Also sign in to Play Console once with Sign in to websites.bat on the PC (start the runner, it opens the browser on the first Play job) and tick Done." },
     { id: "namecheap", title: "Namecheap", who: "Domain & DNS", ok: !!cc.namecheap?.apiKey, how: "Namecheap → Profile → Tools → API Access → enable, whitelist your PC's IP, then paste username + API key below.", input: "namecheap" },
-    { id: "companymail", title: "Company email (Zoya)", who: "Company Email Manager", ok: !!cc.companyMail?.url && !!done.companymail, how: "Easiest way — no API: put your company address and the link you open to read it (your webmail, e.g. Google Workspace → mail.google.com, Zoho → mail.zoho.com, Hostinger → mail.hostinger.com, cPanel → yourdomain.com/webmail). Save, then sign in once with \"Sign in from phone\" or in the team browser on the PC, and tick Done.", input: "companymail" },
+    { id: "companymail", title: "Company email (Zoya)", who: "Company Email Manager", ok: (cc.mailAccounts || []).some((a) => /sustainablesolution360/.test(a.address)) || (!!cc.companyMail?.url && !!done.companymail), how: "Easiest way — no API: put your company address and the link you open to read it (your webmail, e.g. Google Workspace → mail.google.com, Zoho → mail.zoho.com, Hostinger → mail.hostinger.com, cPanel → yourdomain.com/webmail). Save, then sign in once with \"Sign in from phone\" or in the team browser on the PC, and tick Done.", input: "companymail" },
     { id: "openai", title: "Better hearing (OpenAI speech)", who: "Voice — all team members", ok: !!cc.openai?.apiKey, how: "Optional, small cost. platform.openai.com → sign in → Billing: add a payment method and a little credit (e.g. $5) → API keys → Create new secret key → copy it and paste it below. The app then hears mixed Urdu / Hindi / English much better.", input: "openai" },
     { id: "resend", title: "Resend (app emails)", who: "Backend, Login & Firebase", ok: !!cc.resend?.apiKey, how: "resend.com → API Keys → Create API key → Permission: Full access → copy and paste it below.", input: "resend" },
     { id: "firebase", title: "Firebase console", who: "Login & Firebase Specialist", ok: !!done.firebase, how: "Sign in with the Google account that owns your Firebase projects (Sign in from phone, or Sign in to websites.bat)." },
@@ -24,7 +25,7 @@ export function accessItems(book) {
     { id: "meta", title: "Meta Business Suite (Facebook + Instagram)", who: "Social Media Manager", ok: !!done.meta, how: "Don't share passwords. In the runner's browser, sign in to business.facebook.com with your own account once — the portfolio 'Resilience Technologies Labs' already gives you admin on every Page and Instagram. Tick Done." },
     { id: "linkedin", title: "LinkedIn (company page)", who: "Social Media Manager", ok: !!done.linkedin, how: "Sign in once in the team's browser (Sign in to websites.bat on the PC, or Sign in from phone) with the account that is admin of the RTL company page. Tick Done." },
     { id: "youtube", title: "YouTube / TikTok", who: "Social Media Manager", ok: !!done.youtube, how: "Sign in once with Sign in to websites.bat on the PC (same Google account as the channel). Tick Done." },
-    { id: "gmail", title: "Gmail inboxes", who: "Gmail Watcher", ok: !!done.gmail, how: "Sign in to each Gmail with Sign in to websites.bat on the PC (Google lets one browser hold several accounts). Tick Done." },
+    { id: "gmail", title: "Gmail inboxes", who: "Gmail Watcher", ok: (cc.mailAccounts || []).some((a) => a.kind === "gmail") || !!done.gmail, how: "Sign in to each Gmail with Sign in to websites.bat on the PC (Google lets one browser hold several accounts). Tick Done." },
     { id: "google", title: "Your Google accounts (Flow, Drive, YouTube…)", who: "Video Generator", ok: !!done.google, input: "google", how: "Paste your Google emails below, one per line (no passwords) and tap Save accounts. Then run Sign in to websites.bat on the PC: it opens one tab per email for you to sign in once." },
     { id: "drive", title: "Google Drive (for sending you files)", who: "Video, Office", ok: !!done.drive, how: "Same browser sign-in; the team uploads finished files to a folder 'RTL Command Center' and sends you the link. Tick Done." },
     { id: "secp", title: "SECP eServices", who: "Company Secretary", ok: !!done.secp, how: "Sign in to eservices.secp.gov.pk once with Sign in to websites.bat on the PC. Filing and fees always wait for your yes. Tick Done." },
@@ -49,6 +50,7 @@ export function accessStatus(book) {
   return base.map((i) => {
     const h = healthOf(cc, i.id);
     if (i.id === "meta" && apiOk) return { ...i, ok: true, checked: { ok: true, detail: h?.ok === true ? "Signed in" : "Not needed — posting, comments and insights go through the Meta API" } };
+    if (i.id === "gmail" && i.ok && (cc.mailAccounts || []).some((a) => a.kind === "gmail")) { const bad = (cc.mailAccounts || []).filter((a) => cc.mail?.[a.id]?.error); return { ...i, ok: !bad.length, checked: { ok: !bad.length, detail: bad.length ? bad.map((a) => `${a.address}: ${cc.mail[a.id].error}`).join(" ") : "Connected directly" } }; }
     if (!h) return i;
     if (i.id === "metaapi" && i.ok && h.ok !== true) return { ...i, checked: { ok: true, detail: h.blocked ? "Connected — posts go out from the phone (Facebook is blocked on the PC's network)" : "Connected" } };
     if (i.id === "resend" && i.ok && h.ok !== true) return { ...i, checked: { ok: null, detail: "Saved — press Check to test it" } };
@@ -75,6 +77,10 @@ export default function Access({ book, setCC, notify = () => {}, queue }) {
     <>
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
       <button className={`primary wide ${asked || busy === "hc" ? "busy" : ""}`} disabled={asked || !!busy} onClick={() => run("hc", () => setCC({ healthRequest: new Date().toISOString() }), "Asked your PC to check — results in about a minute")}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
+      <InboxesCard cc={cc} setCC={setCC} notify={notify} />
+      <WhatsAppCard cc={cc} setCC={setCC} signIn={setSignin} />
+      <VoiceCard cc={cc} setCC={setCC} notify={notify} />
+      <MetaLiveCard />
       {queue && <AppsCard cc={cc} setCC={setCC} notify={notify} queue={queue} />}
       <div className="card"><b>Keep data up to date</b>
         <p className="muted small">Your PC runs the Record Book sync by itself{Number(cc.autoSyncHours ?? 3) > 0 ? ` every ${cc.autoSyncHours ?? 3} hours` : " only when you ask"} and refreshes Facebook / Instagram numbers. Last sync: {book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"}{book.settings.sync?.lastRunBy ? ` (${book.settings.sync.lastRunBy})` : ""}.</p>

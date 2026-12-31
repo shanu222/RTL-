@@ -27,7 +27,14 @@ export function makeApps(here) {
     },
     // What the phone app shows: no paths, no secrets.
     summary: () => load().map((a) => ({ name: a.name, kind: a.kind, package: a.package || "", live: a.liveVersion || "", web: a.webUrl || "",
-      admin: !!a.adminApi?.base, adminUrl: a.adminUrl || "", project: !!a.projectDir, signing: !!a.keystore, updatedAt: a.updatedAt })),
+      admin: !!a.adminApi?.base, adminUrl: a.adminUrl || "", project: !!a.projectDir, file: a.bookFile || "", adminSaved: !!a.adminSaved, signing: !!a.keystore, updatedAt: a.updatedAt })),
+    // Sends a file as the admin page does (multipart form), with the same admin sign-in.
+    async upload(name, p, file, field, extra, login) {
+      const fd = new FormData(); for (const [k, v] of Object.entries(extra || {})) fd.append(k, typeof v === "string" ? v : JSON.stringify(v));
+      const ext = path.extname(file).toLowerCase(), type = { ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".pdf": "application/pdf", ".mp3": "audio/mpeg" }[ext] || "application/octet-stream";
+      fd.append(field, new Blob([fs.readFileSync(file)], { type }), path.basename(file));
+      return this.call(name, "POST", p, fd, login);
+    },
     // Call an app's admin API with the admin login Shahnawaz saved in Connect (vault) — logs in once, keeps the token.
     async call(name, method, p, body, login) {
       const a = find(name);
@@ -50,7 +57,8 @@ export function makeApps(here) {
         }
         if (t.bearer) headers.authorization = `Bearer ${t.bearer}`; else headers.cookie = t.cookie;
       }
-      const r = await fetch(url(p), { method, headers, body: body && method !== "GET" ? JSON.stringify(body) : undefined });
+      const form = body instanceof FormData; if (form) delete headers["content-type"]; // fetch writes the form's own header
+      const r = await fetch(url(p), { method, headers, body: form ? body : body && method !== "GET" ? JSON.stringify(body) : undefined });
       if (r.status === 401 || r.status === 403) tokens.delete(a.name);
       const text = await r.text();
       return `${r.status} ${r.statusText}\n${text.slice(0, 6000)}`;

@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { spawn, execSync } from "node:child_process";
 
 const REPO = "shanu222/RTL-", BRANCH = "main";
-const SKIP = /(^|\/)(node_modules|browser-profile|company-memory|outputs|work)\/|\.local\.json$|config\.json$|\.bat$|\.cmd$/i;
+const SKIP = /(^|\/)(node_modules|browser-profile|whatsapp-profile|company-memory|outputs|work)\/|\.local\.json$|config\.json$|\.bat$|\.cmd$/i;
 const gitSha = (buf) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest("hex");
 
 export async function checkForUpdate(here, log) {

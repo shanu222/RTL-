@@ -23,7 +23,7 @@ export default function RemoteLogin({ site, onClose }) {
     (async () => {
       try {
         let { cursor } = await api("/api/relay?box=phone");
-        await send({ type: "login-start", url: site[1] });
+        await send({ type: "login-start", url: site[1], profile: site[2] });
         while (alive.current) {
           const r = await api(`/api/relay?box=phone&after=${cursor}&wait=20`);
           for (const m of r.messages) {

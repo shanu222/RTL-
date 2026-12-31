@@ -1,9 +1,9 @@
 // Sign in from the phone: opens the site in the team's browser on this PC and streams small screenshots to the
 // phone app (sealed with the vault key, through the relay). Taps and typing come back the same way. Nothing typed
 // is stored anywhere; the session closes after "Done" or 5 idle minutes.
-const W = 412, H = 820;
 
-export async function startLogin({ profileDir, url, send, log }) {
+export async function startLogin({ profileDir, url, send, log, wide }) {
+  const W = wide ? 1000 : 412, H = wide ? 760 : 820; // WhatsApp Web needs a wider page
   const { chromium } = await import("playwright");
   const opts = { headless: false, viewport: { width: W, height: H }, deviceScaleFactor: 1, isMobile: false,
     ignoreDefaultArgs: ["--enable-automation"], args: ["--disable-blink-features=AutomationControlled", `--window-size=${W + 20},${H + 120}`] };

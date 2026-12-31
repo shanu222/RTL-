@@ -1,3 +1,5 @@
+import { ringRouter } from "./ring.js";
+import { legalPage } from "./legal.js";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -78,7 +80,7 @@ export function createApp(opts = {}) {
 
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: config.authRateLimit, standardHeaders: "draft-7", legacyHeaders: false,
     message: { error: "Too many attempts. Wait 15 minutes and try again." } });
-  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false,
+  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false,
     skip: (req) => req.path.startsWith("/files/") || req.path.startsWith("/sync/") || req.path.startsWith("/scan/") || req.path.startsWith("/relay") });
   const filesLimiter = rateLimit({ windowMs: 60 * 1000, limit: 900, standardHeaders: "draft-7", legacyHeaders: false });
   app.use("/api", apiLimiter);
@@ -86,6 +88,9 @@ export function createApp(opts = {}) {
   for (const p of ["/api/auth/setup", "/api/auth/login", "/api/auth/change-password", "/api/2fa"]) app.use(p, authLimiter);
 
   // ---------- session middleware ----------
+  // The Command Center may ask for a longer idle time for its own session (the owner's auto-lock setting, up to the normal
+  // maximum of a session). Every other session, the Record Book's included, keeps the standard idle time.
+  const longIdle = new Map();
   async function requireAuth(req, res, next) {
     try {
       const m = /^Bearer ([A-Za-z0-9_-]{20,})$/.exec(req.get("authorization") || "");
@@ -94,7 +99,7 @@ export function createApp(opts = {}) {
       const s = await store.getSession(tokenHash);
       const now = Date.now();
       if (!s ||
-        now - Date.parse(s.lastSeen) > config.sessionIdleMinutes * 60_000 ||
+        now - Date.parse(s.lastSeen) > (longIdle.get(tokenHash) || config.sessionIdleMinutes) * 60_000 ||
         now - Date.parse(s.createdAt) > config.sessionMaxHours * 3_600_000) {
         if (s) await store.deleteSession(tokenHash);
         return bad(res, "Session expired. Unlock again.", 401);
@@ -234,6 +239,12 @@ export function createApp(opts = {}) {
     res.json({ ...(v || { version: 0, data: null }), wrappedKey: req.user.wrappedKey });
   }));
 
+  app.post("/api/session/idle", requireAuth, (req, res) => {
+    const m = Math.min(config.sessionMaxHours * 60, Math.max(config.sessionIdleMinutes, Math.round(Number(req.body?.minutes) || 0)));
+    if (longIdle.size > 200) longIdle.delete(longIdle.keys().next().value);
+    longIdle.set(req.session.tokenHash || sha256((req.get("authorization") || "").slice(7)), m); res.json({ minutes: m });
+  });
+
   app.put("/api/vault", requireAuth, wrap(async (req, res) => {
     const { data, version } = req.body || {};
     if (!validBlob(data) || !Number.isInteger(version)) return bad(res, "Invalid vault data.");
@@ -262,9 +273,14 @@ export function createApp(opts = {}) {
   const cloud = opts.cloudSwitch || makeCloudSwitch();
   if (!opts.cloudSwitch) setInterval(() => cloud.tick().catch(() => {}), 60 * 1000).unref();
   app.use("/api/relay", relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud));
+  const rl = (limit) => rateLimit({ windowMs: 60 * 1000, limit, standardHeaders: "draft-7", legacyHeaders: false });
+  app.use("/api/ring", ringRouter(requireAuth, rl(60), rl(120)));
   app.use("/api/monitor", monitorRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }), opts.fetchImpl));
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));
+
+  // Public pages Meta asks for before an app can be published (privacy policy + data deletion).
+  app.get(["/legal/privacy", "/legal/data-deletion"], (req, res) => res.type("html").send(legalPage(req.path.endsWith("privacy") ? "privacy" : "deletion")));
 
   // ---------- RTL Command Center, web version (same app as the phone APK) at /command ----------
   // Same origin as the API, so it uses the same encrypted vault and login. Voice needs the microphone here,
