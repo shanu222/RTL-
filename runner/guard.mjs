@@ -6,21 +6,24 @@ import { execFileSync } from "node:child_process";
 
 const host = (u) => { try { return new URL(/^https?:/.test(u) ? u : `https://${u}`).hostname; } catch { return ""; } };
 const sslDays = (h) => new Promise((res) => { const s = tls.connect({ host: h, port: 443, servername: h, timeout: 12000, rejectUnauthorized: false }, () => { const c = s.getPeerCertificate(); s.destroy(); res(c?.valid_to ? Math.floor((Date.parse(c.valid_to) - Date.now()) / 86400000) : null); }); s.on("error", () => res(null)); s.on("timeout", () => { s.destroy(); res(null); }); });
+const PLATFORM = /(^|\.)(google|github|vercel|railway|cloudflare|namecheap|facebook|instagram|youtube|linkedin|digitalocean|resend|openai|anthropic|firebase|supabase|stripe)\.(com|app|dev|google)$/i; // other companies' consoles are not our sites
 const MALWARE = /(cheap viagra|online casino bonus|hacked by|owned by .{0,20}team|coinhive|document\.write\(unescape)/i;
 
 export async function sweep({ book, state = {}, isWin = process.platform === "win32", fetchImpl = fetch, ssl = sslDays, exec = execFileSync }) {
   const found = [], next = { sites: {}, repos: {}, at: new Date().toISOString() }, s = book.settings.sync || {};
   const add = (id, level, title, detail, fix) => found.push({ id, level, title, detail, fix });
   const sites = new Map();
-  for (const r of book.records || []) for (const u of [r.frontend?.url, r.backend?.url]) { const h = u && host(u); if (h && r.status !== "Draft" && r.status !== "Archived" && r.kind !== "Account") sites.set(h, { name: r.name, url: /^https?:/.test(u) ? u : `https://${u}`, api: u === r.backend?.url }); }
+  for (const r of book.records || []) for (const u of [r.frontend?.url, r.backend?.url]) { const h = u && host(u); if (h && !PLATFORM.test(h) && r.status !== "Draft" && r.status !== "Archived" && r.kind !== "Account") sites.set(h, { name: r.name, url: /^https?:/.test(u) ? u : `https://${u}`, api: u === r.backend?.url }); }
   const list = [...sites].slice(0, 80);
   let down = 0; const downs = [];
   for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async ([h, x]) => {
     const old = state.sites?.[h] || {}, n = next.sites[h] = { fails: 0 };
     try {
-      const r = await fetchImpl(x.url, { redirect: "follow", signal: AbortSignal.timeout(20000), headers: { "user-agent": "RTL-Guard" } }), text = x.api ? "" : (await r.text()).slice(0, 300000);
+      const r = await fetchImpl(x.url, { redirect: "follow", signal: AbortSignal.timeout(20000), headers: { "user-agent": "RTL-Guard" } }), text = x.api && r.status < 500 ? "" : (await r.text()).slice(0, 300000);
       const final = host(r.url || x.url), base = (d) => d.split(".").slice(-2).join(".");
-      if (r.status >= 500) { n.fails = (old.fails || 0) + 1; n.why = `error ${r.status}`; }
+      if (/DEPLOYMENT_PAUSED|deployment is paused by the owner/i.test(text) || r.headers?.get?.("x-vercel-error") === "DEPLOYMENT_PAUSED") { n.paused = true; return; } // switched off on purpose: not an alarm
+      // an API may answer its bare address with an error and still work
+      if (x.api ? [502, 503, 504].includes(r.status) : r.status >= 500) { n.fails = (old.fails || 0) + 1; n.why = `error ${r.status}`; }
       if (!x.api && MALWARE.test(text)) add(`content:${h}`, "high", `${x.name}: the site shows suspicious text`, `${x.url} contains words often seen on hacked sites.`, "Look at the page now. If you didn't write it: redeploy the last good version in Vercel, then change the GitHub and Vercel tokens.");
       if (final && base(final) !== base(h) && !sites.has(final)) add(`redirect:${h}`, "high", `${x.name} now sends visitors to ${final}`, `${x.url} redirects to another domain.`, "If you didn't set this, check the domain's DNS and forwarding in Namecheap / Cloudflare and change that password.");
     } catch (e) { n.fails = (old.fails || 0) + 1; n.why = String(e.cause?.code || e.message).slice(0, 60); }
