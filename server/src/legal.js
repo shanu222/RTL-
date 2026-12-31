@@ -4,6 +4,7 @@ const PAGES = {
   privacy: ["Privacy policy — RTL Command Center", `
 <p>RTL Command Center is an internal tool of Resilience Technologies Labs (SMC-Private) Limited, Islamabad, Pakistan. The company uses it to publish and manage content on its own Facebook Pages, Instagram accounts and other channels. It is not offered to the public.</p>
 <h2>What we access</h2><p>With the page owner's permission: the list of Pages and Instagram accounts he manages, posts, comments, messages sent to those Pages, and insights (numbers such as reach and followers).</p>
+<h2>Google accounts</h2><p>When the owner connects his own Gmail account, the app reads its mails to sort them and show what is urgent, and sends replies when he says so. Gmail data is used only for this, is never sold, shared for advertising or used to train general AI models, and the app's use of it follows the Google API Services User Data Policy, including the Limited Use requirements. Access can be ended at any time in the Google Account under third-party connections.</p>
 <h2>Why</h2><p>To publish posts, answer comments and messages, and see how our posts perform. Nothing else.</p>
 <h2>Storage</h2><p>Access keys and data are kept encrypted. They can be opened only by the account owner. Data is not sold and is not used for advertising profiles. When the team drafts replies or reports, the text needed for that task is processed by our AI service provider (Anthropic).</p>
 <h2>How long</h2><p>Data is kept while it is needed for the work and is removed on request.</p>
