@@ -1,11 +1,11 @@
 // Self-update: the runner compares its own code with the RTL repo on GitHub (shanu222/RTL-, runner/ folder) and,
 // when something changed, downloads only the changed files, installs packages if package.json changed, and
-// restarts itself in a new window — so whichever PC runs it always has the latest changes.
+// restarts itself in the same window (one.mjs) — so whichever PC runs it always has the latest changes.
 // Only code files are updated; config, saved sign-ins, memory and the apps registry on the PC are never touched.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn, execSync } from "node:child_process";
+import { execSync } from "node:child_process";
 
 const REPO = "shanu222/RTL-", BRANCH = "main";
 const SKIP = /(^|\/)(node_modules|browser-profile|whatsapp-profile|company-memory|outputs|work)\/|\.local\.json$|config\.json$|\.bat$|\.cmd$/i;
@@ -39,13 +39,7 @@ export async function applyUpdate(here, changed, log) {
   if (changed.includes("package.json")) { log("  installing packages…"); execSync("npm install --no-audit --no-fund", { cwd: here, stdio: "inherit" }); }
 }
 
-// Start a fresh runner in a new window, then this one exits (its window closes or shows "press any key").
-export function restart(here) {
-  if (process.env.RTL_CLOUD === "1") { setTimeout(() => process.exit(0), 1500); return; } // the cloud server's service starts it again
-  const args = process.argv.slice(2).filter((a) => a !== "--takeover");
-  if (process.platform === "win32") spawn("cmd", ["/c", "start", "RTL Runner", "cmd", "/k", "node", "runner.mjs", ...args], { cwd: here, detached: true, stdio: "ignore" }).unref();
-  else spawn(process.execPath, ["runner.mjs", ...args], { cwd: here, detached: true, stdio: "inherit" }).unref();
-  setTimeout(() => process.exit(0), 1500);
-}
+// End with code 75: one.mjs starts the fresh runner in this same window (on the cloud server, its service does).
+export function restart() { setTimeout(() => process.exit(process.env.RTL_CLOUD === "1" ? 0 : 75), 1500); }
 
 export const localVersion = (here) => { try { return gitSha(fs.readFileSync(path.join(here, "runner.mjs"))).slice(0, 7); } catch { return ""; } };

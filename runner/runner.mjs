@@ -3,6 +3,7 @@
 // Your secret code is typed once; it is then kept on this PC encrypted with Windows DPAPI (secret.dat) and the
 // runner adds itself to Windows Startup. Delete secret.dat to make it ask again. Purchases, publishing,
 // submitting, sending, deleting and force-pushing always wait for your yes in the phone app.
+import "./one.mjs"; // first: one window, older runners closed
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -88,16 +89,17 @@ const saveSecret = (pw) => ps("$p=[Console]::In.ReadLine(); ConvertTo-SecureStri
 const loadSecret = () => ps("$s=ConvertTo-SecureString (Get-Content -Path $env:RTL_SECRET_FILE -Raw).Trim(); [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))");
 function addToStartup() {
   if (!STARTUP) return;
-  fs.writeFileSync(STARTUP, `@echo off\r\ncd /d "${HERE}"\r\nstart "RTL Command Center - Runner" /min cmd /k node runner.mjs\r\n`);
+  fs.writeFileSync(STARTUP, `@echo off\r\ncd /d "${HERE}"\r\nstart "RTL Command Center - Runner" /min cmd /c node runner.mjs\r\n`);
 }
 
 // Watchdog: a Windows scheduled task checks every 5 minutes that the runner is running and starts it again if
 // it crashed or its window was closed. "Stop RTL Runner.bat" turns the watchdog off and stops the runner on purpose.
 function setupWatchdog() {
   if (process.platform !== "win32") return;
+  try { if (STARTUP && fs.existsSync(STARTUP)) addToStartup(); } catch {} // keeps the start file current
   try {
     const wd = path.join(HERE, "watchdog.cmd"), stop = path.join(HERE, "Stop RTL Runner.bat");
-    const wdText = `@echo off\r\ncd /d "${HERE}"\r\npowershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \\"Name='node.exe'\\" | Where-Object { $_.CommandLine -match 'runner\\.mjs' }) { exit 0 } else { exit 1 }"\r\nif errorlevel 1 start "RTL Command Center - Runner" /min cmd /k node runner.mjs\r\n`;
+    const wdText = `@echo off\r\ncd /d "${HERE}"\r\npowershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \\"Name='node.exe'\\" | Where-Object { $_.CommandLine -match 'runner\\.mjs' }) { exit 0 } else { exit 1 }"\r\nif errorlevel 1 start "RTL Command Center - Runner" /min cmd /c node runner.mjs --if-none\r\n`;
     const stopText = `@echo off\r\necho Stopping the RTL runner and its watchdog...\r\nschtasks /Change /TN "RTL Runner Watchdog" /DISABLE >nul 2>&1\r\npowershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name='node.exe'\\" | Where-Object { $_.CommandLine -match 'runner\\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"\r\necho Stopped. Run START HERE.bat to start it again (that also turns the watchdog back on).\r\npause\r\n`;
     if (!fs.existsSync(wd) || fs.readFileSync(wd, "utf8") !== wdText) fs.writeFileSync(wd, wdText);
     if (!fs.existsSync(stop) || fs.readFileSync(stop, "utf8") !== stopText) fs.writeFileSync(stop, stopText);

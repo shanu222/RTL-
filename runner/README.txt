@@ -12,6 +12,10 @@ ON ANY NEW PC OR LAPTOP
 EVERY DAY
   Nothing. Turn the PC on - the runner starts itself.
 
+ONE WINDOW
+  Only one runner window stays open. Starting it again closes the older one,
+  and updates restart inside the same window.
+
 MORE THAN ONE PC
   Only one PC works at a time. Others wait ("Standing by") and take over
   automatically when the active PC is turned off.
