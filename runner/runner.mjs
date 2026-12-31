@@ -329,8 +329,9 @@ const voiceTools = await import("./voiceover.mjs"), playTools = await import("./
 function adminLogin(app) {
   const a = apps.find(app), name = a?.name || app, own = (cc().adminLogins || {})[name]; if (own) return own;
   const k = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const r = (book.records || []).find((x) => x.admin?.username && x.admin?.password && (k(x.name) === k(name) || (a?.package && x.android?.packageId === a.package)));
-  return r ? { user: r.admin.username, password: r.admin.password } : undefined;
+  const host = (u) => { try { return new URL(u).host; } catch { return ""; } }, base = host(a?.adminApi?.base); // the web and Android app of one product share a backend and its admin
+  const r = (book.records || []).find((x) => x.admin?.password && (k(x.name) === k(name) || (a?.package && x.android?.packageId === a.package) || (base && host(x.backend?.url) === base)));
+  return r ? { user: r.admin.username, password: r.admin.password, token: r.admin.password } : undefined;
 }
 // Problems that go away by themselves: the job waits a little and carries on instead of failing.
 const LIMIT = /usage limit|limit reached|hit your .*limit|out of .*usage|rate.?limit|429/i, NET = /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|network|overloaded|\b(500|502|503|504|529)\b|terminated|exited with code/i;
@@ -388,6 +389,8 @@ async function runJob(q, slot = 0) {
         try { const login = adminLogin(app); return { content: [{ type: "text", text: await apps.call(app, m, p, body ? JSON.parse(body) : undefined, login) }] }; }
         catch (e) { return { content: [{ type: "text", text: `Error: ${e.message}` }] }; }
       }),
+    tool("admin_check", "Test an app's admin connection with one harmless read, after apps_update set its adminApi.", { app: z.string() },
+      async ({ app }) => { const r = await apps.check(app, adminLogin(app)); await syncApps(); return { content: [{ type: "text", text: r.ok ? "Works." : `Doesn't work: ${r.error}` }] }; }),
     tool("save_to_record_book", "Save a project into the RTL Record Book (encrypted): uploads one file (e.g. the zipped project folder with source, signing key, key passwords note, release AAB/APK, store assets) to the project's record — creating the record if it doesn't exist — and fills in its details. Replaces an older file with the same name.", {
         project: z.string(), filePath: z.string().optional(), kind: z.string().optional(), repo: z.string().optional(), webUrl: z.string().optional(), backendUrl: z.string().optional(), packageId: z.string().optional(), summary: z.string().optional() },
       async (a) => {
@@ -963,7 +966,7 @@ async function quickScan() {
   for (const r of book.records || []) {
     const playApp = !!r.android?.packageId; if (r.kind === "Account" || (!playApp && !r.frontend?.url && !r.admin?.has)) continue;
     const zip = (r.attachments || []).find((f) => /\.(zip|rar|7z)$/i.test(f.name)), old = [...keep.values()].find((a) => (playApp && a.package === r.android.packageId) || a.name.toLowerCase() === r.name.toLowerCase());
-    apps.update(old?.name || r.name, { kind: playApp ? "play" : "web", package: r.android?.packageId || old?.package || "", liveVersion: playTools.liveVersion(r.sync?.play) || old?.liveVersion || "", webUrl: r.frontend?.url || old?.webUrl || "", adminUrl: r.admin?.url || old?.adminUrl || "", bookFile: zip ? zip.name : "", adminSaved: !!(r.admin?.username && r.admin?.password), repo: r.repo?.url || old?.repo || "" }); n++;
+    apps.update(old?.name || r.name, { kind: playApp ? "play" : "web", package: r.android?.packageId || old?.package || "", liveVersion: playTools.liveVersion(r.sync?.play) || old?.liveVersion || "", webUrl: r.frontend?.url || old?.webUrl || "", adminUrl: r.admin?.url || old?.adminUrl || "", bookFile: zip ? zip.name : "", adminSaved: !!r.admin?.password, hasAdmin: old?.hasAdmin === false ? false : !!(r.admin?.has || r.admin?.url || old?.adminApi?.base), repo: r.repo?.url || old?.repo || "" }); n++;
   }
   await mutate((b) => { b.settings.commandCenter.apps = apps.summary(); b.settings.commandCenter.appScanDone = new Date().toISOString(); const m = assignManagers(b.settings.commandCenter, apps.summary().map((a) => a.name)); if (m) Object.assign(b.settings.commandCenter, m); });
   log(`📱 Apps list ready: ${n} apps and websites from the Record Book.`);
@@ -999,6 +1002,10 @@ Earlier reports: ${week || "none"}`, ce.env, "haiku", "You write short, kind, fa
 
 // ── Requests from the app that need an answer right away (read or send a mail, test an inbox…) ──
 const RPC = {
+  "admin-info": async (a) => { const x = apps.find(a.app); if (!x) throw new Error("This app isn't in the list yet."); return { name: x.name, ok: x.adminOk ?? null, error: x.adminError || "", resources: apps.resources(x.name) }; },
+  "admin-check": async (a) => { const r = await apps.check(a.app, adminLogin(a.app)); await syncApps(); return r; },
+  "admin-call": async (a) => { const m = String(a.method || "GET").toUpperCase(); if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(m)) throw new Error("Not allowed."); const t = await apps.call(a.app, m, a.path, a.body, adminLogin(a.app), 110000); if (m !== "GET") log(`🛠 ${a.app}: ${m} ${a.path} (from the app) → ${t.slice(0, 3)}`); return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; },
+  "admin-upload": async (a) => { const d = path.join(WORK, "admin-up"), f = path.join(d, `${crypto.randomUUID().slice(0, 8)}-${path.basename(a.file.name)}`); fs.mkdirSync(d, { recursive: true }); try { fs.writeFileSync(f, Buffer.from(await (await downloadFile(a.file)).arrayBuffer())); const t = await apps.upload(a.app, a.path, f, a.field || "file", a.extra || {}, adminLogin(a.app)); return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; } finally { fs.rmSync(f, { force: true }); } },
   "mail-read": (a) => mail.read(a.account, a.uid), "mail-search": (a) => mail.search(a.account, a.query),
   "mail-test": (a) => mail.test({ ...a.account }), "mail-poll": () => mail.poll(),
   "mail-send": async (a) => { const files = []; for (const m of a.files || []) files.push({ name: m.name, content: Buffer.from(await (await downloadFile(m)).arrayBuffer()) }); return mail.send(a.account, { ...a, files }); },

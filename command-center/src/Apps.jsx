@@ -34,7 +34,7 @@ function AppRow({ a, owner, login, team, assign, setCC, notify, queue }) {
   return (
     <div className="bell-item">
       <div className="bell-head"><b>{a.name}</b> <small className="muted">{a.kind === "web" ? "Web app" : "Play app"}{a.live ? ` · live ${a.live}` : ""}</small></div>
-      <div className="bell-head" style={{ marginTop: 6 }}>{a.kind !== "web" && ok(a.project || a.file, a.project ? "project" : a.file ? "project in Record Book" : "project")}{a.kind !== "web" && ok(a.signing, "key")}{ok(a.admin, "admin API")}{a.admin && ok(!!login || a.adminSaved, a.adminSaved && !login ? "admin login from Record Book" : "admin login")}</div>
+      <div className="bell-head" style={{ marginTop: 6 }}>{a.kind !== "web" && ok(a.project || a.file, a.project ? "project" : a.file ? "project in Record Book" : "project")}{a.kind !== "web" && ok(a.signing, "key")}{a.hasAdmin !== false && ok(a.admin, "admin API")}{a.admin && ok(!!login || a.adminSaved, a.adminSaved && !login ? "admin login from Record Book" : "admin login")}</div>
       {(!a.admin || (a.kind !== "web" && !a.project)) && <button className="ghost xs" onClick={() => queue("app-lead", APP_PREP(a.name), { title: `Get ${a.name} ready` })}>Get this app ready now</button>}
       <label className="small">Manager
         <select value={owner || ""} onChange={(e) => assign(a.name, e.target.value)}>

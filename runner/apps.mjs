@@ -27,7 +27,37 @@ export function makeApps(here) {
     },
     // What the phone app shows: no paths, no secrets.
     summary: () => load().map((a) => ({ name: a.name, kind: a.kind, package: a.package || "", live: a.liveVersion || "", web: a.webUrl || "",
-      admin: !!a.adminApi?.base, adminUrl: a.adminUrl || "", project: !!a.projectDir, file: a.bookFile || "", adminSaved: !!a.adminSaved, signing: !!a.keystore, updatedAt: a.updatedAt })),
+      admin: !!a.adminApi?.base, adminOk: a.adminOk ?? null, adminError: a.adminError || "", hasAdmin: a.hasAdmin !== false && !!(a.hasAdmin || a.adminApi?.base || a.adminUrl), adminUrl: a.adminUrl || "", project: !!a.projectDir, file: a.bookFile || "", adminSaved: !!a.adminSaved, signing: !!a.keystore, updatedAt: a.updatedAt })),
+    // What the "Admin panels" page shows: the lists that can be read, and what may be changed in each.
+    resources(name) {
+      const a = find(name), api = a?.adminApi || {}; if (Array.isArray(api.resources) && api.resources.length) return api.resources.slice(0, 60);
+      const eps = [], add = (m, p, field) => { if (p && /^\//.test(p)) eps.push({ m: String(m || "GET").toUpperCase(), p: p.split(/[?\s]/)[0].replace(/\{(\w+)\}|<(\w+)>/g, ":$1$2"), field }); };
+      const walk = (e) => {
+        if (!e) return;
+        if (typeof e === "string") { for (const m of e.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\b[\s:]+(\/[^\s,;)]*)/gi)) add(m[1], m[2]); if (/^\//.test(e)) add("GET", e); }
+        else if (Array.isArray(e)) e.forEach(walk);
+        else if (e.path) for (const m of String(e.method || e.methods || "GET").split(/[\s,/|]+/)) add(m, e.path, e.fileField || e.field);
+        else for (const [k, v] of Object.entries(e)) { const h = k.match(/^(GET|POST|PUT|PATCH|DELETE)\s+(\/\S+)/i); if (h) add(h[1], h[2]); else walk(v); }
+      };
+      walk(api.endpoints);
+      const out = new Map();
+      for (const e of eps) {
+        const base = e.p.replace(/\/:\w+$/, ""), item = base !== e.p; if (/:/.test(base) || /log(in|out)|\/auth\/|session/i.test(base)) continue;
+        const r = out.get(base) || { name: base.split("/").filter((x) => x && !/^(api|admin|v\d)$/i.test(x)).join(" ").replace(/[-_]/g, " ") || base };
+        if (e.m === "GET" && !item) r.list = base;
+        if (item && /PUT|PATCH/.test(e.m)) { r.item = e.p; r.save = e.m; }
+        if (item && e.m === "DELETE") { r.item ||= e.p; r.del = true; }
+        if (e.m === "POST" && !item) { r.add = base; if (e.field) r.upload = { path: base, field: e.field }; }
+        out.set(base, r);
+      }
+      return [...out.values()].filter((r) => r.list || r.upload || r.add).slice(0, 60);
+    },
+    // Tries the connection with one harmless read and remembers whether it works.
+    async check(name, login) {
+      const a = find(name), r = this.resources(name).find((x) => x.list); if (!a?.adminApi?.base || !r) return { ok: false, error: "Its admin API isn't mapped yet." };
+      let ok = false, error = ""; try { const s = Number((await this.call(name, "GET", r.list, undefined, login)).slice(0, 3)); ok = s >= 200 && s < 300; if (!ok) error = `The server answered ${s}.`; } catch (e) { error = e.message; }
+      this.update(a.name, { adminOk: ok, adminError: error.slice(0, 160) }); return { ok, error };
+    },
     // Sends a file as the admin page does (multipart form), with the same admin sign-in.
     async upload(name, p, file, field, extra, login) {
       const fd = new FormData(); for (const [k, v] of Object.entries(extra || {})) fd.append(k, typeof v === "string" ? v : JSON.stringify(v));
@@ -36,7 +66,8 @@ export function makeApps(here) {
       return this.call(name, "POST", p, fd, login);
     },
     // Call an app's admin API with the admin login Shahnawaz saved in Connect (vault) — logs in once, keeps the token.
-    async call(name, method, p, body, login) {
+    async call(name, method, p, body, login, max = 6000) {
+      if (/^https?:|^\/\/|\.\.|[\s\\]/i.test(String(p))) throw new Error("Only paths of this app are allowed.");
       const a = find(name);
       if (!a?.adminApi?.base) throw new Error(`${name}: admin API not connected yet (run "Scan my apps").`);
       const api = a.adminApi, url = (x) => api.base.replace(/\/$/, "") + "/" + String(x).replace(/^\//, "");
@@ -61,7 +92,7 @@ export function makeApps(here) {
       const r = await fetch(url(p), { method, headers, body: form ? body : body && method !== "GET" ? JSON.stringify(body) : undefined });
       if (r.status === 401 || r.status === 403) tokens.delete(a.name);
       const text = await r.text();
-      return `${r.status} ${r.statusText}\n${text.slice(0, 6000)}`;
+      return `${r.status} ${r.statusText}\n${text.slice(0, max)}`;
     },
   };
 }

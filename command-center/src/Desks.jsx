@@ -4,6 +4,7 @@ import { DESKS, BACKGROUND, EXPENSE_CATS, MAIL_TAGS, COST_CYCLES, COST_JOBS, DOC
 import { teamWith } from "./team.js";
 import { rpc } from "./voice.js";
 import { FileActions } from "./FileActions.jsx";
+import AdminPanels from "./AdminPanel.jsx";
 import { Linkify, copyText } from "./Chat.jsx";
 
 const uid = () => globalThis.crypto.randomUUID();
@@ -31,6 +32,7 @@ export default function Desks({ book, cc, setCC, queue, notify, talkTo, view, se
   const team = teamWith(cc.customAgents || []), who = (id) => team.find((a) => a.id === id);
   const p = { book, cc, setCC, queue, notify, talkTo, goAccess, who, team, back: () => setView(null) };
   if (view === "mail") return <Mail {...p} />;
+  if (view === "admins") return <AdminPanels {...p} />;
   if (view === "money") return <Money {...p} />;
   if (view === "costs") return <Costs {...p} />;
   if (view === "security") return <Security {...p} />;
@@ -40,6 +42,7 @@ export default function Desks({ book, cc, setCC, queue, notify, talkTo, view, se
     ["mail", "📬", "Mail", (cc.mailAccounts || []).length ? `${urgent ? `${urgent} urgent` : "Nothing urgent"} · ${(cc.mailAccounts || []).length} inboxes` : "Connect your inboxes", urgent],
     ["money", "💳", "My spending", `This month ${money(ex.month)}`, 0],
     ["costs", "🏢", "Company costs", (cc.costs || []).length ? `${money(co.month)} a month` : "Being collected", 0],
+    ["admins", "🛠", "Admin panels", `${(cc.apps || []).filter((a) => a.adminOk).length} of ${(cc.apps || []).filter((a) => a.hasAdmin).length} connected`, 0],
     ["security", "🛡", "Security", guard.length ? `${guard.length} to look at` : cc.guard?.at ? `All fine, ${when(cc.guard.at)}` : "Starts with the runner", guard.filter((g) => g.level === "high").length],
     ...DESKS.filter((d) => !d.hidden).map((d) => { const l = cc.desk?.[d.id] || [], soon = l.filter((x) => { const n = left(x.due); return n !== null && n >= 0 && n <= 5 && !/Submitted|Applied|Done|Closed|Won|Rejected|Published|OK/.test(x.status || ""); }).length; return [d.id, d.icon, d.title, l.length ? `${l.length} saved${soon ? ` · ${soon} due soon` : ""}` : d.hint, soon]; }),
   ];
