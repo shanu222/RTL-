@@ -32,11 +32,6 @@ const ask = (q, hidden = false) => new Promise((resolve) => {
   lines.length ? done(lines.shift()) : waiters.push(done);
 });
 const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
-// On the cloud server: Playwright's own Chromium in a normal window on the virtual screen (Chrome isn't installed there).
-let chromePath = "";
-const cloudBrowser = () => (IS_CLOUD ? ["--no-sandbox", ...(chromePath ? ["--executable-path", chromePath] : ["--browser", "chromium"]), ...(process.env.DISPLAY ? [] : ["--headless"])] : []);
-const screenEnv = () => (IS_CLOUD && process.env.DISPLAY ? { env: { ...process.env, DISPLAY: process.env.DISPLAY } } : {});
-if (IS_CLOUD) { const s = await import("./screen.mjs"); await s.ensureScreen(log); try { chromePath = await s.chromiumPath(log); } catch (e) { log("⚠ team browser:", e.message.slice(0, 120)); } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 cfg.server ||= "https://rtl-production.up.railway.app";
@@ -63,6 +58,11 @@ const TAKEOVER = process.argv.includes("--takeover");
 // Cloud runner (Google Cloud server): only works while no PC runner is on; switches its server off when the PC is back.
 const IS_CLOUD = process.env.RTL_CLOUD === "1";
 if (IS_CLOUD) process.env.TZ ||= "Asia/Karachi"; // reports and schedules follow Pakistan time on the cloud server too
+// On the cloud server: Playwright's own Chromium in a normal window on the virtual screen (Chrome isn't installed there).
+let chromePath = "";
+const cloudBrowser = () => (IS_CLOUD ? ["--no-sandbox", ...(chromePath ? ["--executable-path", chromePath] : ["--browser", "chromium"]), ...(process.env.DISPLAY ? [] : ["--headless"])] : []);
+const screenEnv = () => (IS_CLOUD && process.env.DISPLAY ? { env: { ...process.env, DISPLAY: process.env.DISPLAY } } : {});
+if (IS_CLOUD) { const s = await import("./screen.mjs"); await s.ensureScreen(log); try { chromePath = await s.chromiumPath(log); } catch (e) { log("⚠ team browser:", e.message.slice(0, 120)); } }
 globalThis.RTL_API_BASE = cfg.server;
 
 const vault = await import("./rb/vault.js");
