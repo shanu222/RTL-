@@ -1,3 +1,4 @@
+import { Bell, stopJob, changeJob } from "./Bell.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import * as vault from "@rb/vault.js";
@@ -147,14 +148,16 @@ export default function App() {
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
-        context={context} requestCheck={requestCheck} onShutdown={shutdown} requestSync={() => setCC({ syncRequest: new Date().toISOString() })} approveJob={async (id, ans) => {
+        context={context} requestCheck={requestCheck} onShutdown={shutdown} requestSync={() => setCC({ syncRequest: new Date().toISOString() })}
+        findJob={(id) => (bookRef.current.settings.commandCenter?.queue || []).find((x) => /Running|Waiting|Needs your yes/.test(x.status) && String(x.id).startsWith(String(id || "").replace("#", "")))}
+        stopJob={(id) => stopJob(setCC, id)} changeJob={(id, t) => changeJob(setCC, id, t)} requestStandup={() => setCC({ standupRequest: new Date().toISOString() })} approveJob={async (id, ans) => {
           const q = (bookRef.current.settings.commandCenter?.queue || []).find((x) => x.status === "Needs your yes" && String(x.id).startsWith(String(id || "").replace("#", "")));
           if (!q) return "none";
           if (/\b(pay|payment|purchase|buy|charge|card|transfer money|delete permanently|permanently delete|drop table)\b/i.test(q.question || "") && ans === "yes") return "tap";
           return (await setCC((c) => ({ queue: (c.queue || []).map((x) => (x.id === q.id ? { ...x, approval: { answer: ans === "yes" ? "yes" : "no", at: new Date().toISOString(), by: "voice" } } : x)) }))) ? "ok" : "fail";
         }} addChannel={(ch) => setCC((c) => ({ youtubeChannels: [...new Set([...(c.youtubeChannels || []), String(ch).trim()])].filter(Boolean) }))} />
       <header className="top"><div className="brand"><img className="brand-logo" src="./rtl-logo.png" alt="" /><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div></div>
-        <div className="actions"><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
+        <div className="actions"><Bell cc={cc} setCC={setCC} notify={notify} /><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
       <main className="body">
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
@@ -454,6 +457,8 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="1">1 — one after another</option><option value="2">2 at once</option><option value="3">3 at once (recommended)</option><option value="4">4 at once</option><option value="5">5 at once (fast PC only)</option>
           </select></label>
         <p className="muted small">Each job gets its own browser window with your sign-ins. A job that builds on another (e.g. "post the video Mariam made") waits for it automatically. More at once uses more of your Claude plan and your PC's memory.</p>
+        <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.runner?.memory ? <>{cc.runner.memory} {cc.runner.memoryDrive ? <Badge tone="ok">syncs to Google Drive</Badge> : <Badge tone="warn">on the PC only</Badge>}</> : "shown when the PC runner is on"}</p>
+        {cc.runner?.memory && !cc.runner.memoryDrive && <p className="muted small">To keep it in Google Drive (shahnawaz9974balouch@gmail.com): install Google Drive for Desktop on the PC, sign in with that account, then restart the runner — it moves into My Drive by itself.</p>}
         <CostCompare cc={cc} setCC={setCC} notify={notify} />
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>

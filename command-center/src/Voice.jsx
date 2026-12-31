@@ -27,7 +27,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob, onShutdown }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob, onShutdown, findJob, stopJob, changeJob, requestStandup }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -88,6 +88,13 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       const r = await approveJob(o.approve, o.answer);
       st.current.note = r === "ok" ? `✓ ${o.answer === "no" ? "Told the team: no" : "Yes sent — the team carries on now"}` : r === "tap" ? "This one involves money or deleting — please tap Yes on the card yourself." : r === "none" ? "No job is waiting for a yes right now." : "Couldn't save your answer — tap it on the card.";
     }
+    if ((o.action === "stop" || o.action === "change") && findJob) {
+      const j = findJob(o.target);
+      if (!j) st.current.note = "Couldn't find that running task — open 🔔 and tap Stop / Change there.";
+      else if (o.action === "stop") st.current.note = (await stopJob(j.id)) ? "■ Stopping — you'll get what was done so far (🔔 → Updates)." : "Couldn't stop it — use 🔔.";
+      else if (o.job) st.current.note = (await changeJob(j.id, o.job)) ? "✎ Updating the task — it carries on from where it got to." : "Couldn't update it — use 🔔.";
+    }
+    if (o.action === "standup" && requestStandup && (await requestStandup())) st.current.note = "📋 Asking everyone for today's update — 🔔 → Daily in about a minute.";
     if (o.action === "sync" && requestSync && (await requestSync())) st.current.note = "✓ Your PC is syncing all data now.";
     if (o.action === "add_channel" && o.channel && addChannel && (await addChannel(o.channel))) st.current.note = `✓ Saved YouTube channel: ${o.channel}`;
     if (o.action === "check" && requestCheck && (await requestCheck())) st.current.note = "✓ Checking every connection on your PC — results in about a minute (Connect tab).";

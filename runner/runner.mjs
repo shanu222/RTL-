@@ -58,7 +58,7 @@ globalThis.RTL_API_BASE = cfg.server;
 
 const vault = await import("./rb/vault.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
-const { agentOfJob } = await import("./rb/team.js");
+const { agentOfJob, teamWith } = await import("./rb/team.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
 // so the runner can start by itself when the PC turns on and re-unlock after the 8-hour server session.
@@ -118,6 +118,9 @@ async function mutate(fn) {
 }
 const cc = () => (book.settings.commandCenter ||= {});
 const job = (id) => (cc().queue || []).find((q) => q.id === id);
+const { makeMemory } = await import("./memory.mjs");
+const memory = makeMemory(HERE, (k) => cc()[k]);
+log(`🧠 Company memory: ${memory.where()}${memory.onDrive() ? " (syncs to Google Drive)" : " — install Google Drive for Desktop to keep it in Google Drive too"}`);
 const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (q) Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
 
 // Ask you in the phone app and wait for the answer.
@@ -134,6 +137,7 @@ async function askOwnerWait(id, question) {
     try { book = await vault.reload(); } catch { continue; }
     const q = job(id);
     if (!q) return false;
+    if (q.stopRequest || q.change) return false;
     if (q.approval?.answer) { await patchJob(id, { status: "Running", question: null }); return q.approval.answer === "yes"; }
   }
   return false;
@@ -189,6 +193,14 @@ Rules you must follow:
 - Documents (business plans, proposals, letters, reports): write them properly as .docx (or .pdf / .pptx when asked) into ./outputs, using real facts about RTL from the Record Book (find_project) and what Shahnawaz said; never invent numbers — mark assumptions clearly.
 - Colleagues may be working at the same time as you, each in their own browser window — don't close other windows, and don't change something a running colleague is working on.
 - The team works together: recent work by your colleagues is listed below. If this job builds on one of them, use their result and files (files of the job you continue are in ./inputs). If part of the job belongs to a colleague, do your part and say in the report who should do the next step.
+Working right now / waiting (your colleagues — know who does what, don't duplicate their work):
+${(cc().queue || []).filter((x) => x.id !== q.id && /Running|Waiting|Needs your yes/.test(x.status)).slice(0, 10).map((x) => { const a = agentOfJob(x, cc().customAgents || []); return `- ${a?.name} (${a?.role}) — ${x.status}: ${String(x.text).slice(0, 120)}`; }).join("\n") || "- nobody else"}
+What you have learned from earlier work (your memory — follow it):
+${memory.member(agent.id) || "- nothing yet"}
+What the whole company has learned:
+${memory.company() || "- nothing yet"}
+- Before starting, use search_memory for anything that may have been done or discussed before (project names, accounts, earlier decisions). Use remember for lasting facts you discover.
+- At the end, write ./lessons.md with 1–4 short lines: what you learned that will make the next similar task faster or better (Shahnawaz's preferences, how an app or admin works, what failed and why). No secrets.
 Recent team work:
 ${(cc().queue || []).filter((x) => x.id !== q.id && x.status === "Done").slice(0, 8).map((x) => { const a = agentOfJob(x, cc().customAgents || []); return `- ${a?.name} (${a?.role}): ${String(x.text).slice(0, 120)} → ${String(x.result || "").slice(0, 200)}${x.outputs?.length ? ` [files: ${x.outputs.map((o) => o.name).join(", ")}]` : ""}`; }).join("\n") || "- none yet"}
 - Finish with a short, friendly 2–4 sentence report: what you did, links, and anything he must do himself.
@@ -215,7 +227,8 @@ async function runJob(q, slot = 0) {
   const ce = claudeEnv();
   if (ce.error) { await patchJob(q.id, { status: "Failed", result: ce.error }); return; }
   log(`  using ${ce.mode === "plan" ? "Claude Code (your plan)" : "API key (pay per use)"}`);
-  const dir = path.join(WORK, `${new Date().toISOString().slice(0, 10)}-${agent.id}-${q.id.slice(0, 6)}`);
+  // A changed task carries on in the same folder (cloned repos and half-made files are still there).
+  const dir = q.reuseDir && fs.existsSync(q.reuseDir) ? q.reuseDir : path.join(WORK, `${new Date().toISOString().slice(0, 10)}-${agent.id}-${q.id.slice(0, 6)}`);
   fs.mkdirSync(path.join(dir, "outputs"), { recursive: true });
   await patchJob(q.id, { status: "Running", startedAt: new Date().toISOString(), workDir: dir, progress: "Starting" });
   log(`▶ ${agent.name} (${agent.role}): ${q.text}`);
@@ -241,6 +254,10 @@ async function runJob(q, slot = 0) {
           files: (r.attachments || []).map((f) => ({ id: f.id, name: f.name, size: f.size })) }));
         return { content: [{ type: "text", text: JSON.stringify(info, null, 1) }] };
       }),
+    tool("search_memory", "Search the company memory (all earlier chats with Shahnawaz, every finished task and its result, and lessons the team learned) for words. Use it before starting anything that may have been done or discussed before.", { query: z.string() },
+      async ({ query }) => { const h = memory.search(query); return { content: [{ type: "text", text: h.length ? h.join("\n") : "Nothing found in the company memory." }] }; }),
+    tool("remember", "Save one lasting fact or lesson to your memory and the company memory (e.g. Shahnawaz's preference, how an app's admin works, an account detail). Never save passwords or keys.", { note: z.string() },
+      async ({ note }) => { memory.note(agent.id, note.slice(0, 600)); return { content: [{ type: "text", text: "Saved." }] }; }),
     tool("get_project_file", "Download a file Shahnawaz uploaded to a project in the RTL Record Book into ./inputs (decrypted). Use the file id from find_project.", { fileId: z.string() },
       async ({ fileId }) => {
         const f = (book.records || []).flatMap((r) => r.attachments || []).find((x) => x.id === fileId);
@@ -251,9 +268,10 @@ async function runJob(q, slot = 0) {
       }),
   ] });
   let lastProgress = 0, result = "", cost = 0;
+  const said = [], ac = new AbortController(); controllers.set(q.id, ac);
   try {
     for await (const m of query({ prompt: rulesFor(agent, q), options: {
-      cwd: dir, maxTurns: 120, ...(ce.mode === "api" ? { maxBudgetUsd: Number(cc().jobBudgetUsd || 5) } : {}),
+      cwd: dir, abortController: ac, maxTurns: 120, ...(ce.mode === "api" ? { maxBudgetUsd: Number(cc().jobBudgetUsd || 5) } : {}),
       systemPrompt: { type: "preset", preset: "claude_code", append: `RTL team member: ${agent.role}. Inputs (if any) are in ./inputs.` },
       permissionMode: "acceptEdits",
       env: ce.env,
@@ -266,27 +284,65 @@ async function runJob(q, slot = 0) {
         return { behavior: "allow", updatedInput: input };
       },
     } })) {
-      if (m.type === "assistant" && Date.now() - lastProgress > 60000) {
+      if (m.type === "assistant") {
         const t = (m.message?.content || []).filter((c) => c.type === "text").map((c) => c.text).join(" ").trim();
-        if (t) { lastProgress = Date.now(); await patchJob(q.id, { progress: t.slice(0, 200) }).catch(() => {}); }
+        if (t) { said.push(t); if (said.length > 12) said.shift(); }
+        if (t && Date.now() - lastProgress > 60000) { lastProgress = Date.now(); await patchJob(q.id, { progress: t.slice(0, 200) }).catch(() => {}); }
       }
       if (m.type === "result") { result = m.subtype === "success" ? m.result : `Stopped: ${m.subtype}`; cost = m.total_cost_usd || 0; }
     }
-    const outs = [];
-    for (const name of fs.readdirSync(path.join(dir, "outputs"))) {
-      const p = path.join(dir, "outputs", name);
-      if (!fs.statSync(p).isFile()) continue;
-      try { outs.push(await uploadFile(new File([fs.readFileSync(p)], name))); } catch (e) { log(`  could not upload ${name}: ${e.message}`); }
-    }
+    const outs = await uploadOutputs(dir);
     if (AUTH_ERR.test(result) && result.length < 300) throw new Error(`auth: ${result}`);
-    await patchJob(q.id, { status: result.startsWith("Stopped") ? "Failed" : "Done", result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
+    const status = result.startsWith("Stopped") ? "Failed" : "Done";
+    await patchJob(q.id, { status, result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, finishedAt: new Date().toISOString() });
+    let lessons = ""; try { lessons = fs.readFileSync(path.join(dir, "lessons.md"), "utf8"); fs.rmSync(path.join(dir, "lessons.md")); } catch {}
+    memory.job(agent, q, status, result, lessons);
     log(`✔ ${agent.name} finished ($${cost.toFixed(2)}): ${result.slice(0, 160)}`);
   } catch (e) {
+    if (ac.signal.aborted) { await stopped(q, agent, dir, said); return; }
     const msg = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? `Claude is not logged in on the PC. Double-click "Log in to Claude.bat" in the PC Runner folder, then send the job again. (${e.message.slice(0, 200)})` : e.message.slice(0, 500);
     await patchJob(q.id, { status: "Failed", result: msg, progress: null });
     log(`✖ ${agent.name}: ${e.message}`);
-  }
+    memory.job(agent, q, "Failed", msg, "");
+  } finally { controllers.delete(q.id); }
 }
+
+async function uploadOutputs(dir) {
+  const outs = [];
+  for (const name of fs.readdirSync(path.join(dir, "outputs"))) {
+    const p = path.join(dir, "outputs", name);
+    if (!fs.statSync(p).isFile()) continue;
+    try { outs.push(await uploadFile(new File([fs.readFileSync(p)], name))); } catch (e) { log(`  could not upload ${name}: ${e.message}`); }
+  }
+  return outs;
+}
+
+// ── Stop or change a running task ───────────────────────────────────────────────────────────────
+// The app (tap or voice) sets stopRequest, or change = new instructions. The job is stopped at once; what was
+// done so far is reported, files made so far are delivered, and a changed task carries on with the new
+// instructions in the same folder, without redoing finished steps.
+const controllers = new Map(); // job id → AbortController
+async function stopped(q, agent, dir, said) {
+  const fresh = job(q.id) || q, change = fresh.change;
+  const soFar = said.slice(-4).join("\n").slice(-1200) || "It had only just started.";
+  const outs = await uploadOutputs(dir).catch(() => []);
+  const result = `Stopped${change ? " to switch to your updated instructions" : " as you asked"}. Done up to that point: ${soFar}`;
+  await patchJob(q.id, { status: "Stopped", result: result.slice(0, 1500), outputs: outs, progress: null, stopRequest: null, finishedAt: new Date().toISOString() });
+  memory.job(agent, q, "Stopped", result, "");
+  log(`■ ${agent.name} stopped${change ? " — starting the updated task" : ""}`);
+  if (change) await mutate((b) => {
+    const c = b.settings.commandCenter; const item = { id: crypto.randomUUID(), section: q.section, agent: q.agent, status: "Waiting for PC runner", createdAt: new Date().toISOString(),
+      text: `${change}\n(This updates an earlier task: "${q.text}". It was stopped part-way; work done so far: ${soFar.slice(0, 800)}. The folder still has that work — continue from there and don't redo finished steps.)`,
+      reuseDir: dir, files: outs, updates: q.id };
+    c.queue = [item, ...(c.queue || [])].slice(0, 200);
+    const old = c.queue.find((x) => x.id === q.id); if (old) old.change = null;
+  });
+}
+setInterval(async () => {
+  if (!controllers.size) return;
+  try { book = await vault.reload(); } catch { return; }
+  for (const [id, ac] of controllers) { const q = job(id); if ((q?.stopRequest || q?.change) && !ac.signal.aborted) { log("■ stop requested"); ac.abort(); } }
+}, 8000);
 
 
 // ── Voice brain ──────────────────────────────────────────────────────────────────────────────
@@ -314,10 +370,14 @@ How to talk:
 - If he tells you a YouTube channel to remember ("add my channel …"), set action "add_channel" with "channel" = the channel name (and account if he said it).
 - "Check all accounts / links / connections": set action "check" (the PC re-tests every token and website) and say the results will be in the Access page in about a minute; also tell him what the last check (in the status) says is not connected.
 - If he asks to explain a result, a link or a response: explain it plainly from the status (results and files are there). If he asks for a link, give the exact full URL from the status.
+- STOP a task ("stop it", "روک دو", "بند کرو یہ کام"): set action "stop" and "target" = the #id of the Running or waiting job (if unclear which, ask). Say it is being stopped and he'll get what was done so far.
+- CHANGE a task that is running or waiting ("change it to…", "اس میں یہ کر دو", "نہیں، ایسے کرو"): set action "change", "target" = its #id and "job" = the full updated English instruction (the old task with his changes). Say the old one stops now and the updated one starts from where it got to.
+- "Daily update", "what did everyone do today", "سب کی رپورٹ": set action "standup" (each member reports and suggests improvements; it shows under the 🔔 bell → Daily in about a minute). If DAILY UPDATE in the status is recent, answer from it.
+- Company memory (lessons the team learned, earlier decisions) is in the status as MEMORY — use it; never say you forgot something that is there.
 - If he says bye / that's all, say a short goodbye and set "end": true.
 CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel|approve","approve":"<#id for approve>","answer":"yes|no","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|check|sync|add_channel|approve|stop|change|standup","approve":"<#id for approve>","target":"<#id for stop/change>","answer":"yes|no","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
@@ -374,9 +434,9 @@ async function think(text, ce) {
     throw e;
   }
 }
-async function oneShot(text, env, model) {
+async function oneShot(text, env, model, system = VOICE_SYSTEM) {
   let out = "";
-  for await (const m of query({ prompt: text, options: { model, systemPrompt: VOICE_SYSTEM, tools: [], settingSources: [], cwd: os.tmpdir(), env, maxTurns: 1,
+  for await (const m of query({ prompt: text, options: { model, systemPrompt: system, tools: [], settingSources: [], cwd: os.tmpdir(), env, maxTurns: 1,
     canUseTool: async () => ({ behavior: "deny", message: "No tools in voice." }) } })) {
     if (m.type === "assistant") for (const b of m.message?.content || []) if (b.type === "text") out += b.text;
     if (m.type === "result") { const txt = out || m.result || ""; if (m.subtype !== "success" || m.is_error || AUTH_ERR.test(txt)) throw new Error(txt || m.subtype); return txt; }
@@ -399,6 +459,8 @@ async function voiceTurn(msg) {
     msg.agent ? `He is currently talking with: ${msg.agent}.` : "",
     `Team roster (id | name | role | does):\n${msg.roster}`,
     `Status now:\n${msg.status}`,
+    `MEMORY (lessons the team learned):\n${memory.company().slice(-1500) || "none yet"}`,
+    cc().standup?.items?.length ? `DAILY UPDATE (${cc().standup.at}):\n${cc().standup.items.map((i) => `${i.name}: did ${i.did}; now ${i.doing}`).join("\n").slice(0, 1500)}` : "",
   ].filter(Boolean).join("\n\n");
   return parseReply(await think(text, ce));
 }
@@ -419,6 +481,7 @@ async function voiceLoop() {
         let reply;
         try { reply = await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? `معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔ (وجہ: ${String(e.message).slice(0, 120)})` : `Sorry, I couldn't answer that — please say it again. (Reason: ${String(e.message).slice(0, 120)})`, action: "none", error: e.message }; }
         log(`   ↳ ${String(reply.say || "").slice(0, 120)} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+        memory.chat("Shahnawaz", msg.text); memory.chat(reply.agent || "Team", reply.say || "");
         await rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal({ re: msg.id, ...reply }) } });
       }
     } catch (e) {
@@ -514,7 +577,7 @@ function startJobs() {
   const max = Math.max(1, Math.min(5, Number(cc().parallelJobs ?? 3)));
   const all = cc().queue || [];
   const ready = [...all].reverse().filter((x) => x.status === "Waiting for PC runner" && !running.has(x.id) &&
-    (!x.continues || all.find((y) => y.id === x.continues)?.status === "Done" || !all.find((y) => y.id === x.continues)));
+    (!x.continues || /Done|Stopped|Failed/.test(all.find((y) => y.id === x.continues)?.status || "Done")));
   for (const q of ready) {
     if (running.size >= max) break;
     const slot = !mainBusy && !login?.alive && !healthRunning ? 0 : 1 + running.size;
@@ -528,11 +591,43 @@ function startJobs() {
 // Main loop: jobs start in parallel (see above), oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
 async function beat() {
-  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey }; });
+  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive() }; });
   lastBeat = Date.now();
 }
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
 setInterval(() => { if (active && !standing && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
+// ── Daily update: every member reports what they did, what they're on, and how to do better ──
+// Made from the real task list and each member's memory (no invented work). Automatic at 9 pm, or when asked.
+async function dailyUpdate() {
+  const ce = claudeEnv(); if (ce.error) return;
+  const since = Date.now() - 36 * 3600000, q = cc().queue || [];
+  const team = teamWith(cc().customAgents || []);
+  const rows = team.map((a) => {
+    const mine = q.filter((x) => agentOfJob(x, cc().customAgents || [])?.id === a.id);
+    const recent = mine.filter((x) => Date.parse(x.updatedAt || x.createdAt || 0) > since);
+    return `### ${a.id} | ${a.name} | ${a.role} | can: ${a.can || ""}
+Tasks (last 36 h): ${recent.map((x) => `[${x.status}] ${String(x.text).slice(0, 140)}${x.progress ? ` (now: ${String(x.progress).slice(0, 100)})` : ""}${x.result && x.status !== "Running" ? ` → ${String(x.result).slice(0, 200)}` : ""}`).join(" || ") || "none"}
+Memory: ${memory.member(a.id).slice(-600) || "none"}`;
+  }).join("\n");
+  const prompt = `You write the daily update of the RTL Command Center team (Resilience Technologies Labs) for the CEO, Shahnawaz.
+For EVERY member below, from their real tasks and memory only (never invent work): what they did, what they are working on now, and 1–2 concrete suggestions to do their work better or what they should do next for RTL (based on their role, their lessons and the company's apps/accounts). Members with no tasks: did "No tasks today", doing "Free", and suggest one useful task for their role.
+Company lessons: ${memory.company().slice(-1500) || "none"}
+Members:
+${rows}
+Reply with ONLY a JSON array: [{"id":"","name":"","did":"","doing":"","suggestions":["",""]}]`;
+  log("📋 Making the daily update…");
+  try {
+    const raw = await oneShot(prompt, ce.env, "sonnet", "You write short, factual team reports. Output only the JSON asked for.");
+    const m = String(raw).match(/\[[\s\S]*\]/); const items = JSON.parse(m ? m[0] : raw);
+    await mutate((b) => { b.settings.commandCenter.standup = { at: new Date().toISOString(), items: items.slice(0, 80) }; });
+    memory.daily(items.map((i) => `- ${i.name}: did ${i.did}; now ${i.doing}; suggests ${(i.suggestions || []).join(" / ")}`).join("\n"));
+    log(`📋 Daily update ready (${items.length} members) — in the app under 🔔 → Daily.`);
+  } catch (e) {
+    log("⚠ daily update:", e.message);
+    await mutate((b) => { b.settings.commandCenter.standup = { ...(b.settings.commandCenter.standup || {}), at: new Date().toISOString(), error: e.message.slice(0, 200) }; });
+  }
+}
+
 // ── Automatic sync: keeps the Record Book (and so the team) up to date without pressing Sync ──
 // Runs the same sync as the Record Book's Sync button every few hours when the PC is idle, or right away when
 // asked from the app; also refreshes Facebook / Instagram numbers through the Meta API.
@@ -597,6 +692,8 @@ for (;;) {
       }
     }
     startJobs();
+    const ur = cc().standupRequest, ua = cc().standup?.at, h = new Date().getHours();
+    if ((ur && (!ua || ur > ua)) || (h >= 21 && (!ua || new Date(ua).toDateString() !== new Date().toDateString()))) await dailyUpdate();
     if (!running.size && !login?.alive) {
       const every = Number(cc().autoSyncHours ?? 3) * 3600000, last = Date.parse(book.settings.sync?.lastRun || 0) || 0;
       const sr = cc().syncRequest, sd = cc().syncDone;
