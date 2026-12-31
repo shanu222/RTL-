@@ -110,9 +110,17 @@ async function unlock() {
       try { fs.unlinkSync(SECRET); } catch {}
     }
   }
-  const password = await ask("Secret code: ", true);
-  const totp = await ask("2FA code (press Enter if not turned on): ");
-  book = await vault.unlock({ user: cfg.user, password, totp });
+  let password, totp;
+  for (;;) {
+    password = await ask("Secret code: ", true);
+    totp = await ask("2FA code (press Enter if not turned on): ");
+    try { book = await vault.unlock({ user: cfg.user, password, totp }); break; }
+    catch (e) {
+      log(`Couldn't unlock as "${cfg.user}": ${e.message || e}`);
+      const u = (await ask(`Record Book username (press Enter to keep "${cfg.user}"): `)).trim();
+      if (u) { cfg.user = u; fs.writeFileSync(CONFIG, JSON.stringify({ ...JSON.parse(fs.readFileSync(CONFIG, "utf8")), user: u }, null, 2)); }
+    }
+  }
   if (isWin && !totp) {
     try {
       await saveSecret(password); addToStartup();
