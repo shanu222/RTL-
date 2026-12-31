@@ -1,3 +1,4 @@
+import { CloudCard } from "./CloudCard.jsx";
 import { Bell, stopJob, changeJob } from "./Bell.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
@@ -467,9 +468,10 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
           <div className="row"><button className="primary xs" disabled={!cc.runner?.version} onClick={() => setCC({ runnerUpdateRequest: new Date().toISOString() }).then((ok) => ok && notify("The PC updates itself from GitHub and restarts in a new window (when no task is running)."))}>Update the PC runner now</button>
             <label className="small"><input type="checkbox" checked={cc.autoUpdate !== false} onChange={(e) => setCC({ autoUpdate: e.target.checked })} style={{ width: "auto" }} /> Update by itself (every 30 min when idle)</label></div>
           {!cc.runner?.version && cc.runner?.host && <p className="muted small">This runner is older than self-update: copy the new runner files into its folder once and restart it — after that it updates itself.</p>}
-          <p className="muted small">Cloud server (Google Cloud): if it is set up, it switches on by itself when your PC runner has been off for 10 minutes, does the work, and switches off again when the PC is back.</p>
+          <p className="muted small">Cloud server (Google Cloud): if it is set up, it switches on by itself when your PC runner has been off for 5 minutes, does the work, and switches off again when the PC is back.</p>
           <p className="muted small">Only one PC runs the team at a time; another PC with the runner open waits and takes over if this one stops. The app can't switch on a runner on a PC where it isn't running.</p>
         </div>
+        <CloudCard cc={cc} setCC={setCC} notify={notify} />
         <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.teamData?.at ? <>kept in the Record Book <Badge tone="ok">safe</Badge> — {cc.teamData.files} files, {cc.teamData.apps} apps · saved {new Date(cc.teamData.at).toLocaleString()} from {cc.teamData.host}</> : "saved to the Record Book once the PC runner has something to remember"}</p>
         <p className="muted small">Any PC can run the team: copy the small PC Runner folder, run START HERE.bat, type your username and secret code — memory, sign-ins and the apps list come from the Record Book.</p>
         <CostCompare cc={cc} setCC={setCC} notify={notify} />

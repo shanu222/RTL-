@@ -9,8 +9,12 @@ const TTL = 10 * 60 * 1000, MAX = 50;
 export function relayRouter(requireAuth, limiter, cloud = null) {
   const r = express.Router();
   // Runner liveness (PC or cloud) — lets the server switch the cloud runner on when the PC is off.
-  r.post("/ping", limiter, requireAuth, (req, res) => { cloud?.ping(req.body?.role); res.json({ ok: true }); });
-  r.get("/cloud", limiter, requireAuth, (req, res) => res.json(cloud?.state() || { enabled: false }));
+  r.post("/ping", limiter, requireAuth, (req, res) => { cloud?.ping(req.body?.role, { auto: req.body?.auto }); res.json({ ok: true }); });
+  r.get("/cloud", limiter, requireAuth, async (req, res) => res.json(cloud ? await cloud.state() : { enabled: false }));
+  r.post("/cloud", limiter, requireAuth, async (req, res) => {
+    if (!cloud) return res.status(400).json({ error: "Not available." });
+    try { await cloud.control(String(req.body?.action || "")); res.json(await cloud.state()); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
   const boxes = new Map(), waiters = new Map();
   let seq = Date.now();
   const key = (u, b) => `${u}:${b}`;

@@ -728,10 +728,10 @@ let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
 async function beat() {
   await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive(), cloud: IS_CLOUD, folder: HERE, version: updater.localVersion(HERE), started: STARTED, updateNote, updateCheckedAt: lastUpdateCheck ? new Date(lastUpdateCheck).toISOString() : "" }; });
   lastBeat = Date.now();
-  rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc" } }).catch(() => {});
+  rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc", auto: cc().cloudAuto !== false } }).catch(() => {});
 }
 // While a PC runner is on, the PC tells the server it's alive every minute, so the cloud server stays off.
-setInterval(() => { rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc" } }).catch(() => {}); }, 60000);
+setInterval(() => { rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc", auto: cc().cloudAuto !== false } }).catch(() => {}); }, 60000);
 let standingSince = 0;
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
 setInterval(() => { if (active && !standing && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
@@ -816,7 +816,7 @@ for (;;) {
     if (!takeover && !isLeader()) {
       active = false;
       if (!standing) { standing = true; standingSince = Date.now(); log(`⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); }
-      if (IS_CLOUD && !running.size && Date.now() - standingSince > 10 * 60000) {
+      if (IS_CLOUD && cc().cloudAuto !== false && !running.size && Date.now() - standingSince > 5 * 60000) {
         log("☁ The PC is back and nothing is running here — switching this cloud server off to save cost.");
         await saveTeamData(true).catch(() => {});
         try { execSync("shutdown -h now"); } catch (e) { log("⚠ couldn't switch off:", e.message); }
