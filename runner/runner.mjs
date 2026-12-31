@@ -177,7 +177,7 @@ async function maybeUpdate() {
   if ((running.size && !asked) || login?.alive || healthRunning) return; // "Update now" also works during a job: it carries on after the restart
   lastUpdateCheck = Date.now();
   try {
-    const { changed } = await updater.checkForUpdate(HERE, log);
+    const { changed } = await updater.checkForUpdate(HERE, log, book.settings?.sync?.github?.token);
     if (!changed.length) { updateNote = `Up to date (checked ${new Date().toLocaleTimeString()})`; await beat(); return; }
     log(`⬆ Update found (${changed.length} file${changed.length > 1 ? "s" : ""}) — updating and restarting…`);
     updateNote = `Updating ${changed.length} file(s)…`; await beat();

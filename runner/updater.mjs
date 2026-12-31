@@ -11,8 +11,8 @@ const REPO = "shanu222/RTL-", BRANCH = "main";
 const SKIP = /(^|\/)(node_modules|browser-profile|whatsapp-profile|company-memory|outputs|work)\/|\.local\.json$|config\.json$|\.bat$|\.cmd$/i;
 const gitSha = (buf) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest("hex");
 
-export async function checkForUpdate(here, log) {
-  const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${BRANCH}?recursive=1`, { headers: { "user-agent": "rtl-runner" } });
+export async function checkForUpdate(here, log, token = "") {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${BRANCH}?recursive=1`, { headers: { "user-agent": "rtl-runner", ...(token ? { authorization: `Bearer ${token}` } : {}) } }).then((x) => (token && x.status === 401 ? fetch(x.url, { headers: { "user-agent": "rtl-runner" } }) : x)); // with his GitHub token GitHub allows many more checks
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   const tree = (await r.json()).tree || [];
   const changed = [];
