@@ -55,7 +55,7 @@ export default function RemoteLogin({ site, onClose }) {
       <div className="rl-top"><b>{site[0]}</b><small>{at ? new URL(at).host : "on your PC's team browser"}</small><button className="primary sm" onClick={done}>Done</button></div>
       <div className="rl-screen">
         {img ? <img ref={imgRef} src={img} alt={`${site[0]} on your PC`} onClick={tap} /> : !err && <div className="rl-wait"><span className="spin" />{status}<small>If "Sign in to websites" is open on the PC, close it first — both use the same browser.</small></div>}
-        {err && <p className="error">{err}</p>}
+        {err && !img && <p className="error">{err}</p>}
       </div>
       <div className="rl-keys">
         <div className="rl-type">
