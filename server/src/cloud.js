@@ -29,10 +29,25 @@ export function makeCloudSwitch({ env = process.env, fetchImpl = fetch, now = ()
     if (!r.ok) throw new Error(`${action} ${r.status}: ${(await r.text()).slice(0, 200)}`);
   }
   const startVm = () => vmCall("start");
-  async function vmStatus() {
+  async function vmInfo() {
     const r = await fetchImpl(base(), { headers: { authorization: `Bearer ${await accessToken()}` } });
     const j = await r.json().catch(() => ({}));
-    return r.ok ? j.status : `error ${r.status}`; // RUNNING, STOPPING, TERMINATED (= off), PROVISIONING, STAGING…
+    return r.ok ? { status: j.status, machineType: String(j.machineType || "").split("/").pop() } : { status: `error ${r.status}` }; // RUNNING, STOPPING, TERMINATED (= off)…
+  }
+  const vmStatus = async () => (await vmInfo()).status;
+  const SIZES = ["e2-standard-2", "e2-standard-4", "e2-standard-8"];
+  let resizing = null;
+  // Change the server size: switch off if on, set the new machine type, switch back on if it was on.
+  async function resize(type) {
+    if (!SIZES.includes(type)) throw new Error("Unknown size.");
+    const was = await vmStatus();
+    if (was === "RUNNING") { await vmCall("stop"); status = `resizing to ${type}: switching off…`; }
+    for (let i = 0; i < 60; i++) { const st = await vmStatus(); if (st === "TERMINATED" || st === "STOPPED") break; await new Promise((r) => setTimeout(r, 5000)); }
+    const r = await fetchImpl(`${base()}/setMachineType`, { method: "POST", headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" }, body: JSON.stringify({ machineType: `zones/${zone}/machineTypes/${type}` }) });
+    if (!r.ok) throw new Error(`resize ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    await new Promise((res) => setTimeout(res, 5000));
+    if (was === "RUNNING") { await vmCall("start"); lastStart = now(); }
+    status = `resized to ${type} ${new Date(now()).toISOString()}`;
   }
   async function tick() {
     if (!key || !auto) return;
@@ -52,11 +67,17 @@ export function makeCloudSwitch({ env = process.env, fetchImpl = fetch, now = ()
       if (!key) throw new Error("Cloud server not connected (GCP_SA_KEY is not set on the Record Book server).");
       if (action === "start") { lastStart = now(); await vmCall("start"); status = `started by you ${new Date(now()).toISOString()}`; return; }
       if (action === "stop") { await vmCall("stop"); status = `stopped by you ${new Date(now()).toISOString()}`; return; }
+      if (action.startsWith("size:")) {
+        if (resizing) throw new Error("A size change is already running.");
+        const type = action.slice(5); status = `resizing to ${type}…`;
+        resizing = resize(type).catch((e) => { status = `resize error: ${e.message}`; }).finally(() => { resizing = null; });
+        return;
+      }
       throw new Error("Unknown action.");
     },
     async state() {
-      let vmState = null; if (key) { try { vmState = await vmStatus(); } catch (e) { vmState = `error: ${e.message.slice(0, 80)}`; } }
-      return { enabled: !!key, auto, vm, zone, vmState, pcLastPing: last.pc || null, cloudLastPing: last.cloud || null, status };
+      let vmState = null, machineType = null; if (key) { try { const i = await vmInfo(); vmState = i.status; machineType = i.machineType; } catch (e) { vmState = `error: ${e.message.slice(0, 80)}`; } }
+      return { enabled: !!key, auto, vm, zone, vmState, machineType, resizing: !!resizing, sizes: SIZES, pcLastPing: last.pc || null, cloudLastPing: last.cloud || null, status };
     },
   };
 }

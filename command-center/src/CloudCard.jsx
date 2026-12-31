@@ -3,6 +3,7 @@ import { api } from "@rb/api.js";
 
 // Cloud server (Google Cloud): live status, Start / Stop by hand, and the automatic switch
 // (on when the PC runner has been off for 5 minutes, off again when the PC is back).
+const SIZE = { "e2-standard-2": "e2-standard-2 — 2 CPU, 8 GB (cheaper, about $0.08/hour)", "e2-standard-4": "e2-standard-4 — 4 CPU, 16 GB (app builds, about $0.16/hour)", "e2-standard-8": "e2-standard-8 — 8 CPU, 32 GB (heavy work, about $0.33/hour)" };
 const LABEL = { RUNNING: "On", TERMINATED: "Off", STOPPED: "Off", STOPPING: "Switching off…", PROVISIONING: "Switching on…", STAGING: "Switching on…", SUSPENDED: "Off" };
 
 export function CloudCard({ cc, setCC, notify }) {
@@ -19,6 +20,11 @@ export function CloudCard({ cc, setCC, notify }) {
     <div className="card"><b>Cloud server</b>
       {!s ? <p className="small muted">Checking…</p> : !s.enabled ? <p className="small muted">Not connected yet. When the Google Cloud server is set up and its key is added on the Record Book server, its controls show here.</p> : <>
         <p className="small">Status: <b>{LABEL[s.vmState] || s.vmState || "unknown"}</b>{cc.runner?.cloud ? " · working now (your PC is off)" : ""}</p>
+        <label className="small">Server size {s.resizing ? "(changing… takes 1–3 minutes)" : ""}
+          <select value={s.machineType || ""} disabled={!!busy || s.resizing} onChange={(e) => act(`size:${e.target.value}`, `Changing the server to ${e.target.value}. It switches off, changes and switches back on if it was on.`)}>
+            {(s.sizes || []).map((m) => <option key={m} value={m}>{SIZE[m] || m}</option>)}
+            {s.machineType && !(s.sizes || []).includes(s.machineType) && <option value={s.machineType}>{s.machineType}</option>}
+          </select></label>
         <div className="row">
           <button className="primary xs" disabled={!!busy || on} onClick={() => act("start", "Switching the cloud server on — it takes 1–2 minutes.")}>{busy === "start" ? "Starting…" : "Start"}</button>
           <button className="ghost xs" disabled={!!busy || !on} onClick={() => act("stop", "Switching the cloud server off.")}>{busy === "stop" ? "Stopping…" : "Stop"}</button>
