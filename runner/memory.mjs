@@ -39,6 +39,23 @@ export function makeMemory(here, getSetting) {
     member: (id) => read(`members/${id}.md`, 5000),
     company: () => read("lessons.md", 4000),
     recentChats: (max = 3000) => read(`chats/${day()}.md`, max),
+    // Everything in the memory folder as { "chats/2026-12-31.md": "...", ... } — for the copy kept in the Record Book.
+    exportAll() {
+      const out = {}, root = dir();
+      const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, f.name);
+        if (f.isDirectory()) walk(p); else if (f.name.endsWith(".md")) out[path.relative(root, p).split(path.sep).join("/")] = fs.readFileSync(p, "utf8");
+      } };
+      try { walk(root); } catch {}
+      return out;
+    },
+    importAll(files) {
+      const root = dir();
+      for (const [rel, text] of Object.entries(files || {})) {
+        if (rel.includes("..")) continue;
+        const p = path.join(root, ...rel.split("/")); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text);
+      }
+    },
     search(query, limit = 40) {
       const words = String(query).toLowerCase().split(/\s+/).filter((w) => w.length > 2);
       if (!words.length) return [];

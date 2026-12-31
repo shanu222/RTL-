@@ -469,8 +469,8 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
           {!cc.runner?.version && cc.runner?.host && <p className="muted small">This runner is older than self-update: copy the new runner files into its folder once and restart it — after that it updates itself.</p>}
           <p className="muted small">Only one PC runs the team at a time; another PC with the runner open waits and takes over if this one stops. The app can't switch on a runner on a PC where it isn't running.</p>
         </div>
-        <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.runner?.memory ? <>{cc.runner.memory} {cc.runner.memoryDrive ? <Badge tone="ok">syncs to Google Drive</Badge> : <Badge tone="warn">on the PC only</Badge>}</> : "shown when the PC runner is on"}</p>
-        {cc.runner?.memory && !cc.runner.memoryDrive && <p className="muted small">To keep it in Google Drive (shahnawaz9974balouch@gmail.com): install Google Drive for Desktop on the PC, sign in with that account, then restart the runner — it moves into My Drive by itself.</p>}
+        <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.teamData?.at ? <>kept in the Record Book <Badge tone="ok">safe</Badge> — {cc.teamData.files} files, {cc.teamData.apps} apps · saved {new Date(cc.teamData.at).toLocaleString()} from {cc.teamData.host}</> : "saved to the Record Book once the PC runner has something to remember"}</p>
+        <p className="muted small">Any PC can run the team: copy the small PC Runner folder, run START HERE.bat, type your username and secret code — memory, sign-ins and the apps list come from the Record Book.</p>
         <CostCompare cc={cc} setCC={setCC} notify={notify} />
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>

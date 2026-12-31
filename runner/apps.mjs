@@ -16,6 +16,7 @@ export function makeApps(here) {
   return {
     file: FILE,
     list: load,
+    replaceAll: (list) => Array.isArray(list) && save(list),
     find,
     update(name, patch) {
       const list = load(), k = key(name), i = list.findIndex((a) => key(a.name) === k);

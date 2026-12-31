@@ -163,6 +163,7 @@ async function maybeUpdate() {
     if (!changed.length) { updateNote = `Up to date (checked ${new Date().toLocaleTimeString()})`; await beat(); return; }
     log(`⬆ Update found (${changed.length} file${changed.length > 1 ? "s" : ""}) — updating and restarting…`);
     updateNote = `Updating ${changed.length} file(s)…`; await beat();
+    await saveTeamData(true);
     await updater.applyUpdate(HERE, changed, log);
     updateNote = `Updated ${new Date().toLocaleString()} — restarting`; await beat();
     updater.restart(HERE);
@@ -172,7 +173,7 @@ async function maybeUpdate() {
 const apps = makeApps(HERE);
 const syncApps = () => mutate((b) => { b.settings.commandCenter.apps = apps.summary(); }).catch(() => {});
 syncApps();
-log(`🧠 Company memory: ${memory.where()}${memory.onDrive() ? " (syncs to Google Drive)" : " — install Google Drive for Desktop to keep it in Google Drive too"}`);
+log(`🧠 Company memory: ${memory.where()} — a copy is kept in the Record Book, so any PC running the runner has it.`);
 const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (q) Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
 
 // Ask you in the phone app and wait for the answer.
@@ -630,6 +631,37 @@ async function saveSessions(state) {
   if (old) { const { deleteFile } = await import("./rb/files.js"); deleteFile(old).catch(() => {}); }
   log("   sign-ins saved to your vault (another PC can use them)");
 }
+// ── Team data in the Record Book ────────────────────────────────────────────────────────────────
+// The company memory and the apps registry are kept, encrypted, in the Record Book's file storage, so the runner
+// can be started on any PC (small PC Runner folder + username + secret code) and carries on with everything.
+const TEAM_MARK = path.join(HERE, ".team-data-at");
+async function restoreTeamData() {
+  const td = cc().teamData; if (!td?.meta) return;
+  let localAt = ""; try { localAt = fs.readFileSync(TEAM_MARK, "utf8").trim(); } catch {}
+  if (localAt && localAt >= td.at) return;
+  try {
+    const data = JSON.parse(await (await downloadFile(td.meta)).text());
+    memory.importAll(data.memory); if (data.apps?.length) apps.replaceAll(data.apps);
+    fs.writeFileSync(TEAM_MARK, td.at); lastTeamHash = teamHash();
+    log(`🧠 Loaded the team's memory and apps list from the Record Book (saved ${new Date(td.at).toLocaleString()} on ${td.host || "a PC"}).`);
+  } catch (e) { log("⚠ couldn't load team data from the Record Book:", e.message); }
+}
+let lastTeamHash = "", lastTeamSave = 0;
+const teamHash = () => crypto.createHash("sha256").update(JSON.stringify({ m: memory.exportAll(), a: apps.list() })).digest("hex").slice(0, 16);
+async function saveTeamData(force) {
+  if (!force && Date.now() - lastTeamSave < 3 * 60000) return;
+  lastTeamSave = Date.now();
+  try {
+    const data = { memory: memory.exportAll(), apps: apps.list() }, h = teamHash();
+    if (h === (lastTeamHash || cc().teamData?.hash) || (!Object.keys(data.memory).length && !data.apps.length)) return;
+    const at = new Date().toISOString(), meta = await uploadFile(new File([JSON.stringify({ ...data, at })], "team-memory.json"));
+    const old = cc().teamData?.meta;
+    await mutate((b) => { b.settings.commandCenter.teamData = { meta, at, hash: h, host: os.hostname(), files: Object.keys(data.memory).length, apps: data.apps.length }; });
+    if (old) { const { deleteFile } = await import("./rb/files.js"); deleteFile(old).catch(() => {}); }
+    fs.writeFileSync(TEAM_MARK, at); lastTeamHash = h;
+  } catch (e) { log("⚠ couldn't save team data to the Record Book:", e.message); }
+}
+
 async function maybeRestoreSessions() {
   const prof = path.join(HERE, "browser-profile"), bs = cc().browserSessions;
   if (!bs?.meta || (fs.existsSync(prof) && fs.readdirSync(prof).length)) return;
@@ -762,6 +794,7 @@ async function autoSync(reason) {
   finally { syncing = false; }
 }
 
+await restoreTeamData();
 for (;;) {
   try {
     book = await vault.reload();
@@ -787,6 +820,7 @@ for (;;) {
       }
     }
     startJobs();
+    await saveTeamData();
     await maybeUpdate();
     const ur = cc().standupRequest, ua = cc().standup?.at, h = new Date().getHours();
     if ((ur && (!ua || ur > ua)) || (h >= 21 && (!ua || new Date(ua).toDateString() !== new Date().toDateString()))) await dailyUpdate();
