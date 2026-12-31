@@ -25,7 +25,7 @@ export function CloudCard({ cc, setCC, notify }) {
             {(s.sizes || []).map((m) => <option key={m} value={m}>{SIZE[m] || m}</option>)}
             {s.machineType && !(s.sizes || []).includes(s.machineType) && <option value={s.machineType}>{s.machineType}</option>}
           </select></label>
-        <p className="small">Working now: <b>{useCloud ? "Cloud server" : "PC"}</b>{useCloud ? " (the PC waits)" : ""}</p>
+        <p className="small">Working now: <b>{cc.runner?.cloud ? "Cloud server" : (cc.runner?.host || "PC")}</b>{useCloud && !cc.runner?.cloud ? " · switching to the cloud server…" : ""}{!useCloud && cc.runner?.cloud ? " · your PC is off" : ""}</p>
         <div className="row">
           {!useCloud ? <button className="primary xs" disabled={!!busy} onClick={async () => { if (await setCC({ preferRunner: "cloud" })) { if (!on) await act("start", "Switching to the cloud server — it starts in 1–2 minutes and takes over; the PC waits."); else notify("Switching to the cloud server — the PC waits."); } }}>Use cloud server</button>
             : <button className="primary xs" disabled={!!busy} onClick={async () => { if (await setCC({ preferRunner: "auto" })) notify(auto ? "Switching back to the PC — the cloud server switches itself off in about 5 minutes." : "Switching back to the PC."); }}>Use PC</button>}
