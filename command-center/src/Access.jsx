@@ -62,7 +62,6 @@ export default function Access({ book, setCC, notify = () => {}, queue }) {
   const cc = book.settings.commandCenter || {};
   const items = accessStatus(book);
   const [busy, setBusy] = useState(""), [signin, setSignin] = useState(null), [showReady, setShowReady] = useState(false);
-  if (signin) return <RemoteLogin site={signin} onClose={(ok) => { setSignin(null); if (ok) notify("Signed in? Checking connections on your PC…"); }} />;
   const run = async (id, fn, done) => { setBusy(id); try { const ok = await fn(); if (ok !== false && done) notify(done); } finally { setBusy(""); } };
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
   const [nc, setNc] = useState({ user: cc.namecheap?.user || "", apiKey: "" });
@@ -72,6 +71,7 @@ export default function Access({ book, setCC, notify = () => {}, queue }) {
   const [yt, setYt] = useState((cc.youtubeChannels || []).join("\n"));
   const mark = (id, v) => setCC({ accessDone: { ...(cc.accessDone || {}), [id]: v } });
   const okCount = items.filter((i) => i.ok).length;
+  if (signin) return <RemoteLogin site={signin} onClose={(ok) => { setSignin(null); if (ok) notify("Signed in? Checking connections on your PC…"); }} />; // after every hook, or React stops the whole page
   return (
     <>
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
