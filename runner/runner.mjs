@@ -58,6 +58,7 @@ globalThis.RTL_API_BASE = cfg.server;
 
 const vault = await import("./rb/vault.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
+const { blankRecord } = await import("./rb/schema.js");
 const { agentOfJob, teamWith } = await import("./rb/team.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
@@ -207,6 +208,7 @@ Rules you must follow:
 - For Google Flow use the Google account ${cc().flowAccount} unless the job names another one.` : ""}
 - Tools on this PC: if gh, vercel or railway is not installed, use "npx -y vercel@latest … --token $VERCEL_TOKEN", "npx -y @railway/cli@latest …" (RAILWAY_API_TOKEN is set) and the GitHub REST API with GH_TOKEN. Check that a tool works before relying on it.
 - New web app: plan it, build it (React + Vite frontend; Node/Express backend only if it really needs one), test the build, create a NEW PRIVATE GitHub repo under shanu222 (gh repo create shanu222/<name> --private, or the REST API), push, deploy the frontend to Vercel (link the repo, set variables), deploy the backend to Railway if there is one and connect them (API URL / CORS variables). Report the live link and the repo. Never make a repo public.
+- EVERY new app or web app you build: (1) a NEW PRIVATE GitHub repo under shanu222 with the code — never commit keystores, passwords, .env or other secrets (put them in .gitignore); (2) a project folder on this PC, D:\\RTL-Apps\\<App name>, holding the source, and for Android apps the signing key (.jks) made for this app, a "signing-notes.txt" with the keystore/key alias and passwords, the release AAB and APK and store assets; plus a "secrets.txt" with the app's env values/keys (no personal passwords). (3) Zip that folder without node_modules / build caches and call save_to_record_book (project name, the zip, kind, repo, web/backend links, package id) — and again with the new zip after every new release, so the Record Book always has the latest project, key and secrets. Then add it to the apps registry with apps_update.
 - Vercel and Railway: you have full account access with VERCEL_TOKEN and RAILWAY_API_TOKEN — create projects, link GitHub repos, set or change environment variables, redeploy, read logs and fix build errors. Ask first before deleting a project or service, or changing a live domain.
 - Analytics and data: get numbers straight from the source, not through other apps — Google service account at GOOGLE_APPLICATION_CREDENTIALS for the Play Developer API, Search Console API and GA4 Data API (if a property refuses, tell him to add the service account email as a user there); AdMob, YouTube Studio and anything else through the signed-in Google accounts in the browser; Vercel Analytics with VERCEL_TOKEN. Digital Performance 360 and Growth Desk are his own dashboards (find_project gives their links) — use them to cross-check.
 - YouTube: channels he has listed are in YOUTUBE_CHANNELS. Upload through YouTube Studio in the browser with the matching Google account; ask before publishing.
@@ -296,6 +298,30 @@ async function runJob(q, slot = 0) {
         if (m === "DELETE" || /bulk|all|reset|wipe/i.test(p)) { if (!(await askOwner(q.id, `${agent.name} wants to ${m} ${p} in ${a?.name || app}'s admin. OK?`))) return { content: [{ type: "text", text: "Declined by Shahnawaz." }] }; }
         try { const login = (cc().adminLogins || {})[a?.name || app]; return { content: [{ type: "text", text: await apps.call(app, m, p, body ? JSON.parse(body) : undefined, login) }] }; }
         catch (e) { return { content: [{ type: "text", text: `Error: ${e.message}` }] }; }
+      }),
+    tool("save_to_record_book", "Save a project into the RTL Record Book (encrypted): uploads one file (e.g. the zipped project folder with source, signing key, key passwords note, release AAB/APK, store assets) to the project's record — creating the record if it doesn't exist — and fills in its details. Replaces an older file with the same name.", {
+        project: z.string(), filePath: z.string().optional(), kind: z.string().optional(), repo: z.string().optional(), webUrl: z.string().optional(), backendUrl: z.string().optional(), packageId: z.string().optional(), summary: z.string().optional() },
+      async (a) => {
+        let meta = null;
+        if (a.filePath) {
+          const fp = path.isAbsolute(a.filePath) ? a.filePath : path.join(dir, a.filePath);
+          if (!fs.existsSync(fp)) return { content: [{ type: "text", text: `No file at ${fp}.` }] };
+          if (fs.statSync(fp).size > 1.9e9) return { content: [{ type: "text", text: "File is over 1.9 GB — leave out node_modules / build folders and zip again." }] };
+          meta = await uploadFile(new File([fs.readFileSync(fp)], path.basename(fp)));
+        }
+        await mutate((b) => {
+          const n = a.project.toLowerCase();
+          let r = (b.records ||= []).find((x) => x.name.toLowerCase() === n);
+          if (!r) { r = { ...blankRecord(), name: a.project, kind: a.kind || "Web app", status: "Draft" }; b.records.push(r); }
+          if (a.kind) r.kind = a.kind; if (a.summary) r.summary = a.summary;
+          if (a.repo) r.repo = { ...r.repo, url: a.repo, visibility: "Private" };
+          if (a.webUrl) r.frontend = { ...r.frontend, url: a.webUrl };
+          if (a.backendUrl) r.backend = { ...r.backend, has: true, url: a.backendUrl };
+          if (a.packageId) r.android = { ...r.android, packageId: a.packageId };
+          if (meta) r.attachments = [...(r.attachments || []).filter((f) => f.name !== meta.name), meta];
+          r.updatedAt = new Date().toISOString();
+        });
+        return { content: [{ type: "text", text: `Saved to the Record Book under "${a.project}"${meta ? ` (file ${meta.name})` : ""}.` }] };
       }),
     tool("get_project_file", "Download a file Shahnawaz uploaded to a project in the RTL Record Book (decrypted) into ./inputs, or into saveTo (an absolute folder on this PC, e.g. D:\\RTL-Apps\\Spendly). Use the file id from find_project.", { fileId: z.string(), saveTo: z.string().optional() },
       async ({ fileId, saveTo }) => {
