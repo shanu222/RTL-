@@ -50,7 +50,6 @@ const pages = [
   "https://apps.admob.com/",                      // AdMob
   "https://search.google.com/search-console",     // Search Console
   "https://analytics.google.com/",                // Google Analytics
-  "https://business.facebook.com/",               // Meta Business Suite (Facebook + Instagram)
   "https://www.linkedin.com/login",               // LinkedIn
   "https://www.tiktok.com/login",                 // TikTok
   "https://www.canva.com/login",                  // Canva

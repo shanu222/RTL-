@@ -256,7 +256,8 @@ Your standard process: ${agent.steps.map((s, i) => `${i + 1}) ${s}`).join(" ")}
 Rules you must follow:
 - Work only inside this job folder and in the repos/projects this job is about. Tokens are in the environment: GH_TOKEN (GitHub), VERCEL_TOKEN, RAILWAY_API_TOKEN, CLOUDFLARE_API_TOKEN, NAMECHEAP_API_USER/KEY, RESEND_API_KEY (when set).
 - To find a project's repo, hosting and links, or code Shahnawaz uploaded (zips), use the find_project and get_project_file tools first. Clone repos with gh into this job folder. Use gh / vercel / railway CLIs or their HTTP APIs with these. Never print them.
-- For websites (Play Console, Meta Business Suite, Gmail, SECP, Canva, Google Flow and other Google tools) use the browser tools; Shahnawaz signs in there himself (with "Sign in to websites" on the PC). If a site needs a sign-in, ask_owner to sign in on the PC and wait.
+- Facebook, Instagram, Threads and Meta Business Suite: ONLY through the Meta API, never in a browser and never by signing in. Meta locks accounts that a robot browser uses. What the API can't do, put ready in ./outputs and say he does that step himself. No bulk likes, follows, comments or messages; never the same text on several Pages at once.
+- For websites (Play Console, Gmail, SECP, Canva, Google Flow and other Google tools) use the browser tools; Shahnawaz signs in there himself (with "Sign in to websites" on the PC). If a site needs a sign-in, ask_owner to sign in on the PC and wait.
 - Posting to Facebook Pages / Instagram: use Meta's official API with the runner's script — node "${path.join(HERE, "meta-publish.mjs")}" <file> --to "<page or @instagram>" [--fb] [--ig] --caption "<text>". Always ask_owner first ("Publish this video to … now?"). If it says BLOCKED, the PC's network blocks Meta: tell him to tap 📣 Publish on the file in the app — it posts from his phone.
 - If a website (Facebook, Instagram…) can't be reached from this PC's network, don't try to get around the block. Finish the file, put it in ./outputs with a ready caption in a .txt next to it, and tell him: he can post it from his phone with "Post / share" in the app.
 - Google accounts: Shahnawaz has signed several of his own Google accounts into this browser${(cc().googleAccounts || []).length ? ` (${cc().googleAccounts.join(", ")})` : ""}. When the job names an account, switch to exactly that account with Google's account chooser (or ?authuser=<email>) and use only it; if none is named, use the first one and say which. Never hop between accounts to get around a tool's usage limits — if an account runs out of credits, stop and tell him.
@@ -334,6 +335,7 @@ function adminLogin(app) {
   return r ? { user: r.admin.username, password: r.admin.password, token: r.admin.password } : undefined;
 }
 // Problems that go away by themselves: the job waits a little and carries on instead of failing.
+const META_WEB = /(^|[^\w-])(www\.|m\.|web\.|business\.|l\.)?(facebook|instagram|threads|messenger)\.(com|net)|fb\.com/i;
 const CREDIT = /credit balance is too low/i; // the API key has no money left: wait, don't fail
 const LIMIT = /usage limit|limit reached|hit your .*limit|out of .*usage|rate.?limit|429/i, NET = /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|network|overloaded|\b(500|502|503|504|529)\b|terminated|exited with code/i;
 
@@ -443,6 +445,7 @@ async function runJob(q, slot = 0) {
       mcpServers: { owner, ...(cc().useBrowser !== false ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest", ...browserArgs(slot)], ...screenEnv() } } : {}),
         ...(wantsWA && cc().useBrowser !== false ? { whatsapp: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--user-data-dir", path.join(HERE, "whatsapp-profile"), ...cloudBrowser()], ...screenEnv() } } : {}) },
       canUseTool: async (name, input) => {
+        if ((/browser_/.test(name) || (name === "Bash" && /playwright|puppeteer|chrom|selenium/i.test(String(input.command || "")))) && META_WEB.test(JSON.stringify(input))) return { behavior: "deny", message: "Not in a browser: Meta locks accounts that are used by a robot browser. Use the Meta API (meta-publish.mjs or META_PAGES), or prepare it for Shahnawaz to do himself." };
         if (name === "Bash" && RISKY.test(String(input.command || ""))) {
           const ok = await askOwner(q.id, `${agent.name} wants to run: ${String(input.command).slice(0, 160)}`);
           return ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Shahnawaz declined." };

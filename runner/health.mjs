@@ -12,7 +12,6 @@ const SITES = [
   ["play", "https://play.google.com/console/"],
   ["firebase", "https://console.firebase.google.com/"],
   ["admob", "https://admob.google.com/v2/home"],
-  ["meta", "https://business.facebook.com/latest/home"],
   ["canva", "https://www.canva.com/"],
   ["linkedin", "https://www.linkedin.com/feed/"],
   ["secp", "https://eservices.secp.gov.pk/eServices/"],

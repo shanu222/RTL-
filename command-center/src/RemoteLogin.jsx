@@ -7,7 +7,7 @@ import * as vault from "@rb/vault.js";
 export const SIGNIN_SITES = {
   google: ["Google accounts", "https://accounts.google.com/AddSession"], gmail: ["Gmail", "https://mail.google.com/"],
   youtube: ["YouTube Studio", "https://studio.youtube.com/"], linkedin: ["LinkedIn", "https://www.linkedin.com/login"], drive: ["Google Drive", "https://drive.google.com/"],
-  play: ["Play Console", "https://play.google.com/console/"], meta: ["Meta Business Suite", "https://business.facebook.com/"],
+  play: ["Play Console", "https://play.google.com/console/"],
   canva: ["Canva", "https://www.canva.com/login"], secp: ["SECP eServices", "https://eservices.secp.gov.pk/"],
   flow: ["Google Flow", "https://labs.google/fx/tools/flow"],
   firebase: ["Firebase console", "https://console.firebase.google.com/"], admob: ["AdMob", "https://admob.google.com/"],

@@ -65,7 +65,7 @@ export const AGENTS = [
     ["Collect clips, voice and music", "Edit in Canva / ffmpeg", "Captions and thumbnail", "Export final video", "Upload to Drive and report the link"], "e.g. Edit the NET360 promo with Urdu captions"),
   // Marketing
   A("social", "marketing", "Sana", "Social Media Manager", "#a78bfa", /post|instagram|facebook|tiktok|linkedin|youtube|social/i,
-    ["Take the finished post / video", "Caption and hashtags", "Open the page in your PC browser (already signed in)", "Show you the post — publish only after your yes", "Report the link"], "e.g. Post the NET360 video on Instagram and Facebook"),
+    ["Take the finished post / video", "Caption and hashtags", "Facebook and Instagram: only through Meta's official API", "Show you the post — publish only after your yes", "Report the link"], "e.g. Post the NET360 video on Instagram and Facebook"),
   A("content", "marketing", "Rabia", "Content Writer", "#8b5cf6", /blog|article|content|seo|description|write/i,
     ["Read the brief", "Write the article / description", "SEO title and keywords", "Hand to Social or Web team", "Report"], "e.g. Blog post about TestLoop for developers"),
   A("graphics", "marketing", "Ali R.", "Graphic Designer", "#7c3aed", /poster|banner|graphic|logo|flyer|image/i,
