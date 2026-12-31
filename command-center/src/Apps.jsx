@@ -15,14 +15,14 @@ export function AppsCard({ cc, setCC, notify, queue }) {
       const ok = await setCC((c) => ({ customAgents: [...(c.customAgents || []), { id: nid, name: `${app} Manager`, role: `${app} Admin & App Manager`, keywords: `${app} admin` }], appOwners: { ...(c.appOwners || {}), [app]: nid } }));
       if (ok) notify(`${app} Manager added to the team.`); return;
     }
-    if (await setCC((c) => ({ appOwners: { ...(c.appOwners || {}), [app]: id || undefined } }))) notify("Saved.");
+    if (await setCC((c) => ({ appOwners: { ...(c.appOwners || {}), [app]: id || "" } }))) notify("Saved.");
   };
   return (
     <section className="card">
       <h3>Apps & admin panels</h3>
       <p className="muted small">Project files come from the Record Book (the PC only as a fallback). The team changes each app's data through its admin API (no logging in to admin pages), builds signed AAB/APK from the real project with its own key, and publishes to Play only after your yes.</p>
       <button className="primary sm" disabled={scanning} onClick={() => setCC({ appScanRequest: new Date().toISOString() }).then((ok) => ok && notify("Reading the list from the Record Book: a few seconds."))}>{scanning ? "Reading your apps…" : list.length ? "Update the list" : "Make the list"}</button>
-      {!list.length && <p className="muted small">No apps yet. The list comes straight from the Record Book in seconds. Getting each app ready (project folder, key, admin API) runs in the background, one app at a time.</p>}
+      {!list.length && <p className="muted small">No apps yet. The runner makes the list by itself and gives every app its own manager, whom you can change here. It comes straight from the Record Book in seconds. Getting each app ready (project folder, key, admin API) runs in the background, one app at a time.</p>}
       {list.map((a) => <AppRow key={a.name} a={a} owner={owners[a.name]} login={logins[a.name]} team={team} assign={assign} setCC={setCC} notify={notify} queue={queue} />)}
     </section>
   );

@@ -189,3 +189,22 @@ export function checkScope(agent, text, custom = []) {
   if (agent.lead && (!other || other.dept === agent.dept)) return { ok: true };
   return other ? { other } : { none: true };
 }
+
+// Every app gets its own manager by itself (from the app's name), so nobody has to be chosen by hand. The owner can
+// change it at any time; "nobody" is remembered too ("" in appOwners).
+const MANAGERS = "Adnan Bushra Cyra Dawood Erum Faraz Ghazala Hammad Insha Jawad Komal Luqman Maria Nabeel Osama Pervaiz Qandeel Rida Salman Tania Umair Vania Wajid Yasir Zoha Aqib Beenish Fawad Hareem Irfan Javeria Khizar Laraib Mubeen Nimra Obaid Parisa Raza Sidra Taimoor Urooj Waqar Yumna Zeeshan Anum Babar Farah Moiz Saba Tahir".split(" ");
+export function assignManagers(cc, appNames) {
+  const owners = { ...(cc.appOwners || {}) }, custom = [...(cc.customAgents || [])], taken = new Set([...AGENTS, ...custom].map((a) => a.name)); let added = 0;
+  for (const app of appNames) {
+    if (app in owners) continue;
+    const id = `app-${app.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || added}`;
+    if (!custom.some((c) => c.id === id)) {
+      const name = MANAGERS.find((n) => !taken.has(n)) || `${app} Manager`; taken.add(name);
+      custom.push({ id, name, role: `${app} Manager`, keywords: app.length > 4 ? app : `${app} app`, color: "#7dd3fc",
+        can: `manage ${app}: its admin panel and data through the code, uploads, updates, costs, reviews and reports`,
+        steps: [`Look up ${app} (apps_list, find_project)`, "Read or change its data through the admin API, uploads included", "For code, a Play build or a post, follow that specialist's rules and do it", "Check it in the web and the Android app", "Report"] });
+    }
+    owners[app] = id; added++;
+  }
+  return added ? { appOwners: owners, customAgents: custom } : null;
+}

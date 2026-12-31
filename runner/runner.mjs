@@ -64,7 +64,7 @@ const vault = await import("./rb/vault.js");
 const { api: rbApi } = await import("./rb/api.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
 const { blankRecord } = await import("./rb/schema.js");
-const { agentOfJob, teamWith } = await import("./rb/team.js");
+const { agentOfJob, teamWith, assignManagers } = await import("./rb/team.js");
 const { SCHEDULES, BACKGROUND, scheduleOf, deskById, expenseTotals, costTotals, money } = await import("./rb/desks.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
@@ -923,7 +923,7 @@ async function watch() {
     if (mail.accounts().length && (mr || Date.now() - lastMail > Math.max(2, Number(c.mailEvery || 5)) * 60000)) { lastMail = Date.now(); await mail.poll().catch((e) => log("⚠ mail:", e.message)); if (mr) await mutate((b) => { b.settings.commandCenter.mailDone = new Date().toISOString(); }); }
     const gr = c.guardRequest && c.guardRequest > (c.guard?.at || "");
     if (gr || (c.guardOff !== true && Date.now() - lastGuard > 30 * 60000)) { lastGuard = Date.now(); guardNow().catch((e) => log("⚠ security check:", e.message)); }
-    if (c.appScanRequest && c.appScanRequest > (c.appScanDone || "")) await quickScan();
+    if ((c.appScanRequest && c.appScanRequest > (c.appScanDone || "")) || !c.appScanDone || Date.now() - Date.parse(c.appScanDone) > 86400000 || (c.apps || []).some((a) => !(a.name in (c.appOwners || {})))) await quickScan(); // by itself: at first start, once a day, and for new apps
     if (c.cloneRequest && !c.cloneRequest.done) await makeClone(c.cloneRequest);
     const h = new Date().getHours(), d = today(), runs = c.scheduleRuns || {};
     for (const s of SCHEDULES) {
@@ -957,7 +957,7 @@ async function quickScan() {
     const zip = (r.attachments || []).find((f) => /\.(zip|rar|7z)$/i.test(f.name)), old = [...keep.values()].find((a) => (playApp && a.package === r.android.packageId) || a.name.toLowerCase() === r.name.toLowerCase());
     apps.update(old?.name || r.name, { kind: playApp ? "play" : "web", package: r.android?.packageId || old?.package || "", liveVersion: playTools.liveVersion(r.sync?.play) || old?.liveVersion || "", webUrl: r.frontend?.url || old?.webUrl || "", adminUrl: r.admin?.url || old?.adminUrl || "", bookFile: zip ? zip.name : "", adminSaved: !!(r.admin?.username && r.admin?.password), repo: r.repo?.url || old?.repo || "" }); n++;
   }
-  await mutate((b) => { b.settings.commandCenter.apps = apps.summary(); b.settings.commandCenter.appScanDone = new Date().toISOString(); });
+  await mutate((b) => { b.settings.commandCenter.apps = apps.summary(); b.settings.commandCenter.appScanDone = new Date().toISOString(); const m = assignManagers(b.settings.commandCenter, apps.summary().map((a) => a.name)); if (m) Object.assign(b.settings.commandCenter, m); });
   log(`📱 Apps list ready: ${n} apps and websites from the Record Book.`);
 }
 async function makeClone(req) {
