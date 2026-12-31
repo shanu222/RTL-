@@ -48,7 +48,7 @@ export function InboxesCard({ cc, setCC, notify }) {
 export function WhatsAppCard({ cc, setCC, signIn }) {
   return <section className="card"><h3>WhatsApp {cc.accessDone?.whatsapp && <span className="pill run">✓ linked</span>}</h3>
     <p className="small">Tayyab sends messages and files from your own WhatsApp, through WhatsApp Web on the runner PC. It isn't an official WhatsApp service: a few personal messages are fine; many messages in a row can get a number blocked.</p>
-    <ol className="small how"><li>Open this page on another screen (a computer), because the phone has to scan the code.</li><li>Tap "Show the code".</li><li>On your phone: WhatsApp → Linked devices → Link a device, and scan it.</li><li>When your chats appear, tap Done.</li></ol>
+    <ol className="small how"><li>Open this page on another screen (a computer), because the phone has to scan the code.</li><li>Tap "Show the code".</li><li>On your phone: WhatsApp → Linked devices → Link a device, and scan it.</li><li>Only the phone with you? On the opened page tap "Log in with phone number", type your number, then enter the 8-letter code in WhatsApp → Linked devices → Link with phone number.</li><li>When your chats appear, tap Done.</li></ol>
     <div className="actions"><button className="primary sm" onClick={() => signIn(["WhatsApp", "https://web.whatsapp.com/", "whatsapp"])}>Show the code</button>
       <button className="ghost sm" onClick={() => setCC((c) => ({ accessDone: { ...(c.accessDone || {}), whatsapp: !c.accessDone?.whatsapp } }))}>{cc.accessDone?.whatsapp ? "Undo" : "Done, it is linked"}</button></div></section>;
 }

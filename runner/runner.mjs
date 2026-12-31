@@ -32,6 +32,11 @@ const ask = (q, hidden = false) => new Promise((resolve) => {
   lines.length ? done(lines.shift()) : waiters.push(done);
 });
 const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
+// On the cloud server: Playwright's own Chromium in a normal window on the virtual screen (Chrome isn't installed there).
+let chromePath = "";
+const cloudBrowser = () => (IS_CLOUD ? ["--no-sandbox", ...(chromePath ? ["--executable-path", chromePath] : ["--browser", "chromium"]), ...(process.env.DISPLAY ? [] : ["--headless"])] : []);
+const screenEnv = () => (IS_CLOUD && process.env.DISPLAY ? { env: { ...process.env, DISPLAY: process.env.DISPLAY } } : {});
+if (IS_CLOUD) { const s = await import("./screen.mjs"); await s.ensureScreen(log); try { chromePath = await s.chromiumPath(log); } catch (e) { log("⚠ team browser:", e.message.slice(0, 120)); } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 cfg.server ||= "https://rtl-production.up.railway.app";
@@ -431,8 +436,8 @@ async function runJob(q, slot = 0) {
       systemPrompt: { type: "preset", preset: "claude_code", append: `RTL team member: ${agent.role}. Inputs (if any) are in ./inputs.` },
       permissionMode: "acceptEdits",
       env: ce.env,
-      mcpServers: { owner, ...(cc().useBrowser !== false ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest", ...browserArgs(slot)] } } : {}),
-        ...(wantsWA && cc().useBrowser !== false ? { whatsapp: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--user-data-dir", path.join(HERE, "whatsapp-profile"), ...(IS_CLOUD ? ["--headless", "--no-sandbox"] : [])] } } : {}) },
+      mcpServers: { owner, ...(cc().useBrowser !== false ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest", ...browserArgs(slot)], ...screenEnv() } } : {}),
+        ...(wantsWA && cc().useBrowser !== false ? { whatsapp: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--user-data-dir", path.join(HERE, "whatsapp-profile"), ...cloudBrowser()], ...screenEnv() } } : {}) },
       canUseTool: async (name, input) => {
         if (name === "Bash" && RISKY.test(String(input.command || ""))) {
           const ok = await askOwner(q.id, `${agent.name} wants to run: ${String(input.command).slice(0, 160)}`);
@@ -727,7 +732,8 @@ async function handleLogin(msg) {
       await login?.end();
       if (healthRunning) await sendPhone({ type: "login-status", sid: msg.sid, text: "Your PC is finishing a connection check — about a minute…" }).catch(() => {});
       for (let i = 0; i < 120 && healthRunning && !wa; i++) await sleep(1000); // let a running connection check finish first
-      await sendPhone({ type: "login-status", sid: msg.sid, text: "Opening the page in the team browser on your PC…" }).catch(() => {});
+      await sendPhone({ type: "login-status", sid: msg.sid, text: IS_CLOUD ? "Opening the page on the cloud server…" : "Opening the page in the team browser on your PC…" }).catch(() => {});
+      if (IS_CLOUD) await (await import("./screen.mjs")).ensureScreen(log);
       const { startLogin } = await import("./login.mjs");
       const sid = msg.sid;
       login = await startLogin({ wide: wa, profileDir: path.join(HERE, wa ? "whatsapp-profile" : "browser-profile"), url: msg.url, log, send: (o) => sendPhone({ ...o, sid }) });
@@ -831,7 +837,7 @@ let healthDone = false;
 // (copied from the last connection check). A job that continues a colleague's job waits until that one is done.
 const SESSIONS_FILE = path.join(HERE, "sessions.local.json");
 function browserArgs(slot) {
-  const extra = IS_CLOUD ? ["--headless", "--no-sandbox"] : [];
+  const extra = cloudBrowser();
   if (slot === 0) return ["--user-data-dir", path.join(HERE, "browser-profile"), ...extra];
   return [...(fs.existsSync(SESSIONS_FILE) ? ["--isolated", "--storage-state", SESSIONS_FILE] : ["--isolated"]), ...extra];
 }

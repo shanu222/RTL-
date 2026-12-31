@@ -11,13 +11,13 @@ export async function startLogin({ profileDir, url, send, log, wide }) {
   for (let i = 0; i < 4 && !ctx; i++) {
     try { ctx = await chromium.launchPersistentContext(profileDir, { ...opts, channel: "chrome" }); }
     catch (e) {
-      if (/already in use|ProcessSingleton|lock/i.test(e.message)) { if (i === 3) throw new Error("The team browser is busy (a job or the sign-in window is open). Close it and try again."); await new Promise((r) => setTimeout(r, 4000)); continue; }
+      if (/already in use|ProcessSingleton|SingletonLock/i.test(e.message)) { if (i === 3) throw new Error("The team browser is busy (a job or the sign-in window is open). Close it and try again."); await new Promise((r) => setTimeout(r, 4000)); continue; }
       ctx = await chromium.launchPersistentContext(profileDir, opts);
     }
   }
   const page = ctx.pages()[0] || await ctx.newPage();
   ctx.on("page", (p) => { current = p; }); // pop-ups (Google sign-in windows) become the streamed page
-  let current = page, alive = true, last = Date.now(), lastShot = "";
+  let current = page, alive = true, last = Date.now(), lastShot = "", bad = 0;
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
   log?.(`🔑 Phone sign-in opened: ${url}`);
 
@@ -28,7 +28,8 @@ export async function startLogin({ profileDir, url, send, log, wide }) {
         const buf = await current.screenshot({ type: "jpeg", quality: 55, timeout: 8000 });
         const img = buf.toString("base64");
         if (img !== lastShot) { lastShot = img; await send({ type: "login-frame", img, url: current.url(), w: W, h: H }); }
-      } catch {}
+        bad = 0;
+      } catch (e) { if (++bad === 6) { log?.(`   the page can't be shown: ${e.message.split("\n")[0]}`); await send({ type: "login-error", error: "The page opened but can't be shown. Close this and try again in a minute." }).catch(() => {}); } }
       if (Date.now() - last > 5 * 60000) { log?.("🔑 Phone sign-in closed (idle)."); await end(); break; }
       await new Promise((r) => setTimeout(r, 900));
     }
