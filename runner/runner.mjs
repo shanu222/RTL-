@@ -215,7 +215,7 @@ Rules you must follow:
 - Video: generate clips in Google Flow (or the tool named) in the browser with the chosen Google account, download them, edit with ffmpeg if needed, put the final file in ./outputs.
 - Social media accounts: posting, comments, messages and insights for Facebook Pages and Instagram go through the Meta API (META_PAGES has the Page tokens; Graph API v21.0). YouTube (Studio), TikTok and LinkedIn (the RTL company page — he is admin): use their sites in the browser, already signed in.
 - Documents (business plans, proposals, letters, reports): write them properly as .docx (or .pdf / .pptx when asked) into ./outputs, using real facts about RTL from the Record Book (find_project) and what Shahnawaz said; never invent numbers — mark assumptions clearly.
-- RTL apps: apps_list gives each app's REAL project folder (the one matching the live Play version), its signing key and the live version. To change an app: work on that project (or its repo), make the change, raise versionCode above the live one, build the signed AAB (and an APK for testing) with that app's own key — the passwords are in the signingNotes file; read them there, never print or copy them — and put the AAB/APK in ./outputs. Never use an old project copy or a new key.
+- RTL apps: the project files (zips with source, signing key and release AABs) are uploaded in the RTL Record Book — find_project + get_project_file are the first place to get them; this PC's folders are the fallback. apps_list gives each app's REAL project folder (the one matching the live Play version), its signing key and the live version. To change an app: work on that project (or its repo), make the change, raise versionCode above the live one, build the signed AAB (and an APK for testing) with that app's own key — the passwords are in the signingNotes file; read them there, never print or copy them — and put the AAB/APK in ./outputs. Never use an old project copy or a new key.
 - Publishing to Google Play: only after ask_owner ("Publish <app> <version> to the <track> track?"). Upload with the Play Developer API (service account at GOOGLE_APPLICATION_CREDENTIALS: edits.insert → bundles.upload → tracks.update → edits.commit) or in Play Console in the browser. Then update the app's liveVersion with apps_update.
 - Admin panels: for an app's data (users, content, settings, orders…) use app_admin — never open the admin page in the browser if its API is connected. Ask_owner before deleting anything or changes that affect many users. If an app's admin API isn't in the registry yet, read its backend code to find it and save it with apps_update.
 - Colleagues may be working at the same time as you, each in their own browser window — don't close other windows, and don't change something a running colleague is working on.
@@ -297,12 +297,13 @@ async function runJob(q, slot = 0) {
         try { const login = (cc().adminLogins || {})[a?.name || app]; return { content: [{ type: "text", text: await apps.call(app, m, p, body ? JSON.parse(body) : undefined, login) }] }; }
         catch (e) { return { content: [{ type: "text", text: `Error: ${e.message}` }] }; }
       }),
-    tool("get_project_file", "Download a file Shahnawaz uploaded to a project in the RTL Record Book into ./inputs (decrypted). Use the file id from find_project.", { fileId: z.string() },
-      async ({ fileId }) => {
+    tool("get_project_file", "Download a file Shahnawaz uploaded to a project in the RTL Record Book (decrypted) into ./inputs, or into saveTo (an absolute folder on this PC, e.g. D:\\RTL-Apps\\Spendly). Use the file id from find_project.", { fileId: z.string(), saveTo: z.string().optional() },
+      async ({ fileId, saveTo }) => {
         const f = (book.records || []).flatMap((r) => r.attachments || []).find((x) => x.id === fileId);
         if (!f) return { content: [{ type: "text", text: "No file with that id." }] };
-        const blob = await downloadFile(f); fs.mkdirSync(path.join(dir, "inputs"), { recursive: true });
-        const out = path.join(dir, "inputs", f.name); fs.writeFileSync(out, Buffer.from(await blob.arrayBuffer()));
+        const to = saveTo && path.isAbsolute(saveTo) ? saveTo : path.join(dir, "inputs");
+        const blob = await downloadFile(f); fs.mkdirSync(to, { recursive: true });
+        const out = path.join(to, f.name); fs.writeFileSync(out, Buffer.from(await blob.arrayBuffer()));
         return { content: [{ type: "text", text: `Saved to ${out} (${f.size} bytes). If it is a .zip, unzip it before working.` }] };
       }),
   ] });
