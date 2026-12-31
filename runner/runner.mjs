@@ -70,7 +70,7 @@ const { api: rbApi } = await import("./rb/api.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
 const { blankRecord } = await import("./rb/schema.js");
 const { agentOfJob, teamWith, assignManagers } = await import("./rb/team.js");
-const { SCHEDULES, BACKGROUND, scheduleOf, deskById, expenseTotals, costTotals, money } = await import("./rb/desks.js");
+const { SCHEDULES, BACKGROUND, inboxPerson, scheduleOf, deskById, expenseTotals, costTotals, money } = await import("./rb/desks.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
 // so the runner can start by itself when the PC turns on and re-unlock after the 8-hour server session.
@@ -203,7 +203,7 @@ async function alertOwner({ kind, title, text = "", agent = "", jobId, mail: m, 
 const syncApps = () => mutate((b) => { b.settings.commandCenter.apps = apps.summary(); }).catch(() => {});
 syncApps();
 log(`🧠 Company memory: ${memory.where()} — a copy is kept in the Record Book, so any PC running the runner has it.`);
-const { makeMail } = await import("./mail.mjs");
+const { makeMail, googleConnect } = await import("./mail.mjs");
 const mail = makeMail({ cc, mutate, log, alert: alertOwner, ai: async (text) => { const ce = claudeEnv(); if (ce.error) throw new Error(ce.error); return oneShot(text, ce.env, "haiku", "You sort emails. Output only the JSON asked for."); } });
 const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (q) Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
 
@@ -1002,6 +1002,10 @@ Earlier reports: ${week || "none"}`, ce.env, "haiku", "You write short, kind, fa
 
 // ── Requests from the app that need an answer right away (read or send a mail, test an inbox…) ──
 const RPC = {
+  "google-connect": async (a) => { // the permission stays in the encrypted book; the answer says only which inbox
+    const g = await googleConnect({ client: cc().googleApp, code: a.code, verifier: a.verifier, redirect: a.redirect });
+    await mutate((b) => { const k = b.settings.commandCenter; k.mailAccounts ||= []; const old = k.mailAccounts.find((x) => x.address === g.address); if (old) { old.refresh = g.refresh; delete old.password; } else { const x = { id: crypto.randomUUID(), kind: "gmail", ...g }, p = inboxPerson(k, x); k.customAgents = p.customAgents; k.mailAccounts.push({ ...x, agentId: p.agentId }); } k.mailRequest = new Date().toISOString(); });
+    log(`📬 ${g.address} connected with Google.`); return { address: g.address }; },
   "admin-info": async (a) => { const x = apps.find(a.app); if (!x) throw new Error("This app isn't in the list yet."); return { name: x.name, ok: x.adminOk ?? null, error: x.adminError || "", resources: apps.resources(x.name) }; },
   "admin-check": async (a) => { const r = await apps.check(a.app, adminLogin(a.app)); await syncApps(); return r; },
   "admin-call": async (a) => { const m = String(a.method || "GET").toUpperCase(); if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(m)) throw new Error("Not allowed."); const t = await apps.call(a.app, m, a.path, a.body, adminLogin(a.app), 110000); if (m !== "GET") log(`🛠 ${a.app}: ${m} ${a.path} (from the app) → ${t.slice(0, 3)}`); return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; },

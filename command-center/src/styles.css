@@ -466,3 +466,4 @@ p.card { margin: 0 0 12px; max-width: none; } .top .actions { flex-wrap: nowrap;
 @media (max-width: 420px) { .top .brand b { font-size: 14px; } .top .actions .ghost.sm { padding-left: 9px; padding-right: 9px; } }
 .form label.chk, label.chk { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; text-align: left; } label.chk input, .row label input[type=checkbox] { flex: none; margin: 0; width: 20px; }
 .cut { overflow-wrap: anywhere; max-width: 60%; text-align: right; font-size: 13px; } button.item-head.card { width: 100%; margin-bottom: 10px; }
+.totp { font: 600 24px/1.2 ui-monospace, monospace; letter-spacing: 1px; background: none; border: 0; color: inherit; min-height: 44px; } .totp-left { min-width: 32px; text-align: right; } .gconnect { margin: 10px 0 14px; } .cut-all { overflow-wrap: anywhere; }

@@ -12,7 +12,26 @@ export const serversFor = (a) => {
 };
 const pass = (a) => (serversFor(a).gmail ? String(a.password).replace(/\s+/g, "") : a.password); // Google shows app passwords with spaces
 const clean = (s, n) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
+// Accounts connected with "Connect with Google": a short-lived key is fetched from Google when needed.
+const TOKEN = "https://oauth2.googleapis.com/token", live = new Map();
+async function gtoken(body, f = fetch) { const r = await f(TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) }), j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error_description || j.error || `Google answered ${r.status}`); e.google = j.error; throw e; } return j; }
+export async function googleConnect({ client, code, verifier, redirect }, f) {
+  if (!client?.id || !client?.secret) throw new Error("Google's connection file isn't added yet.");
+  const j = await gtoken({ grant_type: "authorization_code", client_id: client.id, client_secret: client.secret, code, code_verifier: verifier, redirect_uri: redirect }, f);
+  if (!j.refresh_token) throw new Error("Google gave no lasting permission. Try again.");
+  if (!/mail\.google\.com/.test(j.scope || "")) throw new Error("The Gmail box wasn't ticked on Google's page. Try again and tick it.");
+  const id = JSON.parse(Buffer.from(j.id_token.split(".")[1], "base64url").toString()); // straight from Google over TLS
+  return { address: String(id.email).toLowerCase(), refresh: j.refresh_token };
+}
+async function authFor(a, client, f) {
+  if (!a.refresh) return { user: a.address, pass: pass(a) };
+  let t = live.get(a.id); if (!t || t.key !== a.refresh || t.until < Date.now()) { const j = await gtoken({ grant_type: "refresh_token", client_id: client?.id, client_secret: client?.secret, refresh_token: a.refresh }, f); t = { key: a.refresh, token: j.access_token, until: Date.now() + (j.expires_in - 120) * 1000 }; live.set(a.id, t); }
+  return { user: a.address, accessToken: t.token };
+}
+const smtpAuth = (x) => (x.accessToken ? { type: "OAuth2", ...x } : x);
 export const mailError = (e, a) => {
+  if (e.google === "invalid_grant") return "Google ended the permission. Tap Connect with Google again for this account.";
+  if (e.google) return clean(`Google: ${e.message}`, 160);
   const m = `${e.responseText || ""} ${e.message || e}`;
   if (/AUTHENTICATIONFAILED|Invalid credentials|auth|535|Username and Password|application-specific/i.test(m)) return serversFor(a).gmail ? "Password not accepted. Gmail needs an app password (Google Account → Security → 2-Step Verification → App passwords), not the normal password." : "Password not accepted. Use the mailbox password or an application password, and turn on IMAP and SMTP under “Connect third-party apps” in Private Email settings.";
   if (/ENOTFOUND|ECONN|ETIMEDOUT|timeout|EHOSTUNREACH/i.test(m)) return "Can't reach the mail server from this PC's network.";
@@ -20,12 +39,12 @@ export const mailError = (e, a) => {
 };
 
 export function makeMail({ cc, mutate, log, ai, alert, make = null }) {
-  const accounts = () => (cc().mailAccounts || []).filter((a) => a.address && a.password && a.enabled !== false);
+  const accounts = () => (cc().mailAccounts || []).filter((a) => a.address && (a.password || a.refresh) && a.enabled !== false);
   const find = (key) => { const k = String(key || "").toLowerCase(), l = accounts(); return l.find((a) => a.id === key || a.address.toLowerCase() === k) || l.find((a) => k && a.address.toLowerCase().includes(k)) || (l.length === 1 ? l[0] : null); };
   async function open(a) {
     if (make) return make(a);
     const { ImapFlow } = await import("imapflow"), s = serversFor(a);
-    const c = new ImapFlow({ host: s.imap, port: s.imapPort, secure: s.imapPort === 993, auth: { user: a.address, pass: pass(a) }, logger: false, socketTimeout: 90000, greetingTimeout: 20000, connectionTimeout: 20000 });
+    const c = new ImapFlow({ host: s.imap, port: s.imapPort, secure: s.imapPort === 993, auth: await authFor(a, cc().googleApp), logger: false, socketTimeout: 90000, greetingTimeout: 20000, connectionTimeout: 20000 });
     c.on("error", () => {});
     await c.connect(); return c;
   }
@@ -139,7 +158,7 @@ ${JSON.stringify(part.map((m, n) => ({ n, from: `${m.from} <${m.addr}>`, subject
     if (!list.length || !list.every((x) => /@[\w-]+\.[\w.-]+>?$/.test(x))) throw new Error("Write a full email address.");
     const msg = { from: a.name ? { name: a.name, address: a.address } : a.address, to: list, cc: copy || undefined, subject: subject || "(no subject)", text: text || "", attachments: files.map((f) => ({ filename: f.name, path: f.path, content: f.content })) };
     if (reply?.messageId) { msg.inReplyTo = reply.messageId; msg.references = [...(reply.refs || []), reply.messageId]; }
-    const t = make?.smtp ? make.smtp(a) : nodemailer.createTransport({ host: s.smtp, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: a.address, pass: pass(a) }, connectionTimeout: 20000 });
+    const t = make?.smtp ? make.smtp(a) : nodemailer.createTransport({ host: s.smtp, port: s.smtpPort, secure: s.smtpPort === 465, auth: smtpAuth(await authFor(a, cc().googleApp)), connectionTimeout: 20000 });
     const info = await t.sendMail(msg);
     if (!s.gmail && !make) await using(a, async (c) => { // Gmail keeps a copy itself; other servers need it
       const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true }).sendMail({ ...msg, messageId: info.messageId })).message, box = (await c.list()).find((x) => x.specialUse === "\\Sent")?.path || "Sent";
@@ -150,7 +169,7 @@ ${JSON.stringify(part.map((m, n) => ({ n, from: `${m.from} <${m.addr}>`, subject
   }
   async function test(a) {
     try { await using(a, async (c) => { const l = await c.getMailboxLock("INBOX"); l.release(); }); } catch (e) { return { ok: false, error: mailError(e, a) }; }
-    try { const s = serversFor(a), { default: nm } = await import("nodemailer"); if (!make) await nm.createTransport({ host: s.smtp, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: a.address, pass: pass(a) }, connectionTimeout: 20000 }).verify(); }
+    try { const s = serversFor(a), { default: nm } = await import("nodemailer"); if (!make) await nm.createTransport({ host: s.smtp, port: s.smtpPort, secure: s.smtpPort === 465, auth: smtpAuth(await authFor(a, cc().googleApp)), connectionTimeout: 20000 }).verify(); }
     catch (e) { return { ok: false, error: `Reading works, sending doesn't: ${mailError(e, a)}` }; }
     return { ok: true };
   }

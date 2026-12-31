@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { rpc } from "./voice.js";
 import { uploadFile } from "@rb/files.js";
+import { inboxPerson } from "./desks.js";
+import { connectGoogle, readClient, REDIRECT } from "./google.js";
 
-const PEOPLE = ["Amna", "Haris", "Iqra", "Shahzaib", "Maham", "Daniyal", "Hania", "Zubair", "Eman", "Rayyan", "Kinza", "Waleed"];
 const uid = () => globalThis.crypto.randomUUID();
 
 // Each inbox once: address + app password (Gmail) or mailbox password (company). Read and sent over the mail server.
@@ -17,11 +18,8 @@ export function InboxesCard({ cc, setCC, notify }) {
     catch (e) { if (!/didn't answer|older than/.test(e.message)) { setBusy(""); return setErr(e.message); } notify("Saved without a test: the runner isn't answering now."); }
     const company = /sustainablesolution360/.test(a.address);
     const ok = await setCC((c) => {
-      const custom = c.customAgents || [], taken = new Set(custom.map((x) => x.name)), old = (c.mailAccounts || []).find((x) => x.id === a.id);
-      const agentId = old?.agentId || (company ? "company-mail" : `mail-${a.id.slice(0, 8)}`), name = PEOPLE.find((n) => !taken.has(n)) || `Inbox ${custom.length + 1}`;
-      return { mailAccounts: [...(c.mailAccounts || []).filter((x) => x.id !== a.id), { ...a, agentId }], mailRequest: new Date().toISOString(),
-        customAgents: company || custom.some((x) => x.id === agentId) ? custom : [...custom, { id: agentId, dept: "office", mailId: a.id, name, role: `Inbox of ${a.address}`, keywords: a.address, color: "#fdba74", can: `look after ${a.address}: what came, what is urgent, replies and sending, directly without opening Gmail`,
-          steps: [`Read new mails in ${a.address} (mail_ tools)`, "Say what came from where and what is urgent", "Draft or send replies when told", "Report"] }] };
+      const old = (c.mailAccounts || []).find((x) => x.id === a.id), p = inboxPerson(c, a, old);
+      return { mailAccounts: [...(c.mailAccounts || []).filter((x) => x.id !== a.id), { ...a, agentId: p.agentId }], mailRequest: new Date().toISOString(), customAgents: p.customAgents };
     });
     setBusy(""); if (ok) { setF(null); notify("Inbox connected. The first mails show on Desks → Mail in a few minutes."); }
   };
@@ -29,9 +27,10 @@ export function InboxesCard({ cc, setCC, notify }) {
     <section className="card"><h3>Inboxes ({l.length})</h3>
       <p className="muted small">Every Gmail and the company email, read and sent directly. Each one gets its own person in the team.</p>
       {l.map((a) => <div key={a.id} className="bg-row"><div className="grow"><b>{a.address}</b><small>{cc.mail?.[a.id]?.error ? `✗ ${cc.mail[a.id].error}` : cc.mail?.[a.id]?.at ? `✓ Read ${new Date(cc.mail[a.id].at).toLocaleTimeString()}` : "Waiting for the runner"}</small></div>
-        <button className="ghost xs" onClick={() => setF({ ...a, password: "" })}>Change</button>
+        {!a.refresh && <button className="ghost xs" onClick={() => setF({ ...a, password: "" })}>Change</button>}
         <button className="ghost xs danger" onClick={() => window.confirm(`Disconnect ${a.address}? Nothing is deleted in the mailbox.`) && setCC((c) => { const m = { ...(c.mail || {}) }; delete m[a.id]; return { mailAccounts: c.mailAccounts.filter((x) => x.id !== a.id), mail: m, customAgents: (c.customAgents || []).filter((x) => x.mailId !== a.id) }; })}>Remove</button></div>)}
-      {!f ? <button className="primary sm" onClick={() => setF({ address: l.some((a) => /sustainablesolution360/.test(a.address)) ? "" : "shahnawaz@sustainablesolution360.com", password: "" })}>Add an inbox</button> :
+      <GoogleConnect cc={cc} setCC={setCC} notify={notify} />
+      {!f ? <button className="ghost sm" onClick={() => setF({ address: l.some((a) => /sustainablesolution360/.test(a.address)) ? "" : "shahnawaz@sustainablesolution360.com", password: "" })}>Add with a password instead</button> :
         <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <label>Email address<input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} inputMode="email" autoCapitalize="off" autoCorrect="off" required /></label>
           <label>{gmail ? "App password (16 letters from Google)" : "Mailbox password (or application password)"}<input type="password" autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></label>
@@ -42,6 +41,17 @@ export function InboxesCard({ cc, setCC, notify }) {
           <div className="actions"><button className="primary sm" disabled={!!busy || !f.address.includes("@") || !f.password}>{busy || "Test and save"}</button><button type="button" className="ghost sm" onClick={() => setF(null)}>Cancel</button></div>
         </form>}
     </section>);
+}
+
+// Gmail by one Allow per account. The client file is added once, for the whole company.
+function GoogleConnect({ cc, setCC, notify }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), l = cc.mailAccounts || [], left = (cc.googleAccounts || []).filter((e) => /@/.test(e) && !l.some((a) => a.address === e.toLowerCase()));
+  const go = async (hint) => { setErr(""); setBusy(true); try { const r = await connectGoogle(cc.googleApp.id, hint); notify(`${r.address} is connected.`); } catch (e) { setErr(e.message); } setBusy(false); };
+  return <div className="gconnect">{cc.googleApp ? <><p className="small">Choose the Gmail account in Google and tap Allow. No password and no app password. Google may say the app isn't verified, because it is your own private app: tap Advanced, then continue.</p>
+    <div className="actions wrap"><button className="primary sm" disabled={busy} onClick={() => go("")}>{busy ? "Waiting for Google…" : "Connect with Google"}</button>{!busy && left.map((e) => <button key={e} className="ghost xs" onClick={() => go(e.toLowerCase())}>{e}</button>)}</div></>
+    : <><p className="small">Once for all Gmail accounts: add the Google client file (JSON). After that each Gmail needs only one Allow.</p><label className="primary sm attach-btn">Add the Google file<input type="file" accept="application/json,.json" hidden onChange={async (e) => { const x = e.target.files[0]; e.target.value = ""; if (!x) return; setErr(""); try { const g = readClient(await x.text()); if (await setCC(() => ({ googleApp: g }))) notify("Added. Now connect each Gmail."); } catch (y) { setErr(y.message); } }} /></label>
+      <details className="small"><summary>Where the file comes from</summary><p>Google Cloud Console, Clients, a "Web application" client with this redirect address:</p><p className="cut-all">{REDIRECT}</p></details></>}
+    {err && <p className="error">{err}</p>}</div>;
 }
 
 // WhatsApp of the owner through WhatsApp Web on the runner PC.

@@ -1,5 +1,6 @@
 import { ringRouter } from "./ring.js";
 import { legalPage } from "./legal.js";
+import { googleRouter } from "./google.js";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -274,6 +275,7 @@ export function createApp(opts = {}) {
   if (!opts.cloudSwitch) setInterval(() => cloud.tick().catch(() => {}), 60 * 1000).unref();
   app.use("/api/relay", relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud));
   const rl = (limit) => rateLimit({ windowMs: 60 * 1000, limit, standardHeaders: "draft-7", legacyHeaders: false });
+  app.use("/api/google", googleRouter(requireAuth, rl(60)));
   app.use("/api/ring", ringRouter(requireAuth, rl(60), rl(120)));
   app.use("/api/monitor", monitorRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }), opts.fetchImpl));
 

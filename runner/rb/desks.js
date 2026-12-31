@@ -108,6 +108,14 @@ export function costTotals(list = []) {
 // every = days after which it is refreshed. Each can be switched off in Settings.
 const ADMIN_STEPS = `1) Read the backend code (find_project, GitHub repo or the Record Book zip): how the admin signs in and every admin endpoint. 2) apps_update with adminUrl and adminApi {base, auth: "login" | "token" | "none", loginPath, userField, passField, tokenField, tokenHeader, resources: [{name, list, item (with :id), save: "PUT" | "PATCH", del: true if it can delete, add, idField, itemsField, fields (for a new item), upload: {path, field, extra}}]}, so its data can be read and changed from the Command Center. Include uploads of videos, images and files. 3) admin_check: the login is taken by itself from the Record Book. Change no code and no data in these steps. 4) If admin_check fails because no login is saved for this app, note it with desk_save in section "company" (title "Admin login missing: <app>", note what the code needs) and go on.`;
 export const ADMIN_CONNECT = (a) => `Connect the admin panel of "${a}" to the Command Center, so its data can be read and changed without opening the admin page. ${ADMIN_STEPS} If the app has no admin panel, set hasAdmin false with apps_update. Report what can now be changed from the Command Center.`;
+const PEOPLE = ["Amna", "Haris", "Iqra", "Shahzaib", "Maham", "Daniyal", "Hania", "Zubair", "Eman", "Rayyan", "Kinza", "Waleed"];
+// Every inbox gets its own person in the team.
+export function inboxPerson(c, a, old) {
+  const custom = c.customAgents || [], company = /sustainablesolution360/.test(a.address), taken = new Set(custom.map((x) => x.name));
+  const agentId = old?.agentId || (company ? "company-mail" : `mail-${a.id.slice(0, 8)}`), name = PEOPLE.find((n) => !taken.has(n)) || `Inbox ${custom.length + 1}`;
+  return { agentId, customAgents: company || custom.some((x) => x.id === agentId) ? custom : [...custom, { id: agentId, dept: "office", mailId: a.id, name, role: `Inbox of ${a.address}`, keywords: a.address, color: "#fdba74", can: `look after ${a.address}: what came, what is urgent, replies and sending, directly without opening Gmail`,
+    steps: [`Read new mails in ${a.address} (mail_ tools)`, "Say what came from where and what is urgent", "Draft or send replies when told", "Report"] }] };
+}
 export const BACKGROUND = [
   { id: "admins", title: "Connect the admin panels, one app at a time", agent: "backend", every: 7, text: `Connect the admin panels of RTL's apps and websites to the Command Center, strictly one app after another, live ones first (apps_list; skip those where admin_check already works; if there is no admin panel set hasAdmin false with apps_update). For each app: ${ADMIN_STEPS} save_progress after EVERY app; about 4 apps per part. At the end list which are connected and which have no saved login.` },
   { id: "costs", title: "Company costs, per app and platform", agent: "costs", every: 14, text: COST_JOBS.collect },
