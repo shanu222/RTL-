@@ -111,7 +111,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       const id = await queue(who.id, o.job, { ...(o.continues ? { continues: o.continues } : {}), ...(st.current.files?.length ? { files: st.current.files } : {}), ...(o.slow === true ? { slow: true } : {}) });
       if (!id) { await say(urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null); return true; }
       st.current.files = []; st.current.job = id;
-      setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = o.slow === true ? `✓ ${who.name} does a part of this every day in the background.` : `✓ Job saved for ${who.name} — your PC starts it next.`;
+      setStarted((x) => [...x, `${who.name}: ${o.job}`]); st.current.note = o.slow === true ? `✓ ${who.name} does this in the background, part by part.` : `✓ Job saved for ${who.name} — your PC starts it next.`;
     }
     if (o.action === "approve" && approveJob) {
       const r = await approveJob(o.approve, o.answer);

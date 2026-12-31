@@ -426,7 +426,7 @@ async function runJob(q, slot = 0) {
   const said = [], ac = new AbortController(); controllers.set(q.id, ac);
   const wantsWA = /whats ?app|واٹس|व्हाट्स/i.test(q.text);
   const point = q.checkpoint ? `Saved progress — done: ${q.checkpoint.done}\nNext: ${q.checkpoint.next}` : q.progress ? `Last seen doing: ${q.progress}` : "";
-  const slowly = q.slow ? `\n\nThis is long background work: do only a part today (it runs once a day so his Claude usage isn't used up). Save progress often. When this part is finished, stop and report shortly. Only when EVERYTHING is finished, end the report with the words ALL DONE.` : "";
+  const slowly = q.slow ? `\n\nThis is long background work: do only a part now; the next part follows by itself. Save progress often. When this part is finished, stop and report shortly. Only when EVERYTHING is finished, end the report with the words ALL DONE.` : "";
   const carryOn = `The runner was switched off in the middle of this job. Carry on from where you were${q.slow ? " with the next part" : ""}: look at ./progress.md and the folder, do NOT repeat finished steps.\n${point}${slowly}`;
   const full = () => `${rulesFor(agent, q)}${slowly}${q.resume ? `\n\nThis job was started before and was interrupted (perhaps on another PC). Do not start from zero.\n${point || "No progress was saved; check desk_list, apps_list and the folder for what already exists."}\nFiles saved so far, if any, are in ./inputs.` : ""}`;
   const one = async (prompt, resume) => {
@@ -467,11 +467,11 @@ async function runJob(q, slot = 0) {
     if (failed && (LIMIT.test(result) || NET.test(result)) && result.length < 400) throw new Error(result);
     const outs = await uploadOutputs(dir, q, agent);
     if (AUTH_ERR.test(result) && result.length < 300) throw new Error(`auth: ${result}`);
-    if (q.slow && !/ALL DONE\W*$/.test(result.trim()) && !(result.startsWith("Stopped") && !/max_turns/.test(result))) { // today's part is finished; the rest tomorrow night
-      const t = new Date(); if (cc().slowPace === "fast") t.setHours(t.getHours() + 2); else { t.setDate(t.getDate() + 1); t.setHours(1, 0, 0, 0); }
+    if (q.slow && !/ALL DONE\W*$/.test(result.trim()) && !(result.startsWith("Stopped") && !/max_turns/.test(result))) { // this part is finished; the rest follows at the chosen pace
+      const t = new Date(), pace = cc().slowPace || "idle"; if (pace === "idle") t.setMinutes(t.getMinutes() + 5); else if (pace === "fast") t.setHours(t.getHours() + 2); else { t.setDate(t.getDate() + 1); t.setHours(1, 0, 0, 0); }
       const p = job(q.id)?.checkpoint;
-      await patchJob(q.id, { status: "Waiting for PC runner", resume: true, notBefore: t.toISOString(), parts: (q.parts || 0) + 1, costUsd: Math.round(((q.costUsd || 0) + cost) * 100) / 100, progress: `Part ${(q.parts || 0) + 1} done; carries on tomorrow. ${p?.done ? p.done.split("\n").pop() : ""}`.slice(0, 200) });
-      log(`🐢 ${agent.name}: today's part is done, the rest tomorrow`); return;
+      await patchJob(q.id, { status: "Waiting for PC runner", resume: true, notBefore: t.toISOString(), parts: (q.parts || 0) + 1, costUsd: Math.round(((q.costUsd || 0) + cost) * 100) / 100, progress: `Part ${(q.parts || 0) + 1} done; carries on ${pace === "idle" ? "when nobody else is working" : pace === "fast" ? "in 2 hours" : "tomorrow"}. ${p?.done ? p.done.split("\n").pop() : ""}`.slice(0, 200) });
+      log(`🐢 ${agent.name}: this part is done, the rest follows`); return;
     }
     const status = result.startsWith("Stopped") ? "Failed" : "Done";
     await patchJob(q.id, { status, result: result.slice(0, 1500), costUsd: Math.round(cost * 100) / 100, claudeMode: ce.mode, outputs: outs, progress: null, checkpoint: null, finishedAt: new Date().toISOString() });
@@ -939,6 +939,8 @@ async function watch() {
         if (!s.code) { const k = deskById(s.desk); x.queue = [{ id: crypto.randomUUID(), section: k.agent, agent: k.agent, title: k.tasks[s.task][0], text: k.tasks[s.task][1], auto: true, quiet: true, status: "Waiting for PC runner", createdAt: new Date().toISOString() }, ...(x.queue || [])].slice(0, 200); } });
       log(`🕗 ${s.title}`); if (s.code) await dayReport();
     }
+    // Pace "as soon as there is time": parts that were put off until tomorrow start now (not the ones waiting for Claude's limit).
+    if ((c.slowPace || "idle") === "idle") { const far = (q) => q.slow && q.parts && !/usage limit/i.test(q.progress || "") && q.notBefore && Date.parse(q.notBefore) > Date.now() + 10 * 60000; if ((c.queue || []).some(far)) await mutate((b) => { for (const q of b.settings.commandCenter.queue || []) if (far(q)) q.notBefore = new Date().toISOString(); }); }
     // Big jobs kept ready in the background: put the next one in line when it is due.
     if (!c.slowOff && !(c.queue || []).some((q) => q.bg && RUNNABLE.test(q.status) && !(q.notBefore && Date.parse(q.notBefore) > Date.now()))) {
       const done = c.bgRuns || {}, busyNow = new Set((c.queue || []).filter((q) => q.bg && RUNNABLE.test(q.status)).map((q) => q.bg));

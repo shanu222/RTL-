@@ -50,7 +50,7 @@ export default function Desks({ book, cc, setCC, queue, notify, talkTo, view, se
       <DocSearch {...p} compact />
       <div className="desk-grid">{tiles.map(([id, ic, t, s, n]) => <button key={id} className="card desk-tile" onClick={() => setView(id)}><span className="desk-ic" aria-hidden>{ic}</span><b>{t}</b><small>{s}</small>{n > 0 && <span className="jobs">{n}</span>}</button>)}</div>
       <h3 className="sec">Kept ready in the background</h3>
-      <div className="card"><p className="muted small">Long jobs run a part a day when nobody else is working, so the answers are ready when you ask.</p>
+      <div className="card"><p className="muted small">Long jobs run one after another when nobody else is working, so the answers are ready when you ask. The pace is in Settings.</p>
         {BACKGROUND.map((b) => { const q = bg.find((x) => x.bg === b.id), last = cc.bgRuns?.[b.id], off = cc.slowOff || (cc.bgOff || []).includes(b.id); return (
           <div key={b.id} className="bg-row"><div className="grow"><b>{b.title}</b><small>{off ? "Off" : q ? (q.status === "Running" ? `Working now: ${q.progress || "started"}` : q.progress || "In line") : last && Date.parse(last) > Date.now() - b.every * 86400000 ? `Ready, ${day(last)}` : b.needsMail && !(cc.mailAccounts || []).length ? "Waits for your inboxes" : "Waiting its turn"}</small></div>
             <label className="switch"><input type="checkbox" checked={!off} disabled={cc.slowOff} aria-label={`${b.title} in the background`} onChange={(e) => setCC((c) => ({ bgOff: e.target.checked ? (c.bgOff || []).filter((x) => x !== b.id) : [...(c.bgOff || []), b.id] }))} /></label></div>); })}
@@ -86,7 +86,7 @@ function DeskPage({ d, book, cc, setCC, queue, notify, talkTo, who, back }) {
   const add = (x) => setCC((c) => ({ desk: { ...(c.desk || {}), [d.id]: [{ id: uid(), at: new Date().toISOString(), status: d.statuses[0], by: "me", ...x }, ...(c.desk?.[d.id] || [])].slice(0, 400) } }));
   const list = items.filter((x) => (!f || x.status === f) && (!q || `${x.title} ${x.org} ${x.note} ${x.text}`.toLowerCase().includes(q.toLowerCase())));
   const shown = d.id === "funding" || d.id === "jobs" ? [...list].sort((x, y) => String(x.due || "9").localeCompare(String(y.due || "9"))) : list;
-  const run = async (t) => { const bg = t[2]?.slow; if (await queue(d.agent, t[1], { title: t[0], ...(bg ? { slow: true, quiet: true } : {}) })) notify(bg ? "In line: a part is done every day in the background." : `${a.name} starts on it.`); };
+  const run = async (t) => { const bg = t[2]?.slow; if (await queue(d.agent, t[1], { title: t[0], ...(bg ? { slow: true, quiet: true } : {}) })) notify(bg ? "In line: done part by part in the background." : `${a.name} starts on it.`); };
   return (
     <>
       <Back back={back} title={d.title} icon={d.icon} />
