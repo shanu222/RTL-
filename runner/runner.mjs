@@ -55,6 +55,8 @@ function rememberGoogleAccounts() {
     if (JSON.stringify(cur.googleAccounts || []) !== JSON.stringify(list)) fs.writeFileSync(CONFIG, JSON.stringify({ ...cur, googleAccounts: list }, null, 2)); } catch {}
 }
 const TAKEOVER = process.argv.includes("--takeover");
+// Cloud runner (Google Cloud server): only works while no PC runner is on; switches its server off when the PC is back.
+const IS_CLOUD = process.env.RTL_CLOUD === "1";
 globalThis.RTL_API_BASE = cfg.server;
 
 const vault = await import("./rb/vault.js");
@@ -100,6 +102,10 @@ function setupWatchdog() {
 
 let book;
 async function unlock() {
+  if (process.env.RTL_SECRET) {
+    try { book = await vault.unlock({ user: cfg.user, password: process.env.RTL_SECRET, totp: "" }); log("Unlocked (cloud). Waiting for work…"); return; }
+    catch (e) { log("Couldn't unlock with the saved code:", e.message || e, "— run the cloud setup again."); await new Promise((r) => setTimeout(r, 60000)); process.exit(1); }
+  }
   if (isWin && fs.existsSync(SECRET)) {
     try {
       book = await vault.unlock({ user: cfg.user, password: await loadSecret(), totp: "" });
@@ -609,7 +615,8 @@ async function handleLogin(msg) {
 for (const sig of ["SIGINT", "SIGHUP", "SIGTERM", "SIGBREAK"]) process.on(sig, async () => { try { await login?.end(); } catch {} process.exit(0); });
 function isLeader() {
   const r = cc().runner;
-  return !r || !r.id || r.id === cfg.runnerId || Date.now() - new Date(r.lastSeen).getTime() > 5 * 60000;
+  if (!r || !r.id || r.id === cfg.runnerId || Date.now() - new Date(r.lastSeen).getTime() > 5 * 60000) return true;
+  return !IS_CLOUD && !!r.cloud; // a PC always takes over from the cloud runner
 }
 let relocking = null;
 const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
@@ -695,8 +702,9 @@ let healthDone = false;
 // (copied from the last connection check). A job that continues a colleague's job waits until that one is done.
 const SESSIONS_FILE = path.join(HERE, "sessions.local.json");
 function browserArgs(slot) {
-  if (slot === 0) return ["--user-data-dir", path.join(HERE, "browser-profile")];
-  return fs.existsSync(SESSIONS_FILE) ? ["--isolated", "--storage-state", SESSIONS_FILE] : ["--isolated"];
+  const extra = IS_CLOUD ? ["--headless", "--no-sandbox"] : [];
+  if (slot === 0) return ["--user-data-dir", path.join(HERE, "browser-profile"), ...extra];
+  return [...(fs.existsSync(SESSIONS_FILE) ? ["--isolated", "--storage-state", SESSIONS_FILE] : ["--isolated"]), ...extra];
 }
 const running = new Map(); // job id → slot
 let mainBusy = false;
@@ -718,9 +726,13 @@ function startJobs() {
 // Main loop: jobs start in parallel (see above), oldest first. Heartbeat so the phone can show "PC online".
 let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
 async function beat() {
-  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive(), folder: HERE, version: updater.localVersion(HERE), started: STARTED, updateNote, updateCheckedAt: lastUpdateCheck ? new Date(lastUpdateCheck).toISOString() : "" }; });
+  await mutate((b) => { (b.settings.commandCenter ||= {}).runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive(), cloud: IS_CLOUD, folder: HERE, version: updater.localVersion(HERE), started: STARTED, updateNote, updateCheckedAt: lastUpdateCheck ? new Date(lastUpdateCheck).toISOString() : "" }; });
   lastBeat = Date.now();
+  rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc" } }).catch(() => {});
 }
+// While a PC runner is on, the PC tells the server it's alive every minute, so the cloud server stays off.
+setInterval(() => { rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc" } }).catch(() => {}); }, 60000);
+let standingSince = 0;
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
 setInterval(() => { if (active && !standing && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
 // ── Daily update: every member reports what they did, what they're on, and how to do better ──
@@ -803,7 +815,12 @@ for (;;) {
     // (turned off) — or straight away when started with "Make this PC the main runner.bat".
     if (!takeover && !isLeader()) {
       active = false;
-      if (!standing) { standing = true; log(`⏸ Standing by — the runner on ${cc().runner?.host} is active. This PC takes over automatically when that one stops.`); }
+      if (!standing) { standing = true; standingSince = Date.now(); log(`⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); }
+      if (IS_CLOUD && !running.size && Date.now() - standingSince > 10 * 60000) {
+        log("☁ The PC is back and nothing is running here — switching this cloud server off to save cost.");
+        await saveTeamData(true).catch(() => {});
+        try { execSync("shutdown -h now"); } catch (e) { log("⚠ couldn't switch off:", e.message); }
+      }
       await sleep(60000); continue;
     }
     if (standing) { standing = false; log("▶ This PC is now the active runner."); }

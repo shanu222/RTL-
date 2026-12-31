@@ -41,6 +41,7 @@ export async function applyUpdate(here, changed, log) {
 
 // Start a fresh runner in a new window, then this one exits (its window closes or shows "press any key").
 export function restart(here) {
+  if (process.env.RTL_CLOUD === "1") { setTimeout(() => process.exit(0), 1500); return; } // the cloud server's service starts it again
   const args = process.argv.slice(2).filter((a) => a !== "--takeover");
   if (process.platform === "win32") spawn("cmd", ["/c", "start", "RTL Runner", "cmd", "/k", "node", "runner.mjs", ...args], { cwd: here, detached: true, stdio: "ignore" }).unref();
   else spawn(process.execPath, ["runner.mjs", ...args], { cwd: here, detached: true, stdio: "inherit" }).unref();

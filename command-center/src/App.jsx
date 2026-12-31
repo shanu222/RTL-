@@ -460,13 +460,14 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <p className="muted small">Each job gets its own browser window with your sign-ins. A job that builds on another (e.g. "post the video Mariam made") waits for it automatically. More at once uses more of your Claude plan and your PC's memory.</p>
         <div className="card"><b>PC runner</b>
           {cc.runner?.host ? <>
-            <p className="small">Running on <b>{cc.runner.host}</b>{cc.runner.lastSeen && ` · last seen ${new Date(cc.runner.lastSeen).toLocaleTimeString()}`}</p>
+            <p className="small">Running on <b>{cc.runner.host}</b>{cc.runner.cloud ? " ☁ (cloud server — your PC is off)" : ""}{cc.runner.lastSeen && ` · last seen ${new Date(cc.runner.lastSeen).toLocaleTimeString()}`}</p>
             {cc.runner.folder && <p className="small muted">Folder: {cc.runner.folder}<br />Start it with “START HERE.bat” in that folder.</p>}
             <p className="small">Version {cc.runner.version || "old (before self-update)"}{cc.runner.updateNote ? ` · ${cc.runner.updateNote}` : ""}</p>
           </> : <p className="small muted">No PC runner has connected yet.</p>}
           <div className="row"><button className="primary xs" disabled={!cc.runner?.version} onClick={() => setCC({ runnerUpdateRequest: new Date().toISOString() }).then((ok) => ok && notify("The PC updates itself from GitHub and restarts in a new window (when no task is running)."))}>Update the PC runner now</button>
             <label className="small"><input type="checkbox" checked={cc.autoUpdate !== false} onChange={(e) => setCC({ autoUpdate: e.target.checked })} style={{ width: "auto" }} /> Update by itself (every 30 min when idle)</label></div>
           {!cc.runner?.version && cc.runner?.host && <p className="muted small">This runner is older than self-update: copy the new runner files into its folder once and restart it — after that it updates itself.</p>}
+          <p className="muted small">Cloud server (Google Cloud): if it is set up, it switches on by itself when your PC runner has been off for 10 minutes, does the work, and switches off again when the PC is back.</p>
           <p className="muted small">Only one PC runs the team at a time; another PC with the runner open waits and takes over if this one stops. The app can't switch on a runner on a PC where it isn't running.</p>
         </div>
         <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.teamData?.at ? <>kept in the Record Book <Badge tone="ok">safe</Badge> — {cc.teamData.files} files, {cc.teamData.apps} apps · saved {new Date(cc.teamData.at).toLocaleString()} from {cc.teamData.host}</> : "saved to the Record Book once the PC runner has something to remember"}</p>

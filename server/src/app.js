@@ -11,6 +11,7 @@ import { filesRouter } from "./files.js";
 import { syncRouter } from "./sync.js";
 import { monitorRouter } from "./monitor.js";
 import { relayRouter } from "./relay.js";
+import { makeCloudSwitch } from "./cloud.js";
 import { scanRepo } from "./scanner.js";
 import { store } from "./store.js";
 import {
@@ -258,7 +259,9 @@ export function createApp(opts = {}) {
     try { res.json(await scanRepo({ token, repo: String(repo || ""), fetchImpl: opts.fetchImpl })); }
     catch (e) { bad(res, e.message, 502); }
   }));
-  app.use("/api/relay", relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false })));
+  const cloud = opts.cloudSwitch || makeCloudSwitch();
+  if (!opts.cloudSwitch) setInterval(() => cloud.tick().catch(() => {}), 60 * 1000).unref();
+  app.use("/api/relay", relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud));
   app.use("/api/monitor", monitorRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }), opts.fetchImpl));
 
   app.use("/api", (req, res) => bad(res, "Not found.", 404));

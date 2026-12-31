@@ -6,8 +6,11 @@ import express from "express";
 const BOXES = new Set(["runner", "phone"]);
 const TTL = 10 * 60 * 1000, MAX = 50;
 
-export function relayRouter(requireAuth, limiter) {
+export function relayRouter(requireAuth, limiter, cloud = null) {
   const r = express.Router();
+  // Runner liveness (PC or cloud) — lets the server switch the cloud runner on when the PC is off.
+  r.post("/ping", limiter, requireAuth, (req, res) => { cloud?.ping(req.body?.role); res.json({ ok: true }); });
+  r.get("/cloud", limiter, requireAuth, (req, res) => res.json(cloud?.state() || { enabled: false }));
   const boxes = new Map(), waiters = new Map();
   let seq = Date.now();
   const key = (u, b) => `${u}:${b}`;
