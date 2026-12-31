@@ -613,10 +613,13 @@ async function handleLogin(msg) {
   } catch (e) { log("⚠ phone sign-in:", e.message); await sendPhone({ type: "login-error", sid: msg.sid, error: e.message.slice(0, 200) }).catch(() => {}); }
 }
 for (const sig of ["SIGINT", "SIGHUP", "SIGTERM", "SIGBREAK"]) process.on(sig, async () => { try { await login?.end(); } catch {} process.exit(0); });
+// Who works: normally the PC (the cloud runner only while no PC is on). When Shahnawaz picks "Use cloud" in the app
+// (cc.preferRunner = "cloud"), the cloud runner takes over and the PC waits; "Use PC" switches back.
 function isLeader() {
-  const r = cc().runner;
+  const r = cc().runner, preferCloud = cc().preferRunner === "cloud";
   if (!r || !r.id || r.id === cfg.runnerId || Date.now() - new Date(r.lastSeen).getTime() > 5 * 60000) return true;
-  return !IS_CLOUD && !!r.cloud; // a PC always takes over from the cloud runner
+  if (IS_CLOUD) return preferCloud && !r.cloud; // cloud takes over from a PC only when asked
+  return !!r.cloud && !preferCloud; // a PC takes over from the cloud unless the cloud was chosen
 }
 let relocking = null;
 const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
@@ -816,7 +819,7 @@ for (;;) {
     if (!takeover && !isLeader()) {
       active = false;
       if (!standing) { standing = true; standingSince = Date.now(); log(`⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); }
-      if (IS_CLOUD && cc().cloudAuto !== false && !running.size && Date.now() - standingSince > 5 * 60000) {
+      if (IS_CLOUD && cc().cloudAuto !== false && cc().preferRunner !== "cloud" && !running.size && Date.now() - standingSince > 5 * 60000) {
         log("☁ The PC is back and nothing is running here — switching this cloud server off to save cost.");
         await saveTeamData(true).catch(() => {});
         try { execSync("shutdown -h now"); } catch (e) { log("⚠ couldn't switch off:", e.message); }

@@ -15,7 +15,7 @@ export function CloudCard({ cc, setCC, notify }) {
     try { setS(await api("/api/relay/cloud", { method: "POST", body: { action } })); notify(msg); } catch (e) { notify(e.message); }
     setBusy("");
   };
-  const auto = cc.cloudAuto !== false, on = s?.vmState === "RUNNING";
+  const auto = cc.cloudAuto !== false, on = s?.vmState === "RUNNING", useCloud = cc.preferRunner === "cloud";
   return (
     <div className="card"><b>Cloud server</b>
       {!s ? <p className="small muted">Checking…</p> : !s.enabled ? <p className="small muted">Not connected yet. When the Google Cloud server is set up and its key is added on the Record Book server, its controls show here.</p> : <>
@@ -25,9 +25,12 @@ export function CloudCard({ cc, setCC, notify }) {
             {(s.sizes || []).map((m) => <option key={m} value={m}>{SIZE[m] || m}</option>)}
             {s.machineType && !(s.sizes || []).includes(s.machineType) && <option value={s.machineType}>{s.machineType}</option>}
           </select></label>
+        <p className="small">Working now: <b>{useCloud ? "Cloud server" : "PC"}</b>{useCloud ? " (the PC waits)" : ""}</p>
         <div className="row">
-          <button className="primary xs" disabled={!!busy || on} onClick={() => act("start", "Switching the cloud server on — it takes 1–2 minutes.")}>{busy === "start" ? "Starting…" : "Start"}</button>
-          <button className="ghost xs" disabled={!!busy || !on} onClick={() => act("stop", "Switching the cloud server off.")}>{busy === "stop" ? "Stopping…" : "Stop"}</button>
+          {!useCloud ? <button className="primary xs" disabled={!!busy} onClick={async () => { if (await setCC({ preferRunner: "cloud" })) { if (!on) await act("start", "Switching to the cloud server — it starts in 1–2 minutes and takes over; the PC waits."); else notify("Switching to the cloud server — the PC waits."); } }}>Use cloud server</button>
+            : <button className="primary xs" disabled={!!busy} onClick={async () => { if (await setCC({ preferRunner: "auto" })) notify(auto ? "Switching back to the PC — the cloud server switches itself off in about 5 minutes." : "Switching back to the PC."); }}>Use PC</button>}
+          <button className="ghost xs" disabled={!!busy || on} onClick={() => act("start", "Switching the cloud server on — it takes 1–2 minutes.")}>{busy === "start" ? "Starting…" : "Start"}</button>
+          <button className="ghost xs" disabled={!!busy || !on} onClick={async () => { await setCC({ preferRunner: "auto" }); act("stop", "Switching the cloud server off — the PC works."); }}>{busy === "stop" ? "Stopping…" : "Stop"}</button>
         </div>
       </>}
       <label className="small" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
