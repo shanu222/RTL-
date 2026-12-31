@@ -62,7 +62,7 @@ export function accessStatus(book) {
 export default function Access({ book, setCC, notify = () => {}, queue }) {
   const cc = book.settings.commandCenter || {};
   const items = accessStatus(book);
-  const [busy, setBusy] = useState(""), [signin, setSignin] = useState(null);
+  const [busy, setBusy] = useState(""), [signin, setSignin] = useState(null), [showReady, setShowReady] = useState(false);
   if (signin) return <RemoteLogin site={signin} onClose={(ok) => { setSignin(null); if (ok) notify("Signed in? Checking connections on your PC…"); }} />;
   const run = async (id, fn, done) => { setBusy(id); try { const ok = await fn(); if (ok !== false && done) notify(done); } finally { setBusy(""); } };
   const asked = cc.healthRequest && (!cc.health?.at || cc.healthRequest > cc.health.at);
@@ -91,7 +91,8 @@ export default function Access({ book, setCC, notify = () => {}, queue }) {
           </select></div></div>
       {cc.health?.at && <p className="muted small">Last checked by your PC: {new Date(cc.health.at).toLocaleString()}</p>}
       <p className="muted small">Give everything once. Website sign-ins: on the PC double-click "Sign in to websites.bat" — it opens the team's browser with every site in tabs; you type passwords there yourself.</p>
-      {items.map((i) => (
+      <h3 className="sec">{items.some((i) => !i.ok) ? "Still needs you" : "Everything is connected"}</h3>
+      {[...items.filter((i) => !i.ok), ...(showReady ? items.filter((i) => i.ok) : [])].map((i) => (
         <div key={i.id} className={`card acc ${i.ok ? "ok" : ""}`}>
           <div className="acc-head"><span className="tick">{i.ok ? "✓" : "○"}</span><div><b>{i.title}</b><small>{i.who}</small></div></div>
           {i.checked && <p className={`small ${i.checked.ok ? "ok-t" : i.checked.ok === false ? "bad-t" : "muted"}`}>{i.checked.ok ? "✓ " : i.checked.ok === false ? "✗ " : "? "}{i.checked.detail}</p>}
@@ -125,6 +126,7 @@ export default function Access({ book, setCC, notify = () => {}, queue }) {
             <button className={`primary sm ${busy === "yt" ? "busy" : ""}`} disabled={!!busy} onClick={() => run("yt", () => setCC({ youtubeChannels: yt.split("\n").map((x) => x.trim()).filter(Boolean) }), "YouTube channels saved ✓")}>Save channels</button></div>}
           {["play", "meta", "youtube", "linkedin", "gmail", "drive", "secp", "canva", "firebase", "admob"].includes(i.id) && <button className={`ghost xs ${busy === i.id ? "busy" : ""}`} disabled={!!busy} onClick={() => run(i.id, () => mark(i.id, !cc.accessDone?.[i.id]), "Saved ✓")}>{cc.accessDone?.[i.id] ? "Undo" : "Done — I signed in"}</button>}
         </div>))}
+      {okCount > 0 && <button className="ghost wide" aria-expanded={showReady} onClick={() => setShowReady(!showReady)}>{showReady ? "Hide what is ready" : `Show or change what is ready (${okCount})`}</button>}
     </>
   );
 }

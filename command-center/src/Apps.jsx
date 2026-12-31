@@ -42,7 +42,8 @@ function AppRow({ a, owner, login, team, assign, setCC, notify, queue }) {
           {team.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.role})</option>)}
           <option value="__new">+ New team member just for {a.name}</option>
         </select></label>
-      {a.admin && (!edit ? <button className="ghost xs" onClick={() => setEdit(true)}>{login ? "Change admin login" : "Add admin login"}</button> : <div className="form">
+      {a.admin && !login && a.adminSaved && !edit && <p className="muted small">Its admin login comes from the Record Book. Nothing to type.</p>}
+      {a.admin && (!edit ? <button className="ghost xs" onClick={() => setEdit(true)}>{login || a.adminSaved ? "Use another admin login" : "Add admin login"}</button> : <div className="form">
         <input value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} placeholder="Admin email / username" autoCapitalize="off" />
         <input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Admin password" />
         <input type="password" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} placeholder="…or admin API key (if the app uses one)" />
