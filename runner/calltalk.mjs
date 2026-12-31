@@ -7,7 +7,7 @@ export function sealFor(key, o) { const iv = crypto.randomBytes(12), c = crypto.
 export function openFrom(key, s) { const b = Buffer.from(s, "base64"), d = crypto.createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), b.subarray(0, 12)); d.setAAD(AAD); d.setAuthTag(b.subarray(-16)); return JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8")); }
 
 const TTL = 30 * 60000;
-export function makeCallTalk({ cc, mutate, reload, turn, team, agentOfJob, send, log }) {
+export function makeCallTalk({ cc, mutate, reload, turn, team, agentOfJob, send, log, noCredit = () => null }) {
   const seen = new Map(), talks = new Map();
   const status = () => {
     const c = cc(), l = team();
@@ -48,6 +48,6 @@ export function makeCallTalk({ cc, mutate, reload, turn, team, agentOfJob, send,
       else if (!first && !(await act(o, t))) { say = ur ? "مجھے وہ کام نہیں ملا۔ کون سا کام؟" : "I couldn't find that task. Which one?"; alt = ur ? "मुझे वह काम नहीं मिला। कौन सा काम?" : ""; }
       t.log.push(...(first ? [] : [`He: ${text.slice(0, 300)}`]), `You: ${say.slice(0, 400)}`);
       await reply({ say, say_alt: alt, who: l.find((x) => x.id === t.agent)?.name || "", end: !first && o.end === true });
-    } catch (e) { log("⚠ call:", e.message); await reply({ say: ur ? "معاف کیجیے، ابھی جواب نہیں دے پا رہی۔ ایک بار پھر بولیں۔" : "Sorry, I can't answer right now. Please say it again.", say_alt: ur ? "माफ़ कीजिए, अभी जवाब नहीं दे पा रही। एक बार फिर बोलिए।" : "" }); }
+    } catch (e) { log("⚠ call:", e.message); const nc = noCredit(e); if (nc) return reply({ say: ur ? nc.ur : nc.en, say_alt: nc.hi, end: true }); await reply({ say: ur ? "معاف کیجیے، ابھی جواب نہیں دے پا رہی۔ ایک بار پھر بولیں۔" : "Sorry, I can't answer right now. Please say it again.", say_alt: ur ? "माफ़ कीजिए, अभी जवाब नहीं दे पा रही। एक बार फिर बोलिए।" : "" }); }
   };
 }

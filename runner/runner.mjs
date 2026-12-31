@@ -310,12 +310,12 @@ Job${q.sendTo ? ` (he wants the result sent to ${q.sendTo}; if you cannot send i
 
 // Claude access: your Claude plan (Pro/Max) via the Claude Code login on this PC — no extra bill —
 // or, only if this PC is not logged in, an API key saved in the app's Settings (pay per use).
-const planLoggedIn = () => !!process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+const planLoggedIn = () => !!process.env.CLAUDE_CODE_OAUTH_TOKEN || !!cc().claudeToken ||
   fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), ".credentials.json"));
 // The phone app's Settings choose which one to use: "plan", "api", or "auto" (plan first, API key as backup).
 function claudeEnv() {
   const env = { ...process.env, ...toolEnv() }, want = cc().claudeMode || "auto";
-  const plan = () => { delete env.ANTHROPIC_API_KEY; return { env, mode: "plan" }; };
+  const plan = () => { delete env.ANTHROPIC_API_KEY; if (cc().claudeToken) env.CLAUDE_CODE_OAUTH_TOKEN = cc().claudeToken; return { env, mode: "plan" }; };
   const api = () => { env.ANTHROPIC_API_KEY = cc().anthropicKey; return { env, mode: "api" }; };
   if (want === "api") return cc().anthropicKey ? api() : { error: "You chose \"API key\" but no API key is saved. Add it in the app's Settings." };
   if (want === "plan") return plan();
@@ -334,6 +334,7 @@ function adminLogin(app) {
   return r ? { user: r.admin.username, password: r.admin.password, token: r.admin.password } : undefined;
 }
 // Problems that go away by themselves: the job waits a little and carries on instead of failing.
+const CREDIT = /credit balance is too low/i; // the API key has no money left: wait, don't fail
 const LIMIT = /usage limit|limit reached|hit your .*limit|out of .*usage|rate.?limit|429/i, NET = /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|network|overloaded|\b(500|502|503|504|529)\b|terminated|exited with code/i;
 
 async function runJob(q, slot = 0) {
@@ -467,7 +468,7 @@ async function runJob(q, slot = 0) {
     } else sub = await one(full());
     // A long job is not cut off after its first 120 steps: it carries on in the same session.
     for (let i = 0; !q.slow && i < 8 && sub === "error_max_turns" && session && !ac.signal.aborted && (ce.mode !== "api" || cost < Number(cc().jobBudgetUsd || 5)); i++) { log(`  … long job, carrying on (part ${i + 2})`); sub = await one("Carry on with the job from where you are. Save progress as you go, finish what is left, then give the final report.", session); }
-    if (failed && (LIMIT.test(result) || NET.test(result)) && result.length < 400) throw new Error(result);
+    if (failed && (CREDIT.test(result) || LIMIT.test(result) || NET.test(result)) && result.length < 400) throw new Error(result);
     const outs = await uploadOutputs(dir, q, agent);
     if (AUTH_ERR.test(result) && result.length < 300) throw new Error(`auth: ${result}`);
     if (q.slow && !/ALL DONE\W*$/.test(result.trim()) && !(result.startsWith("Stopped") && !/max_turns/.test(result))) { // this part is finished; the rest follows at the chosen pace
@@ -487,6 +488,12 @@ async function runJob(q, slot = 0) {
   } catch (e) {
     if (ac.signal.aborted) { await stopped(q, agent, dir, said); return; }
     // Claude's limit or a lost connection: keep the place, wait, carry on (not a failure).
+    if (CREDIT.test(e.message)) {
+      const first = !(Date.now() - Date.parse(cc().noCredit || 0) < 86400000);
+      await patchJob(q.id, { status: "Waiting for PC runner", resume: true, notBefore: new Date(Date.now() + 30 * 60000).toISOString(), progress: "The Claude API credit is used up — carries on by itself when the plan is signed in (Settings → Claude) or credit is added" });
+      if (first) { await mutate((b) => { b.settings.commandCenter.noCredit = new Date().toISOString(); }); await alertOwner({ kind: "problem", title: "The Claude API credit is used up", text: "The runner has no Claude plan sign-in, so it used the API key, and that has no credit left. All work waits. Settings → Claude: add the plan token, or add credit at console.anthropic.com. Then everything carries on by itself.", silent: true }); }
+      log("⏳ no API credit — waiting"); return;
+    }
     const lim = LIMIT.test(e.message), tries = (q.tries || 0) + 1;
     if (!AUTH_ERR.test(e.message) && !/^auth: /.test(e.message) && (lim || NET.test(e.message)) && tries <= (lim ? 20 : 4)) {
       const wait = lim ? 30 : 2 * tries;
@@ -588,9 +595,10 @@ Reply with ONLY one JSON object, no other text:
 {"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|save|file|check|sync|add_channel|approve|stop|change|standup","section":"<for save>","item":{},"find":"<for file>","slow":false,"approve":"<#id for approve>","target":"<#id for stop/change>","answer":"yes|no","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
+const NO_CREDIT = { ur: "Claude کا API کریڈٹ ختم ہو گیا ہے۔ سیٹنگز میں Claude کھول کر اپنے پلان کا ٹوکن ڈالیں یا کریڈٹ بڑھائیں۔", hi: "क्लॉड का एपीआई क्रेडिट ख़त्म हो गया है। सेटिंग्स में क्लॉड खोलकर अपने प्लान का टोकन डालें या क्रेडिट बढ़ाएँ।", en: "The Claude API credit is used up. In Settings, open Claude and add your plan token, or add credit." };
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
 const { makeCallTalk } = await import("./calltalk.mjs");
-const onCall = makeCallTalk({ cc, mutate, reload: async () => { book = await vault.reload(); }, turn: (m) => voiceTurn(m), team: () => teamWith(cc().customAgents || []), agentOfJob, log,
+const onCall = makeCallTalk({ cc, mutate, reload: async () => { book = await vault.reload(); }, turn: (m) => voiceTurn(m), team: () => teamWith(cc().customAgents || []), agentOfJob, log, noCredit: (e) => CREDIT.test(e.message) && NO_CREDIT,
   send: (dev, data) => rbApi("/api/ring/say", { method: "POST", body: { dev, data } }) });
 let warm = null, warmAt = 0, voiceBusy = Promise.resolve();
 function openWarm(env) {
@@ -718,7 +726,7 @@ async function voiceLoop() {
         log(`🎙 "${String(msg.text).slice(0, 120)}"`);
         const started = Date.now();
         let reply;
-        try { reply = msg.files?.length ? await fileTurn(msg) : await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? `معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔ (وجہ: ${String(e.message).slice(0, 120)})` : `Sorry, I couldn't answer that — please say it again. (Reason: ${String(e.message).slice(0, 120)})`, action: "none", error: e.message }; }
+        try { reply = msg.files?.length ? await fileTurn(msg) : await voiceTurn(msg); } catch (e) { log("   voice error:", e.message); reply = CREDIT.test(e.message) ? { say: msg.lang?.startsWith("en") ? NO_CREDIT.en : NO_CREDIT.ur, say_alt: NO_CREDIT.hi, action: "none", error: true } : AUTH_ERR.test(e.message) || /^auth: /.test(e.message) ? { say: msg.lang?.startsWith("ur") ? "PC پر Claude کا لاگ ان نہیں ملا۔ PC Runner والے فولڈر میں Log in to Claude والی فائل ایک بار چلا دیں۔" : "Claude isn't logged in on the PC. Run Log in to Claude once.", action: "none", error: true } : { say: msg.lang?.startsWith("ur") ? `معاف کیجیے، ابھی جواب نہیں دے پا رہا، ایک بار پھر بولیں۔ (وجہ: ${String(e.message).slice(0, 120)})` : `Sorry, I couldn't answer that — please say it again. (Reason: ${String(e.message).slice(0, 120)})`, action: "none", error: e.message }; }
         log(`   ↳ ${String(reply.say || "").slice(0, 120)} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
         memory.chat("Shahnawaz", msg.text); memory.chat(reply.agent || "Team", reply.say || "");
         await rbApi("/api/relay", { method: "POST", body: { box: "phone", data: await vault.seal({ re: msg.id, ...reply }) } });
@@ -871,6 +879,11 @@ let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
 // Which jobs each runner is really doing. A job marked "Running" that no live runner has was cut off (PC or server
 // went off): it goes back in line and carries on from its saved progress.
 function noteBusy(b) { const c = b.settings.commandCenter, all = c.busy || {}; c.busy = Object.fromEntries(Object.entries({ ...all, [cfg.runnerId]: { at: new Date().toISOString(), jobs: [...running.keys()] } }).filter(([, v]) => Date.now() - Date.parse(v.at) < 86400000)); }
+// Background work that failed only because Claude had no credit goes back in line.
+async function rescueCredit() {
+  if (!(cc().queue || []).some((q) => q.bg && q.status === "Failed" && CREDIT.test(q.result || ""))) return;
+  await mutate((b) => { const c = b.settings.commandCenter, seen = new Set((c.queue || []).filter((q) => q.bg && /Running|Waiting/.test(q.status)).map((q) => q.bg)); for (const q of c.queue || []) if (q.bg && q.status === "Failed" && CREDIT.test(q.result || "")) { if (seen.has(q.bg)) continue; seen.add(q.bg); const n = BACKGROUND.find((x) => x.id === q.bg); Object.assign(q, { status: "Waiting for PC runner", resume: !!q.sessionId, tries: 0, notBefore: null, result: "", ...(n ? { text: n.text, title: n.title } : {}) }); if (c.bgRuns) delete c.bgRuns[q.bg]; } });
+}
 async function rescueJobs() {
   const live = new Set(Object.entries(cc().busy || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 6 * 60000).flatMap(([, v]) => v.jobs || []));
   for (const q of cc().queue || []) {
@@ -947,7 +960,7 @@ async function watch() {
       log(`🕗 ${s.title}`); if (s.code) await dayReport();
     }
     // Pace "as soon as there is time": parts that were put off until tomorrow start now (not the ones waiting for Claude's limit).
-    if ((c.slowPace || "idle") === "idle") { const far = (q) => q.slow && q.parts && !/usage limit/i.test(q.progress || "") && q.notBefore && Date.parse(q.notBefore) > Date.now() + 10 * 60000; if ((c.queue || []).some(far)) await mutate((b) => { for (const q of b.settings.commandCenter.queue || []) if (far(q)) q.notBefore = new Date().toISOString(); }); }
+    if ((c.slowPace || "idle") === "idle") { const far = (q) => q.slow && q.parts && !/usage limit|credit is used up/i.test(q.progress || "") && q.notBefore && Date.parse(q.notBefore) > Date.now() + 10 * 60000; if ((c.queue || []).some(far)) await mutate((b) => { for (const q of b.settings.commandCenter.queue || []) if (far(q)) q.notBefore = new Date().toISOString(); }); }
     // Big jobs kept ready in the background: put the next one in line when it is due.
     if (!c.slowOff && !(c.queue || []).some((q) => q.bg && RUNNABLE.test(q.status) && !(q.notBefore && Date.parse(q.notBefore) > Date.now()))) {
       const done = c.bgRuns || {}, busyNow = new Set((c.queue || []).filter((q) => q.bg && RUNNABLE.test(q.status)).map((q) => q.bg));
@@ -1093,7 +1106,7 @@ for (;;) {
         else await patchJob(q.id, { status: "Cancelled", result: "You said no — nothing was done.", question: null });
       }
     }
-    await rescueJobs();
+    await rescueJobs(); await rescueCredit().catch((e) => log("⚠", e.message));
     startJobs();
     await watch();
     await saveTeamData();

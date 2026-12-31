@@ -476,7 +476,8 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
   async function save() {
     const patch = { claudeAccount: f.claudeAccount.trim(), dp360Url: f.dp360Url.trim(), growthDeskUrl: f.growthDeskUrl.trim() };
     if (f.anthropicKey.trim()) patch.anthropicKey = f.anthropicKey.trim();
-    if (await setCC(patch)) { setF({ ...f, anthropicKey: "" }); notify("Saved (encrypted in your vault)."); }
+    if (f.claudeToken?.trim()) { if (!/^sk-ant-oat/.test(f.claudeToken.trim())) return notify("This isn't a plan token. It starts with sk-ant-oat."); patch.claudeToken = f.claudeToken.replace(/\s/g, ""); patch.noCredit = null; }
+    if (await setCC(patch)) { setF({ ...f, claudeToken: "", anthropicKey: "" }); notify("Saved (encrypted in your vault)."); }
   }
   return (
     <>
@@ -490,7 +491,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="plan">Claude Code — my plan (no extra bill)</option>
             <option value="api">API key — pay per use</option>
           </select></label>
-        <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">PC not logged in — run "Log in to Claude.bat"</Badge>}</p>
+        <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">{cc.runner?.cloud ? "Cloud server: not signed in to your plan" : "PC not logged in — run \"Log in to Claude.bat\""}</Badge>}</p>
         <label>Jobs at the same time
           <select value={String(cc.parallelJobs ?? 3)} onChange={(e) => setCC({ parallelJobs: Number(e.target.value) }).then((ok) => ok && notify("Saved."))}>
             <option value="1">1 — one after another</option><option value="2">2 at once</option><option value="3">3 at once (recommended)</option><option value="4">4 at once</option><option value="5">5 at once (fast PC only)</option>
@@ -512,6 +513,9 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.teamData?.at ? <>kept in the Record Book <Badge tone="ok">safe</Badge> — {cc.teamData.files} files, {cc.teamData.apps} apps · saved {new Date(cc.teamData.at).toLocaleString()} from {cc.teamData.host}</> : "saved to the Record Book once the PC runner has something to remember"}</p>
         <p className="muted small">Any PC can run the team: copy the small PC Runner folder, run START HERE.bat, type your username and secret code — memory, sign-ins and the apps list come from the Record Book.</p>
         <CostCompare cc={cc} setCC={setCC} notify={notify} />
+        <label>Claude plan token (so the cloud server uses your plan) {cc.claudeToken ? <Badge tone="ok">saved</Badge> : <Badge tone="warn">not set</Badge>}
+          <input type="password" value={f.claudeToken || ""} onChange={upd("claudeToken")} placeholder="sk-ant-oat…" autoComplete="off" /></label>
+        <p className="muted small">Double-click "Claude plan for the cloud.bat" in the PC Runner folder, sign in, copy the token it shows, paste it here and tap Save. Without it the cloud server uses the API key, which costs money for every job.</p>
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>
@@ -563,7 +567,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.3.0</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.3.1</p></div>
     </>
   );
 }
