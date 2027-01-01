@@ -171,16 +171,18 @@ const memory = makeMemory(HERE, (k) => cc()[k]);
 const { makeApps } = await import("./apps.mjs");
 const updater = await import("./updater.mjs");
 const STARTED = new Date().toISOString();
-let updateNote = "", lastUpdateCheck = 0;
+let updateNote = "", lastUpdateCheck = 0, updateSeen = 0;
 // Self-update when idle: every 30 minutes, or right away when asked from the app.
 async function maybeUpdate() {
   const req = cc().runnerUpdateRequest, asked = req && req > STARTED && req > (cc().runner?.updateCheckedAt || "");
   if (!asked && (cc().autoUpdate === false || Date.now() - lastUpdateCheck < 30 * 60000)) return;
-  if ((running.size && !asked) || login?.alive || healthRunning) return; // "Update now" also works during a job: it carries on after the restart
+  if (login?.alive || healthRunning) return; // "Update now" also works during a job: it carries on after the restart
   lastUpdateCheck = Date.now();
   try {
     const { changed } = await updater.checkForUpdate(HERE, log, book.settings?.sync?.github?.token);
-    if (!changed.length) { updateNote = `Up to date (checked ${new Date().toLocaleTimeString()})`; await beat(); return; }
+    if (!changed.length) { updateSeen = 0; updateNote = `Up to date (checked ${new Date().toLocaleTimeString()})`; await beat(); return; }
+    updateSeen ||= Date.now();
+    if (running.size && !asked && Date.now() - updateSeen < 55 * 60000) { updateNote = "Update found: it goes in when the running work is done, or within an hour (the work then carries on)"; await beat(); return; }
     log(`⬆ Update found (${changed.length} file${changed.length > 1 ? "s" : ""}) — updating and restarting…`);
     updateNote = `Updating ${changed.length} file(s)…`; await beat();
     await saveTeamData(true);
