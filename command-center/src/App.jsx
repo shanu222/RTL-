@@ -1,4 +1,6 @@
 import { PcCard } from "./PcCard.jsx";
+import { JobTools, Where, wakeCloud } from "./JobTools.jsx";
+import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly } from "./machines.js";
 import { CloudCard } from "./CloudCard.jsx";
 import Desks, { findFiles } from "./Desks.jsx";
 import { DOC_FETCH, deskById, expenseTotals, costTotals, money, BACKGROUND } from "./desks.js";
@@ -127,7 +129,7 @@ export default function App() {
     if (extra.continues) { const prev = (bookRef.current.settings.commandCenter?.queue || []).find((q) => String(q.id).startsWith(String(extra.continues).replace("#", ""))); extra = { ...extra, continues: prev?.id || undefined }; }
     const item = { id: uid(), section, agent: agentById(section).id, text, status: "Waiting for PC runner", createdAt: new Date().toISOString(), ...extra };
     const ok = await setCC((c) => ({ queue: [item, ...(c.queue || [])].slice(0, 200) }));
-    if (ok && !extra.slow) notify("Job saved — your PC starts it next."); return ok && item.id;
+    if (ok && !extra.slow) notify(`Task saved. ${whereIs(bookRef.current.settings.commandCenter || {}, item, Date.now(), leadOnly(agentById(section)))}.`); return ok && item.id;
   };
 
   if (phase === "setup") return <Setup onSave={(u) => { try { localStorage.setItem(SERVER_KEY, u); } catch {} globalThis.RTL_API_BASE = u; setServerState(u); location.reload(); }} />;
@@ -148,6 +150,7 @@ export default function App() {
       `- YouTube channels: ${(cc.youtubeChannels || []).join("; ") || "not listed yet (he can list them on the Connect page; the team can also open YouTube Studio in the PC browser to check)"}`,
       `- Google accounts signed in on the PC browser (Gmail, Drive, YouTube, Flow, Play, Firebase, AdMob): ${(cc.googleAccounts || []).join(", ") || "not listed yet"}${cc.flowAccount ? `; Flow uses ${cc.flowAccount}` : ""}${cc.driveAccount ? `; Drive uses ${cc.driveAccount}` : ""}`,
       `- RTL apps (registry on the PC): ${(cc.apps || []).map((x) => `${x.name}${x.live ? ` live ${x.live}` : ""}${x.admin ? " [admin API connected]" : ""}${(cc.appOwners || {})[x.name] ? ` — managed by ${teamNow().find((m) => m.id === cc.appOwners[x.name])?.name || "?"}` : ""}`).join("; ") || "not scanned yet (Connect → Apps & admin panels → Scan my apps)"}. Work on an app goes to its manager if one is assigned.`,
+      `COMPUTERS: ${machineLines(cc)}`, `NEXT TASK GOES TO: ${whereIs(cc, { status: "Waiting for PC runner" })}`,
       `- Record Book data last synced: ${book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"} (the PC syncs automatically every ${cc.autoSyncHours ?? 3} h)`,
       `- Facebook / Instagram numbers${cc.socialStats?.at ? ` (as of ${new Date(cc.socialStats.at).toLocaleString()})` : ""}: ${(cc.socialStats?.pages || []).map((p) => `${p.page}: ${p.followers ?? p.likes ?? "?"} followers${p.ig ? `, Instagram @${p.ig.username} ${p.ig.followers} followers / ${p.ig.posts} posts` : ""}`).join("; ") || "not fetched yet"}`,
       `- YouTube, LinkedIn, TikTok and Canva have no API connection: for their latest numbers or files the team opens them in the PC browser (start a short job).`,
@@ -163,7 +166,7 @@ export default function App() {
       `BACKGROUND WORK: ${BACKGROUND.map((b) => { const q = (cc.queue || []).find((x) => x.bg === b.id && /Running|Waiting/.test(x.status)); return `${b.title}: ${q ? `${q.status === "Running" ? "working now" : "partly done"}, ${q.parts || 0} parts done, ${q.progress || ""}${q.checkpoint?.next ? `; left: ${q.checkpoint.next.slice(0, 160)}` : ""}` : cc.bgRuns?.[b.id] ? `ready since ${cc.bgRuns[b.id].slice(0, 10)}` : "not started yet"}`; }).join(" | ")}`,
       `SECURITY: ${cc.guard?.at ? `${(cc.guard.items || []).map((x) => x.title).join("; ") || "nothing suspicious"} (checked ${new Date(cc.guard.at).toLocaleTimeString()})` : "not checked yet"}`,
       `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
-      ...(cc.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"} (${a?.role || ""}): ${q.status}${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}${q.approval ? ` (already answered: ${q.approval.answer})` : ""}` : ""} — ${String(q.title || q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
+      ...[...(cc.queue || [])].sort((a, b) => (isActive(b) || isWaiting(b)) - (isActive(a) || isWaiting(a))).slice(0, 16).map((q) => { const a = agentOfJob(q); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"} (${a?.role || ""}): ${q.status} (${whereIs(cc, q)})${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}${q.approval ? ` (already answered: ${q.approval.answer})` : ""}` : ""} — ${String(q.title || q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
   });
   // "500 petrol", "walked 30 minutes", "DigitalOcean 12 dollars for MITO360": kept straight away, no job needed.
   const saveItem = async (section, it) => {
@@ -188,6 +191,15 @@ export default function App() {
         refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
         context={context} requestCheck={requestCheck} onShutdown={shutdown} requestSync={() => setCC({ syncRequest: new Date().toISOString() })}
         findJob={(id) => (bookRef.current.settings.commandCenter?.queue || []).find((x) => /Running|Waiting|Needs your yes/.test(x.status) && String(x.id).startsWith(String(id || "").replace("#", "")))}
+        planJob={async (o, j) => {
+          const c = bookRef.current.settings.commandCenter || {}, to = findMachine(c, o.on), at = parseAt(o.at);
+          if (o.action === "move" && to === null) return "I don't know that computer. Say its name, or “cloud”.";
+          if (o.action === "later" && !at) return "I need a time that is still to come.";
+          if (!(await setCC((k) => (o.action === "move" ? moveJob(k, j.id, to) : o.action === "later" ? laterJob(k, j.id, at) : startNow(k, j.id))))) return "Couldn't save that. Open 🔔 and do it there.";
+          const note = o.action === "move" && to === "cloud" ? await wakeCloud() : "", n = (bookRef.current.settings.commandCenter.queue || []).find((x) => x.id === j.id);
+          return `✓ ${n ? whereIs(bookRef.current.settings.commandCenter, n) : "Saved"}. ${note}`.trim();
+        }} placeJob={(o) => { const c = bookRef.current.settings.commandCenter || {}, on = findMachine(c, o.on), at = parseAt(o.at); if (on === "cloud") wakeCloud(); return { ...(on ? { on } : {}), ...(o.at && at ? { notBefore: at, planned: true } : {}) }; }}
+        whereJob={(id) => { const c = bookRef.current.settings.commandCenter || {}, j = (c.queue || []).find((x) => x.id === id); return j ? whereIs(c, j, Date.now(), leadOnly(agentOfJob(j))) : ""; }}
         stopJob={(id) => stopJob(setCC, id)} changeJob={(id, t) => changeJob(setCC, id, t)} requestStandup={() => setCC({ standupRequest: new Date().toISOString() })} approveJob={async (id, ans) => {
           const q = (bookRef.current.settings.commandCenter?.queue || []).find((x) => x.status === "Needs your yes" && String(x.id).startsWith(String(id || "").replace("#", "")));
           if (!q) return "none";
@@ -493,7 +505,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
             <option value="api">API key — pay per use</option>
           </select></label>
         <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">{cc.runner?.cloud ? "Cloud server: not signed in to your plan" : "PC not logged in — run \"Log in to Claude.bat\""}</Badge>}</p>
-        <label>Jobs at the same time
+        <label>Tasks at the same time on each computer
           <select value={String(cc.parallelJobs ?? 3)} onChange={(e) => setCC({ parallelJobs: Number(e.target.value) }).then((ok) => ok && notify("Saved."))}>
             <option value="1">1 — one after another</option><option value="2">2 at once</option><option value="3">3 at once (recommended)</option><option value="4">4 at once</option><option value="5">5 at once (fast PC only)</option>
           </select></label>
@@ -568,7 +580,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.3.3</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.4.0</p></div>
     </>
   );
 }
@@ -636,16 +648,17 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
         {mine.length > 0 && <h3 className="sec">Work <span className="count">{mine.length}</span></h3>}
         <div className="ws-jobs">{mine.map((c) => { const tone = c.status === "Done" ? "ok" : c.status === "Failed" ? "danger" : c.status === "Running" ? "info" : "warn"; return (
           <div key={c.id} role="button" tabIndex={0} className={`ws-job ${tone}`} onClick={() => setOpen(open === c.id ? null : c.id)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(open === c.id ? null : c.id); }}>
-            <span className="dot" /><span className="t">{c.title || c.text}</span><span className="s">{c.status === "Waiting for PC runner" ? "In line" : c.status}</span>
+            <span className="dot" /><span className="t">{c.title || c.text}</span><span className="s">{c.status === "Waiting for PC runner" ? (c.notBefore && Date.parse(c.notBefore) > Date.now() ? "Scheduled" : "In line") : c.status}</span>
             {open === c.id && <span className="more">
+              {(isActive(c) || isWaiting(c)) && <><small><Where cc={cc} q={c} /></small><JobTools cc={cc} setCC={setCC} notify={(m) => window.dispatchEvent(new CustomEvent("cc-toast", { detail: m }))} q={c} /></>}
               {c.progress && <small>⏳ {c.progress}</small>}{c.result && <small className="res" onClick={(e) => e.stopPropagation()}><Linkify text={c.result} /> <button className="copy-chip" onClick={() => copyText(c.result)}>Copy all</button></small>}
               {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="out-row">
                 <span className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>
                 <span className="link" onClick={(e) => { e.stopPropagation(); setPub({ file: o, job: c }); }}>📣 Publish</span>
                 {Capacitor.isNativePlatform() && <span className="link" onClick={(e) => { e.stopPropagation(); shareOutput(o); }}>↗ Share</span>}</span>)}</span>}
               {c.published?.length > 0 && <small className="ok-t">{c.published.join(" · ")}</small>}
-              <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
-              {c.status !== "Running" && <span className="link" onClick={(e) => { e.stopPropagation(); setCC((cur) => ({ queue: (cur.queue || []).filter((x) => x.id !== c.id) })); }}>Remove</span>}
+              <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.host && !isWaiting(c) ? ` · on ${c.host}` : ""}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>
+              {!isActive(c) && !isWaiting(c) && <span className="link" onClick={(e) => { e.stopPropagation(); setCC((cur) => ({ queue: (cur.queue || []).filter((x) => x.id !== c.id) })); }}>Remove</span>}
             </span>}
           </div>); })}</div>
         <button className="link ws-about" onClick={() => setAbout(!about)}>{about ? "Hide" : `What ${a.name} does`}</button>

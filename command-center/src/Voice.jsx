@@ -29,7 +29,7 @@ export function Intro({ team, onDone, greet }) {
   );
 }
 
-export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob, onShutdown, findJob, stopJob, changeJob, requestStandup, call, saveItem, findFiles, onAnswered }) {
+export function VoiceStage({ open, startWith, greet, onClose, team, items, custom, settings, queue, wake, updateFrom, summary, openAgent, brainOnline, context, refresh, requestCheck, addChannel, requestSync, approveJob, onShutdown, findJob, stopJob, changeJob, planJob, placeJob, whereJob, requestStandup, call, saveItem, findFiles, onAnswered }) {
   const [phase, setPhase] = useState("idle"); // idle | listening | thinking | speaking
   const [started, setStarted] = useState([]), [needVoice, setNeedVoice] = useState(false);
   const online = useRef(false);
@@ -149,10 +149,10 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
     if (a) choose(a);
     if (o.action === "job" && o.job && (a || st.current.agent)) {
       const who = a || st.current.agent;
-      const id = await queue(who.id, o.job, { ...(o.continues ? { continues: o.continues } : {}), ...(st.current.files?.length ? { files: st.current.files } : {}), ...(o.slow === true ? { slow: true } : {}) });
+      const id = await queue(who.id, o.job, { ...(o.continues ? { continues: o.continues } : {}), ...(st.current.files?.length ? { files: st.current.files } : {}), ...(o.slow === true ? { slow: true } : {}), ...(placeJob ? placeJob(o) : {}) });
       if (!id) return { say: urdu ? "معاف کیجیے، کام محفوظ نہیں ہو سکا — ایک بار پھر بولیں۔" : "Sorry, I couldn't save that job — please say it again.", alt: urdu ? "माफ़ कीजिए, काम सेव नहीं हो सका — एक बार फिर बोलिए।" : null };
       st.current.files = []; x.job = id; st.current.jobs.add(id);
-      setStarted((x) => [...x, `${who.name}: ${o.job}`]); x.note = o.slow === true ? `✓ ${who.name} does this in the background, part by part.` : `✓ Job saved for ${who.name} — your PC starts it next.`;
+      setStarted((x) => [...x, `${who.name}: ${o.job}`]); x.note = o.slow === true ? `✓ ${who.name} does this in the background, part by part.` : `✓ Saved for ${who.name}. ${whereJob?.(id) || ""}`.trim();
     }
     if (o.action === "approve" && approveJob) {
       const r = await approveJob(o.approve, o.answer);
@@ -164,6 +164,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
       else if (o.action === "stop") x.note = (await stopJob(j.id)) ? "■ Stopping — you'll get what was done so far (🔔 → Updates)." : "Couldn't stop it — use 🔔.";
       else if (o.job) x.note = (await changeJob(j.id, o.job)) ? "✎ Updating the task — it carries on from where it got to." : "Couldn't update it — use 🔔.";
     }
+    if (["move", "later", "now"].includes(o.action) && findJob && planJob) { const j = findJob(o.target); x.note = j ? await planJob(o, j) : "I couldn't find that task. Open 🔔 to see them all."; }
     if (o.action === "save" && saveItem) x.note = (await saveItem(o.section, o.item || {})) || "Couldn't save that. Please say it again.";
     if (o.action === "file" && findFiles) {
       const hits = findFiles(o.find || t);
@@ -289,7 +290,7 @@ export function VoiceStage({ open, startWith, greet, onClose, team, items, custo
             {m.files?.length > 0 && <small className="msg-files">📎 {m.files.join(", ")}</small>}
             {m.note && <small className="msg-note">{m.note}</small>}
             {m.found?.map((f) => <div key={f.id} className="found"><b>{f.name}</b><FileActions file={f} /></div>)}
-            {m.job && <JobLine job={items.find((x) => x.id === m.job)} />}
+            {m.job && <JobLine job={items.find((x) => x.id === m.job)} where={whereJob?.(m.job)} />}
             {!m.me && <button className="link msg-copy" onClick={() => copyText(m.text)}>Copy</button>}
           </div>))}
         {inCall && phase === "listening" && live && <div className="msg me ghosted">{live ? <span dir="auto">{live}</span> : <span className="bars sm"><i /><i /><i /><i /></span>}</div>}
@@ -326,11 +327,11 @@ const Icon = ({ d }) => <svg viewBox="0 0 24 24" width="21" height="21" fill="no
 const clock = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
 
 // A job started from this conversation: where it stands, and its files to download or send on.
-function JobLine({ job }) {
+function JobLine({ job, where }) {
   if (!job) return null;
   const done = job.status === "Done";
   return (
-    <div className="job-line"><small>{done ? "✅ Finished" : job.status === "Waiting for PC runner" ? "⏳ In line" : job.status === "Running" ? `⚙ ${job.progress || "Working"}` : `${job.status}`}</small>
+    <div className="job-line"><small>{done ? "✅ Finished" : job.status === "Waiting for PC runner" ? `⏳ ${where || "In line"}` : job.status === "Running" ? `⚙ ${where ? `${where}: ` : ""}${job.progress || "Working"}` : `${job.status}`}</small>
       {done && job.result && <p className="small" dir="auto"><Linkify text={job.result} /></p>}
       {job.outputs?.map((f) => <div key={f.id || f.name} className="found"><b>{f.name}</b><FileActions file={f} /></div>)}
     </div>);

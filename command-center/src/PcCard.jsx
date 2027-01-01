@@ -1,19 +1,19 @@
-// The PCs that have the runner open: what each does now, which one leads, and whether all of them share the tasks.
-const ALIVE = 6 * 60000, WHAT = { lead: "Working (main)", help: "Working too", wait: "Waiting" };
+// The computers that do the work: which are on and how busy, which one leads, and how tasks are shared.
+import { machines, perMachine, totalCap } from "./machines.js";
 export function PcCard({ cc, setCC, notify }) {
-  const known = { ...(cc.runners || {}) }, cur = cc.runner;
-  if (cur?.id && !known[cur.id]) known[cur.id] = { host: cur.host, cloud: cur.cloud, at: cur.lastSeen, role: "lead" }; // a runner from before this screen
-  const on = (r) => Date.now() - Date.parse(r.at || 0) < ALIVE, pcs = Object.entries(known).filter(([, r]) => !r.cloud).sort(([, a], [, b]) => on(b) - on(a) || String(a.host).localeCompare(b.host));
-  const pref = cc.preferRunner || "auto", picked = pref.startsWith("pc:") ? pref.slice(3) : "", awake = pcs.filter(([, r]) => on(r)).length;
-  const pick = async (v, msg) => { if (await setCC({ preferRunner: v })) notify(msg); };
+  const list = machines(cc), pcs = list.filter((m) => !m.cloud), pref = cc.preferRunner || "auto", picked = pref.startsWith("pc:") ? pref.slice(3) : "", share = cc.sharePcs !== false;
+  const save = async (patch, msg) => { if (await setCC(patch)) notify(msg); };
   return (
-    <div className="card"><b>Which PC works</b>
+    <div className="card"><b>Computers and tasks</b>
       {!pcs.length && <p className="small muted">No PC has the runner open yet.</p>}
-      {pcs.map(([id, r]) => <div key={id} className="item-head"><div className="grow"><b>💻 {r.host}</b><small>{on(r) ? `${WHAT[r.role] || "On"}${r.jobs ? ` · ${r.jobs} task${r.jobs > 1 ? "s" : ""}` : ""}${r.claude === "none" ? " · not logged in to Claude" : ""}` : `Off · last seen ${new Date(r.at).toLocaleString()}`}</small></div>
-        {picked === id ? <span className="badge ok">Chosen</span> : <button className="ghost xs" onClick={() => pick(`pc:${id}`, on(r) ? `${r.host} takes over in about half a minute.` : `${r.host} is off. It takes over as soon as its runner is open.`)}>Use this PC</button>}</div>)}
-      {picked && <div className="row"><button className="ghost xs" onClick={() => pick("auto", "Automatic: the PC that is on works.")}>Choose automatically</button></div>}
-      <label className="chk"><input type="checkbox" checked={!!cc.sharePcs} onChange={async (e) => { const v = e.target.checked; if (await setCC({ sharePcs: v })) notify(v ? (awake > 1 ? "All PCs that are on now share the tasks." : "Saved. Open the runner on the other PC too, then they share the tasks.") : "Only one PC works now."); }} /> All PCs work together (share the tasks)</label>
-      <p className="muted small">The main PC also reads mail, answers calls and posts to social pages; the others take tasks from the same line. Each PC does its own number of jobs at the same time, so more of your Claude plan is used. The app can't switch on a PC that is off or has no runner open.</p>
+      {pcs.map((m) => <div key={m.id} className="item-head"><div className="grow"><b>💻 {m.name}</b><small>{m.on ? `${m.lead ? "Main" : share ? "Helps" : "Waiting"} · ${m.jobs.length} of ${perMachine(cc)} tasks${m.cpu != null ? ` · CPU ${m.cpu}% · memory ${m.mem}%` : ""}${m.ready ? "" : " · not logged in to Claude"}` : `Off · last seen ${new Date(m.at).toLocaleString()}`}</small></div>
+        {picked === m.id ? <span className="badge ok">Main</span> : <button className="ghost xs" onClick={() => save({ preferRunner: `pc:${m.id}` }, m.on ? `${m.name} becomes the main PC in about half a minute.` : `${m.name} is off. It becomes the main PC as soon as its runner is open.`)}>Make main</button>}</div>)}
+      {picked && <div className="row"><button className="ghost xs" onClick={() => save({ preferRunner: "auto" }, "Automatic: a PC that is on leads.")}>Choose the main PC automatically</button></div>}
+      <label className="chk"><input type="checkbox" checked={share} onChange={(e) => save({ sharePcs: e.target.checked }, e.target.checked ? "Tasks go to the least busy PC." : "Only the main PC works now.")} /> Share tasks: each goes to the least busy PC</label>
+      <label className="chk"><input type="checkbox" checked={!!cc.cloudHelp} onChange={(e) => save({ cloudHelp: e.target.checked }, e.target.checked ? "When every PC is full for 3 minutes, the cloud server switches on and helps." : "The cloud server works only when the PCs are off or you send a task there.")} /> Cloud server helps when all PCs are busy (paid by the hour)</label>
+      <label>Most tasks at once, all computers together
+        <select value={String(totalCap(cc))} onChange={(e) => save({ totalJobs: Number(e.target.value) }, "Saved.")}>{[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n}{n === 4 ? " (recommended)" : ""}</option>)}</select></label>
+      <p className="muted small">The main PC also reads mail, answers calls and posts to social pages. The app can't switch on a PC that is off or has no runner open.</p>
     </div>
   );
 }

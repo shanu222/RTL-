@@ -1,3 +1,4 @@
+import { whereIs } from "./machines.js";
 import { useEffect, useMemo, useState } from "react";
 import { uploadFile, formatSize } from "@rb/files.js";
 import { DESKS, BACKGROUND, EXPENSE_CATS, MAIL_TAGS, COST_CYCLES, COST_JOBS, DOC_ARRANGE, DOC_FETCH, APP_PREP, PLAY_CHECK, PLAY_FIX, expenseTotals, costTotals, money, deskById } from "./desks.js";
@@ -83,7 +84,7 @@ function Give({ agent, queue, notify, placeholder, extra, label = "Give this job
         }}>{busy || label}</button></div>
     </div>);
 }
-const Working = ({ cc, agent }) => { const l = (cc.queue || []).filter((q) => q.agent === agent && RUN.test(q.status) && !(q.slow && q.notBefore)).slice(0, 4); return l.map((q) => <div key={q.id} className="row working-row"><div className="grow"><b>{q.title || q.text.slice(0, 90)}</b><small>{q.status === "Running" ? q.progress || "Working" : q.status === "Needs your yes" ? "Needs your yes on the Command page" : "In line"}</small></div></div>); };
+const Working = ({ cc, agent }) => { const l = (cc.queue || []).filter((q) => q.agent === agent && RUN.test(q.status) && !(q.slow && q.notBefore)).slice(0, 4); return l.map((q) => <div key={q.id} className="row working-row"><div className="grow"><b>{q.title || q.text.slice(0, 90)}</b><small>{q.status === "Running" ? q.progress || "Working" : q.status === "Needs your yes" ? "Needs your yes on the Command page" : "Not started"} · {whereIs(cc, q)}</small></div></div>); };
 
 function DeskPage({ d, book, cc, setCC, queue, notify, talkTo, who, back }) {
   const items = cc.desk?.[d.id] || [], [f, setF] = useState(""), [open, setOpen] = useState(null), [q, setQ] = useState(""), [app, setApp] = useState("");

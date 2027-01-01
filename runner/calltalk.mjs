@@ -2,6 +2,7 @@
 // kept in the vault), so the server between them sees only ciphertext. It works only for a call the team really made in
 // the last 30 minutes, and because the phone may be locked it can't say yes to anything that waits for his approval.
 import crypto from "node:crypto";
+import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting } from "./rb/machines.js";
 const AAD = Buffer.from("rtl-call/v1");
 export function sealFor(key, o) { const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", Buffer.from(key, "base64"), iv); c.setAAD(AAD); return Buffer.concat([iv, c.update(JSON.stringify(o), "utf8"), c.final(), c.getAuthTag()]).toString("base64"); }
 export function openFrom(key, s) { const b = Buffer.from(s, "base64"), d = crypto.createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), b.subarray(0, 12)); d.setAAD(AAD); d.setAuthTag(b.subarray(-16)); return JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8")); }
@@ -13,15 +14,20 @@ export function makeCallTalk({ cc, mutate, reload, turn, team, agentOfJob, send,
     const c = cc(), l = team();
     return [`COMPANY: Resilience Technologies Labs.`,
       `RTL apps: ${(c.apps || []).map((x) => `${x.name}${x.adminOk ? " [admin connected]" : ""}${c.appOwners?.[x.name] ? ` — managed by ${l.find((m) => m.id === c.appOwners[x.name])?.name}` : ""}`).join("; ")}`,
+      `COMPUTERS: ${machineLines(c)}`, `NEXT TASK GOES TO: ${whereIs(c, { status: "Waiting for PC runner" })}`,
       `MAIL: ${(c.mailAccounts || []).map((a) => `${a.address}: ${(c.mail?.[a.id]?.items || []).filter((x) => x.urgent && !x.doneAt).slice(0, 5).map((x) => `${x.from}: ${x.subject} — ${x.why}`.slice(0, 200)).join(" | ") || "nothing urgent"}`).join("\n")}`,
       `SECURITY: ${(c.guard?.items || []).map((x) => x.title).join("; ") || "nothing suspicious"}`,
-      ...(c.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q, c.customAgents || []); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"}: ${q.status}${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}` : ""} — ${String(q.title || q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}`; })].join("\n");
+      ...(c.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q, c.customAgents || []); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"}: ${q.status} (${whereIs(c, q)})${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}` : ""} — ${String(q.title || q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}`; })].join("\n");
   };
   async function act(o, t) { // what may be done from a phone that may be locked
     const c = cc(), l = team(), who = l.find((x) => x.id === o.agent) || l.find((x) => x.id === t.agent), at = new Date().toISOString();
-    const find = (id) => (c.queue || []).find((q) => /Running|Waiting/.test(q.status) && String(q.id).startsWith(String(id || "").replace("#", "")) && id);
-    if (o.action === "job" && o.job && who) { const prev = o.continues && (c.queue || []).find((q) => String(q.id).startsWith(String(o.continues).replace("#", ""))); await mutate((b) => { const k = b.settings.commandCenter; k.queue = [{ id: crypto.randomUUID(), section: who.id, agent: who.id, text: String(o.job).slice(0, 6000), status: "Waiting for PC runner", createdAt: at, from: "call", ...(prev ? { continues: prev.id } : {}), ...(o.slow === true ? { slow: true } : {}) }, ...(k.queue || [])].slice(0, 200); }); return true; }
+    const find = (id) => (c.queue || []).find((q) => (isActive(q) || isWaiting(q)) && String(q.id).startsWith(String(id || "").replace("#", "")) && id);
+    if (o.action === "job" && o.job && who) { const prev = o.continues && (c.queue || []).find((q) => String(q.id).startsWith(String(o.continues).replace("#", ""))); await mutate((b) => { const k = b.settings.commandCenter; k.queue = [{ id: crypto.randomUUID(), section: who.id, agent: who.id, text: String(o.job).slice(0, 6000), status: "Waiting for PC runner", createdAt: at, from: "call", ...(prev ? { continues: prev.id } : {}), ...(o.slow === true ? { slow: true } : {}), ...(findMachine(k, o.on) ? { on: findMachine(k, o.on) } : {}), ...(o.at && parseAt(o.at) ? { notBefore: parseAt(o.at), planned: true } : {}) }, ...(k.queue || [])].slice(0, 200); }); return true; }
     if (o.action === "stop" || (o.action === "change" && o.job)) { const j = find(o.target); if (!j) return false; await mutate((b) => { const q = b.settings.commandCenter.queue.find((x) => x.id === j.id); if (!q) return; if (q.status === "Running") { if (o.action === "stop") q.stopRequest = at; else q.change = String(o.job).slice(0, 6000); } else if (o.action === "stop") Object.assign(q, { status: "Stopped", result: "Stopped before it started.", updatedAt: at }); else q.text = String(o.job).slice(0, 6000); }); return true; }
+    if (["move", "later", "now"].includes(o.action)) {
+      const j = find(o.target), to = findMachine(c, o.on), at = parseAt(o.at); if (!j || (o.action === "move" && to === null) || (o.action === "later" && !at)) return false;
+      await mutate((b) => { const k = b.settings.commandCenter; Object.assign(k, o.action === "move" ? moveJob(k, j.id, to) : o.action === "later" ? laterJob(k, j.id, at) : startNow(k, j.id)); }); return true;
+    }
     return true;
   }
   return async function onCall(m) {
@@ -41,7 +47,7 @@ export function makeCallTalk({ cc, mutate, reload, turn, team, agentOfJob, send,
       log(first ? `📞 answered: ${a.title}` : `📞 "${text.slice(0, 120)}"`);
       const o = await turn({ text, alternatives: msg.alternatives, lang: msg.lang, wantAlt: ur, agent: l.find((x) => x.id === t.agent)?.name,
         roster: l.map((x) => `${x.id} | ${x.name} | ${x.role} | can: ${String(x.can || "").slice(0, 160)}`).join("\n"),
-        status: `THIS CALL is about: ${a.title}. ${a.text || ""}\nSaid so far in this call:\n${t.log.slice(-8).join("\n") || "nothing yet"}\nOn this call screen he can hear, ask, start, stop and change jobs. A yes to something waiting for his approval must be given in the opened app: say so if he says yes. Files, saving notes and checks also need the app.\n\n${status()}` });
+        status: `THIS CALL is about: ${a.title}. ${a.text || ""}\nSaid so far in this call:\n${t.log.slice(-8).join("\n") || "nothing yet"}\nOn this call screen he can hear, ask, start, stop, move, schedule and change jobs. A yes to something waiting for his approval must be given in the opened app: say so if he says yes. Files, saving notes and checks also need the app.\n\n${status()}` });
       let say = o.say || (ur ? "جی" : "Yes"), alt = o.say_alt || "";
       if (!first && o.agent && l.some((x) => x.id === o.agent)) t.agent = o.agent;
       if (["approve", "save", "file", "sync", "check", "standup", "add_channel"].includes(o.action) && !first) { say = ur ? "اس کے لیے ایپ کھول لیں، وہاں یہ ایک بٹن سے ہو جائے گا۔" : "Please open the app for this; it takes one tap there."; alt = ur ? "इसके लिए ऐप खोल लें, वहाँ यह एक बटन से हो जाएगा।" : ""; }

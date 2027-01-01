@@ -1,6 +1,6 @@
-import { roleOf, leadOnly } from "../lead.mjs"; import assert from "node:assert";
+import { roleOf, leadOnly } from "../lead.mjs"; import { machines, bestFor, mayTake, whereIs, moveJob, laterJob, startNow, parseAt, findMachine } from "../rb/machines.js"; import assert from "node:assert";
 const N = Date.now(), t = (m) => new Date(N - m * 60000).toISOString(), A = { id: "a" }, B = { id: "b" }, C = { id: "c", cloud: true };
-const on = (lead, ages, x = {}) => ({ runner: { id: lead, cloud: lead === "c", lastSeen: t(ages[lead]) }, runners: Object.fromEntries(Object.entries(ages).map(([k, v]) => [k, { at: t(v) }])), ...x });
+const on = (lead, ages, x = {}) => ({ runner: { id: lead, cloud: lead === "c", lastSeen: t(ages[lead]) }, runners: Object.fromEntries(Object.entries(ages).map(([k, v]) => [k, { at: t(v), host: k.toUpperCase(), cloud: k === "c" }])), sharePcs: false, ...x });
 const R = (c) => [A, B, C].map((m) => roleOf(c, m, N)).join(" ");
 assert.equal(R({}), "lead lead lead");
 assert.equal(R(on("a", { a: 1, b: 1 })), "lead wait wait");
@@ -13,4 +13,27 @@ assert.equal(R(on("a", { a: 1, b: 30 }, { preferRunner: "pc:b" })), "lead lead w
 assert.equal(R(on("a", { a: 1, c: 1 }, { preferRunner: "cloud" })), "lead wait lead");     // the cloud takes over when asked
 assert.equal(R(on("c", { a: 1, c: 1 }, { preferRunner: "cloud" })), "wait wait lead");
 assert.equal(R(on("c", { a: 1, c: 1 })), "lead lead lead");                                // a PC takes over from the cloud
-assert.ok(leadOnly({ id: "social" })); assert.ok(!leadOnly({ id: "backend", dept: "build", role: "Backend Developer" })); console.log("lead ok");
+assert.ok(leadOnly({ id: "social" })); assert.ok(!leadOnly({ id: "backend", dept: "build", role: "Backend Developer" })); 
+// Who takes the next task
+const W = (id, x = {}) => ({ id, status: "Waiting for PC runner", createdAt: t(0), ...x }), run = (id, pc) => ({ id, status: "Running", pc });
+const C2 = (queue, x = {}) => on("a", { a: 1, b: 1, c: 1 }, { sharePcs: true, queue, ...x }), who = (c, q, o) => bestFor(c, q, { now: N, ...o })?.id || null;
+assert.equal(who(C2([]), W("n")), "a");                                                    // all free: the main PC
+assert.equal(who(C2([run("1", "a")]), W("n")), "b");                                       // a is busy: the other PC
+assert.equal(who(C2([run("1", "a"), run("2", "b")]), W("n")), "a");                        // equal again; the cloud is not used without his yes
+assert.equal(who(C2([run("1", "a"), run("2", "b")], { cloudHelp: true }), W("n")), "c");   // allowed: the free cloud server
+assert.equal(who(C2([1, 2, 3, 4].map((i) => run(String(i), i % 2 ? "a" : "b"))), W("n")), null); // four at once is the limit
+assert.equal(who(C2([run("1", "a")]), W("n"), { leadOnly: true }), "a");                   // posting stays on the main PC
+const off = C2([]); off.runners.b.at = t(30); assert.equal(who(off, W("n", { on: "b" })), null); assert.match(whereIs(off, W("n", { on: "b" }), N), /Waits for B \(it is off\)/);
+const hotA = C2([run("1", "b")]); hotA.runners.a.cpu = 80; hotA.runners.a.mem = 90; assert.equal(who(hotA, W("n")), "b"); // a slow computer counts as busier
+const noLogin = C2([run("1", "a")]); noLogin.runners.b.ready = false; assert.equal(who(noLogin, W("n")), "a");
+assert.ok(mayTake(C2([run("1", "a")]), "b", W("n"), { now: N })); assert.ok(!mayTake(C2([run("1", "a")]), "a", W("n"), { now: N }));
+assert.ok(mayTake(C2([run("1", "a")]), "a", W("n", { createdAt: t(2) }), { now: N }));      // b didn't take it for a minute
+assert.ok(!mayTake(C2([]), "c", W("n", { createdAt: t(9) }), { now: N }));                  // the paid cloud never takes one by itself
+assert.equal(roleOf(C2([W("n", { on: "cloud" })]), C, N), "help"); assert.equal(who(C2([]), W("n", { on: "cloud" })), "c");
+// Move, schedule, start now
+let c = C2([run("1", "a"), W("2")]); c = { ...c, ...moveJob(c, "1", "b") }; assert.ok(c.queue[0].moveRequest && c.queue[0].on === "b"); assert.match(whereIs(c, c.queue[0], N), /Moving to B/);
+const at = parseAt(new Date(N + 3600000 + 5 * 3600000).toISOString().slice(0, 16)); assert.ok(Math.abs(Date.parse(at) - N - 3600000) < 61000); // Pakistan time
+c = { ...c, ...laterJob(c, "2", at) }; assert.equal(c.queue[1].notBefore, at); assert.match(whereIs(c, c.queue[1], N), /^Starts /); c = { ...c, ...startNow(c, "2") }; assert.equal(c.queue[1].notBefore, null);
+c = { ...c, ...laterJob(c, "1", at) }; assert.equal(c.queue[0].pauseRequest, at); assert.equal(parseAt("2020-01-01T10:00"), null);
+assert.equal(findMachine(c, "the cloud server"), "cloud"); assert.equal(findMachine(c, "any"), ""); assert.equal(findMachine(c, "nothing"), null); assert.equal(machines({}).length, 1);
+console.log("lead ok");

@@ -71,6 +71,7 @@ const { api: rbApi } = await import("./rb/api.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
 const { blankRecord } = await import("./rb/schema.js");
 const { agentOfJob, teamWith, assignManagers } = await import("./rb/team.js");
+const { machines, mayTake, perMachine, totalCap, bestFor, isWaiting } = await import("./rb/machines.js");
 const { SCHEDULES, BACKGROUND, inboxPerson, scheduleOf, deskById, expenseTotals, costTotals, money } = await import("./rb/desks.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
@@ -226,7 +227,7 @@ async function askOwnerWait(id, question) {
     try { book = await vault.reload(); } catch { continue; }
     const q = job(id);
     if (!q) return false;
-    if (q.stopRequest || q.change) return false;
+    if (q.stopRequest || q.change || q.moveRequest || q.pauseRequest) return false;
     if (q.approval?.answer) { await patchJob(id, { status: "Running", question: null }); return q.approval.answer === "yes"; }
   }
   return false;
@@ -542,6 +543,12 @@ async function stopped(q, agent, dir, said) {
   const fresh = job(q.id) || q, change = fresh.change;
   const soFar = said.slice(-4).join("\n").slice(-1200) || "It had only just started.";
   const outs = await uploadOutputs(dir, q, agent).catch(() => []);
+  if (!fresh.stopRequest && !change && (fresh.moveRequest || fresh.pauseRequest)) { // not ended: it goes on elsewhere or later, from its saved progress
+    const names = new Set(outs.map((o) => o.name));
+    await patchJob(q.id, { status: "Waiting for PC runner", resume: true, question: null, approval: null, moveRequest: null, pauseRequest: null, notBefore: fresh.pauseRequest || null, planned: !!fresh.pauseRequest || null,
+      files: [...(fresh.files || []).filter((f) => !names.has(f.name)), ...outs], checkpoint: fresh.checkpoint || { done: soFar.slice(0, 800), next: "Carry on from there" }, progress: fresh.pauseRequest ? "Paused; carries on at the chosen time" : "Moving to another computer" });
+    log(`■ ${agent.name}: ${fresh.pauseRequest ? `paused until ${new Date(fresh.pauseRequest).toLocaleString()}` : "moving to another computer"}`); return;
+  }
   const result = `Stopped${change ? " to switch to your updated instructions" : " as you asked"}. Done up to that point: ${soFar}`;
   await patchJob(q.id, { status: "Stopped", result: result.slice(0, 1500), outputs: outs, progress: null, stopRequest: null, finishedAt: new Date().toISOString() });
   memory.job(agent, q, "Stopped", result, ""); await bgMark(q, false).catch(() => {});
@@ -557,7 +564,7 @@ async function stopped(q, agent, dir, said) {
 setInterval(async () => {
   if (!controllers.size) return;
   try { book = await vault.reload(); } catch { return; }
-  for (const [id, ac] of controllers) { const q = job(id); if ((q?.stopRequest || q?.change) && !ac.signal.aborted) { log("■ stop requested"); ac.abort(); } }
+  for (const [id, ac] of controllers) { const q = job(id); if ((q?.stopRequest || q?.change || q?.moveRequest || q?.pauseRequest) && !ac.signal.aborted) { log("■ stop requested"); ac.abort(); } }
 }, 8000);
 
 
@@ -575,7 +582,7 @@ How to talk:
 - When he gives clear work, pick the member whose job it is, say in one sentence what you'll do, and start it (action "job"). Write "job" as a clear English instruction for the developer, keeping every detail he gave (project names, URLs, wording).
 - If the work belongs to another member, say so and hand it to them (set "agent" to that member). If nobody in the roster does that kind of work, say nobody in the team does it yet and he can add a member for it in the Team page; no job.
 - Understand him like a person would: he mixes Urdu, Hindi and English, and the speech-to-text makes mistakes (wrong words, Urdu written in Hindi script or English, missing words). Work out the most likely meaning from the words, the alternatives, the conversation so far and the status. Never answer "I don't understand" — if it's still unclear, say what you think he means and ask one short yes/no question to confirm (action "none").
-- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. "Running" = working now; "Waiting for PC runner" = queued, not started yet (the PC runs up to 3 jobs at once, each in its own browser; a job that builds on another waits for it). Never say someone is working on a job that is only waiting, never invent progress, never say something is done unless the status says Done.
+- Questions like "who is working on what" / "کون کس پر کام کر رہا ہے": answer only from the status given. "Running" = working now; "Waiting for PC runner" = queued, not started yet (each computer runs a few jobs at once, each in its own browser; a job that builds on another waits for it). Never say someone is working on a job that is only waiting, never invent progress, never say something is done unless the status says Done.
 - When you start a job, say it is saved and the PC starts it in a moment (several people can work at once; if it builds on a colleague's unfinished job it starts after that one) — not that it is already done.
 - Buying, paying, publishing, submitting, sending messages or deleting: still start the job, and tell him he'll be asked for his yes in the app before that step.
 - Questions about what the team has or can do ("which Facebook pages do you have", "who handles this page", "which YouTube channels", "which Google accounts", "can you deploy on Vercel", "who uploads to YouTube"): answer straight from ACCOUNTS & ACCESS and the roster in the status — name the pages, channels, accounts and the member who does that work, and say plainly if something is not connected yet and how he can connect it.
@@ -588,6 +595,9 @@ How to talk:
 - Work on one RTL app (its admin data, a fix, a new version, a report): give it to that app's manager from "RTL apps" in the status, if one is assigned; app builds/publishing otherwise go to Zara (app-lead) / Ayesha K. (publisher).
 - STOP a task ("stop it", "روک دو", "بند کرو یہ کام"): set action "stop" and "target" = the #id of the Running or waiting job (if unclear which, ask). Say it is being stopped and he'll get what was done so far.
 - CHANGE a task that is running or waiting ("change it to…", "اس میں یہ کر دو", "نہیں، ایسے کرو"): set action "change", "target" = its #id and "job" = the full updated English instruction (the old task with his changes). Say the old one stops now and the updated one starts from where it got to.
+- WHERE WORK RUNS: the COMPUTERS line in the status lists each PC and the cloud server, whether it is on and how busy. A new task goes by itself to the least busy one that is on. When you start a task, say in a few words where it runs, from NEXT TASK GOES TO ("یہ PC … پر چلے گا"). When he asks where a task is, answer from its line in the status. Never name a computer that is off as working.
+- MOVE a task ("یہ نئے PC پر کر دو", "run it on the cloud"): action "move", "target" = its #id, "on" = the machine's id from COMPUTERS ("cloud" for the cloud server, "any" to let it choose). For a new task he wants on a certain machine: action "job" with "on". If that machine is off, say the task waits until it is on (the cloud server is switched on by itself and costs money while it runs).
+- TIME: "do it at 9 tonight" for a new task: action "job" with "at". For a running or waiting task ("اسے رات 9 بجے کرو", "pause it until tomorrow"): action "later" with "target" and "at"; a running one pauses and carries on then. "Start it now": action "now" with "target". "at" is Pakistan time, worked out from TIME NOW. If he gives no time, ask for it.
 - "Daily update", "what did everyone do today", "سب کی رپورٹ": set action "standup" (each member reports and suggests improvements; it shows under the 🔔 bell → Daily in about a minute). If DAILY UPDATE in the status is recent, answer from it.
 - Company memory (lessons the team learned, earlier decisions) is in the status as MEMORY — use it; never say you forgot something that is there.
 - Notes, spending and lists: when he tells you something to keep, set action "save" with "section" and "item": spending ("500 کا پیٹرول ڈلوایا") → section "expenses", item {"amount":500,"currency":"PKR","merchant":"Petrol","category":"Transport"} (categories: Food, Transport, Bills, Shopping, Software & hosting, Health, Family, Education, Cash withdrawal, Transfer, Other); what he did, ate, drank, slept, exercised or how he feels → section "diary", item {"title":"<what he said, in short English>"}; work his sir gave him that he only wants noted → section "ndma", item {"title","due"}; a company cost ("DigitalOcean 12 dollar monthly for MITO360") → section "costs", item {"service","app","amount","currency","cycle":"monthly|yearly|once"}. If he wants the work done, start a job instead.
@@ -600,7 +610,7 @@ How to talk:
 - If he says bye / that's all, say a short goodbye and set "end": true.
 CHAT MODE (when the message says "Mode: chat"): he is typing, not talking. Reply like Claude in a chat as the team coordinator: clear, helpful plain text; as long as needed (short paragraphs or simple "- " lines are fine), no markdown headings or bold. Always write full URLs so he can copy them. "say_alt" is not needed.
 Reply with ONLY one JSON object, no other text:
-{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|save|file|check|sync|add_channel|approve|stop|change|standup","section":"<for save>","item":{},"find":"<for file>","slow":false,"approve":"<#id for approve>","target":"<#id for stop/change>","answer":"yes|no","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
+{"agent":"<member id or empty>","say":"<what to speak (or the chat reply), in the reply language>","say_alt":"<the same sentence in Hindi Devanagari script, only if asked>","action":"none|job|save|file|check|sync|add_channel|approve|stop|change|move|later|now|standup","on":"<machine for job/move, or empty>","at":"<YYYY-MM-DDTHH:mm for job/later, or empty>","section":"<for save>","item":{},"find":"<for file>","slow":false,"approve":"<#id for approve>","target":"<#id for stop/change/move/later/now>","answer":"yes|no","job":"<English instruction or empty>","channel":"<only for add_channel>","continues":"<#id of the finished job this builds on, or empty>","end":false}`;
 
 // Only Claude's own sign-in errors (not GitHub/website "not logged in" messages inside a job's report).
 const NO_CREDIT = { ur: "Claude کا API کریڈٹ ختم ہو گیا ہے۔ سیٹنگز میں Claude کھول کر اپنے پلان کا ٹوکن ڈالیں یا کریڈٹ بڑھائیں۔", hi: "क्लॉड का एपीआई क्रेडिट ख़त्म हो गया है। सेटिंग्स में क्लॉड खोलकर अपने प्लान का टोकन डालें या क्रेडिट बढ़ाएँ।", en: "The Claude API credit is used up. In Settings, open Claude and add your plan token, or add credit." };
@@ -711,6 +721,7 @@ function turnText(msg) {
     msg.alternatives?.length ? `The phone also heard it as: ${msg.alternatives.map((a) => `"${a}"`).join(" / ")}` : "",
     msg.mode === "chat" ? "Reply language: the language and script he wrote in (English if he wrote English)." : `Reply language: ${msg.lang?.startsWith("ur") ? "Urdu in Urdu script" : msg.lang?.startsWith("hi") ? "Urdu/Hindi in Urdu script" : "English"}${msg.wantAlt ? '; also fill "say_alt" in Hindi Devanagari script' : ""}.`,
     msg.agent ? `He is currently talking with: ${msg.agent}.` : "",
+    `TIME NOW in Pakistan: ${new Date().toLocaleString("sv-SE", { timeZone: "Asia/Karachi" }).slice(0, 16).replace(" ", "T")} (${new Date().toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", weekday: "long" })})`,
     `Team roster (id | name | role | does):\n${msg.roster}`,
     `Status now:\n${msg.status}`,
     `MEMORY (lessons the team learned):\n${memory.company().slice(-1500) || "none yet"}`,
@@ -861,28 +872,48 @@ function browserArgs(slot) {
   if (slot === 0) return ["--user-data-dir", path.join(HERE, "browser-profile"), ...extra];
   return [...(fs.existsSync(SESSIONS_FILE) ? ["--isolated", "--storage-state", SESSIONS_FILE] : ["--isolated"]), ...extra];
 }
+// How busy this computer is (measured every 15 seconds), and whether Claude is usable here.
+let load = { cpu: null, mem: null }, lastCpu = null;
+function measure() {
+  const t = os.cpus().reduce((a, c) => { const x = Object.values(c.times).reduce((n, v) => n + v, 0); return { idle: a.idle + c.times.idle, all: a.all + x }; }, { idle: 0, all: 0 });
+  const cpu = lastCpu && t.all > lastCpu.all ? Math.round(100 * (1 - (t.idle - lastCpu.idle) / (t.all - lastCpu.all))) : load.cpu; lastCpu = t;
+  load = { cpu: load.cpu == null || cpu == null ? cpu : Math.round((load.cpu + cpu) / 2), mem: Math.round(100 * (1 - os.freemem() / os.totalmem())) };
+}
+measure(); setInterval(measure, 15000);
+const claudeReady = () => { const e = claudeEnv(); return !e.error && !(e.mode === "plan" && !planLoggedIn()) && !(e.mode === "api" && Date.now() - Date.parse(cc().noCredit || 0) < 3 * 3600000); };
 const running = new Map(); // job id → slot
 let mainBusy = false;
 // Two PCs may look at the same line of tasks: a task belongs to the one whose mark is saved first.
 async function claim(id) {
   let ok = false;
-  await mutate((b) => { ok = false; const x = (b.settings.commandCenter?.queue || []).find((y) => y.id === id); if (x?.status === "Waiting for PC runner") { Object.assign(x, { status: "Running", host: os.hostname(), updatedAt: new Date().toISOString() }); noteBusy(b); ok = true; } });
+  await mutate((b) => { ok = false; const x = (b.settings.commandCenter?.queue || []).find((y) => y.id === id); if (x?.status === "Waiting for PC runner" && (!x.on || x.on === cfg.runnerId || (x.on === "cloud" && IS_CLOUD)) && (!x.notBefore || Date.parse(x.notBefore) <= Date.now())) { Object.assign(x, { status: "Running", pc: cfg.runnerId, host: IS_CLOUD ? "Cloud server" : os.hostname(), moveRequest: null, pauseRequest: null, planned: null, updatedAt: new Date().toISOString() }); noteBusy(b); ok = true; } });
   return ok;
 }
-function startJobs(helping = false) {
-  const max = Math.max(1, Math.min(5, Number(cc().parallelJobs ?? 3)));
-  const all = cc().queue || [];
-  const ready = [...all].reverse().filter((x) => x.status === "Waiting for PC runner" && !running.has(x.id) && (!x.notBefore || Date.parse(x.notBefore) < Date.now()) &&
-    !(helping && leadOnly(agentOfJob(x, cc().customAgents || []))) && (!x.continues || /Done|Stopped|Failed/.test(all.find((y) => y.id === x.continues)?.status || "Done")));
+let starting = 0;
+function startJobs() {
+  const all = cc().queue || [], live = { ...load, ready: claudeReady(), lead: active };
+  const ready = [...all].reverse().filter((x) => isWaiting(x) && !running.has(x.id) && (!x.notBefore || Date.parse(x.notBefore) < Date.now()) &&
+    (!x.continues || /Done|Stopped|Failed/.test(all.find((y) => y.id === x.continues)?.status || "Done")));
   for (const q of [...ready.filter((x) => !x.slow), ...ready.filter((x) => x.slow)]) {
-    if (running.size >= max) break;
-    if (q.slow && (running.size || cc().slowOff)) break; // long background work only when nobody else is working, one at a time
+    if (running.size >= perMachine(cc()) || starting) break; // one new task at a time, so the others' load is known before the next
+    if (q.slow && !q.on && (running.size || cc().slowOff)) break; // long background work only when nobody else is working, one at a time
+    if (!mayTake(cc(), cfg.runnerId, q, { live, leadOnly: leadOnly(agentOfJob(q, cc().customAgents || [])) })) continue;
     const slot = !mainBusy && !login?.alive && !healthRunning ? 0 : 1 + running.size;
     if (slot === 0) mainBusy = true;
-    running.set(q.id, slot); jobRunning = true;
+    running.set(q.id, slot); jobRunning = true; starting++;
     log(`▶ starting in ${slot === 0 ? "the team browser" : `its own browser window (#${slot + 1})`} — ${running.size} job(s) running`);
-    claim(q.id).then((ok) => (ok ? runJob(q, slot) : log("  another PC already took it"))).catch((e) => log("⚠ job:", e.message)).finally(() => { running.delete(q.id); if (slot === 0) mainBusy = false; jobRunning = running.size > 0; });
+    claim(q.id).finally(() => { starting--; }).then((ok) => (ok ? runJob(q, slot) : log("  another PC already took it"))).catch((e) => log("⚠ job:", e.message)).finally(() => { running.delete(q.id); if (slot === 0) mainBusy = false; jobRunning = running.size > 0; });
   }
+}
+// Every PC is full and a task has waited 3 minutes: switch the cloud server on, only if he allowed that. It goes off by itself.
+let cloudAskedAt = 0;
+async function callCloud() {
+  const c = cc(), q = c.queue || [], now = Date.now(), list = machines(c), cloud = list.find((m) => m.cloud);
+  if (IS_CLOUD || cloud?.on || now - cloudAskedAt < 15 * 60000) return;
+  const due = q.filter((x) => isWaiting(x) && !(Date.parse(x.notBefore || 0) > now));
+  const wanted = due.some((x) => x.on === "cloud") || (c.cloudHelp && due.some((x) => !x.on && !x.slow && now - Math.max(Date.parse(x.updatedAt || x.createdAt), Date.parse(x.notBefore || 0) || 0) > 3 * 60000) && !list.some((m) => m.on && m.ready && m.jobs.length < perMachine(c)) && list.reduce((n, m) => n + m.jobs.length, 0) < totalCap(c));
+  if (!wanted) return; cloudAskedAt = now;
+  try { const r = await rbApi("/api/relay/cloud"); if (r.enabled && r.vmState !== "RUNNING") { await rbApi("/api/relay/cloud", { method: "POST", body: { action: "start" } }); log("☁ The PCs are busy: switching the cloud server on to help."); } } catch (e) { log("⚠ cloud server:", e.message); }
 }
 
 // Main loop: jobs start in parallel (see above), oldest first. Heartbeat so the phone can show "PC online".
@@ -904,13 +935,13 @@ async function rescueJobs() {
     const cuts = (q.cuts || 0) + 1;
     if (cuts > 6) { await patchJob(q.id, { status: "Failed", result: `It was cut off ${cuts} times. Saved so far: ${q.checkpoint?.done || q.progress || "nothing"}`, progress: null }); await alertOwner({ kind: "problem", title: "A task keeps being cut off", text: q.text.slice(0, 300), agent: q.agent, jobId: q.id }); continue; }
     log(`↻ carrying on an interrupted job: ${q.text.slice(0, 80)}`);
-    await patchJob(q.id, { status: "Waiting for PC runner", resume: true, cuts });
+    await patchJob(q.id, q.stopRequest ? { status: "Stopped", stopRequest: null, result: "Stopped. The computer it ran on is off.", finishedAt: new Date().toISOString() } : { status: "Waiting for PC runner", resume: true, cuts, notBefore: q.pauseRequest || null, moveRequest: null, pauseRequest: null });
   }
 }
 // Every PC with the runner open is listed in the app, with what it does now.
 function notePresence(b, role) {
   const c = b.settings.commandCenter, old = Object.entries(c.runners || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 14 * 86400000);
-  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", note: updateNote } };
+  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, ...load, ready: claudeReady(), version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", note: updateNote } };
 }
 async function presence() { lastBeat = Date.now(); await mutate((b) => { b.settings.commandCenter ||= {}; noteBusy(b); notePresence(b, myRole() === "help" ? "help" : "wait"); }); }
 async function beat() {
@@ -921,7 +952,8 @@ async function beat() {
 }
 // While a PC runner is on, the PC tells the server it's alive every minute, so the cloud server stays off.
 setInterval(() => { rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc", auto: cc().cloudAuto !== false } }).catch(() => {}); }, 60000);
-let standingSince = 0;
+let idleSince = 0;
+const hasDue = () => (cc().queue || []).some((q) => isWaiting(q) && !(Date.parse(q.notBefore || 0) > Date.now()) && bestFor(cc(), q)?.id === cfg.runnerId); // a task this machine is about to take
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
 setInterval(() => { if ((active || standing) && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
 // ── Daily update: every member reports what they did, what they're on, and how to do better ──
@@ -1139,13 +1171,14 @@ for (;;) {
     // (turned off) — or straight away when started with "Make this PC the main runner.bat".
     if (!takeover && !isLeader()) {
       const help = myRole() === "help"; active = false;
-      if (!standing || help !== helping) { standingSince = Date.now(); log(help ? `🤝 Working together with ${cc().runner?.host}: this PC takes tasks from the same line.` : `⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); standing = true; helping = help; await presence().catch(() => {}); }
-      if (IS_CLOUD && cc().cloudAuto !== false && cc().preferRunner !== "cloud" && !running.size && Date.now() - standingSince > 5 * 60000) {
-        log("☁ The PC is back and nothing is running here — switching this cloud server off to save cost.");
+      if (!standing || help !== helping) { idleSince = Date.now(); log(help ? `🤝 Working together with ${cc().runner?.host}: this PC takes tasks from the same line.` : `⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); standing = true; helping = help; await presence().catch(() => {}); }
+      if (IS_CLOUD && cc().cloudAuto !== false && cc().preferRunner !== "cloud" && !running.size && !hasDue() && Date.now() - idleSince > 5 * 60000) {
+        log("☁ Nothing is left to do here: switching this cloud server off to save cost.");
         await saveTeamData(true).catch(() => {});
         try { execSync("shutdown -h now"); } catch (e) { log("⚠ couldn't switch off:", e.message); }
       }
-      if (help) startJobs(true);
+      if (running.size) idleSince = Date.now();
+      if (help) startJobs();
       await maybeUpdate();
       await sleep(running.size ? 8000 : 20000); continue;
     }
@@ -1164,7 +1197,7 @@ for (;;) {
       }
     }
     await rescueJobs(); await rescueCredit().catch((e) => log("⚠", e.message));
-    startJobs();
+    startJobs(); callCloud();
     await watch();
     await saveTeamData();
     await maybeUpdate();

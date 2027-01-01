@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { agentOfJob } from "./team.js";
+import { JobTools, Where, Computers } from "./JobTools.jsx";
+import { isActive } from "./machines.js";
 
 // 🔔 One place for everything happening: tasks running now (stop or change them), finished updates, and the
 // team's daily update with each member's suggestions.
@@ -11,7 +13,7 @@ export function Bell({ cc, setCC, notify }) {
   const [open, setOpen] = useState(false), [tab, setTab] = useState("run");
   const [seen, setSeen] = useState(() => { try { return localStorage.getItem(SEEN) || ""; } catch { return ""; } });
   const q = cc.queue || [];
-  const running = q.filter((x) => RUN.test(x.status));
+  const running = q.filter((x) => RUN.test(x.status)).sort((a, b) => isActive(b) - isActive(a) || String(a.notBefore || "").localeCompare(String(b.notBefore || "")));
   const alerts = (cc.alerts || []).filter((x) => !x.jobId).slice(0, 15);
   const updates = q.filter((x) => !RUN.test(x.status)).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))).slice(0, 40);
   const fresh = updates.filter((x) => String(x.updatedAt || x.createdAt) > seen).length;
@@ -22,13 +24,14 @@ export function Bell({ cc, setCC, notify }) {
       <button className="ghost sm bell" aria-label={`Notifications${badge ? `, ${badge} new` : ""}`} onClick={() => setOpen((o) => !o)}>🔔{badge > 0 && <span className="bell-badge">{badge}</span>}</button>
       {open && <div className="bell-panel" role="dialog" aria-label="Notifications">
         <div className="bell-tabs">
-          <button className={tab === "run" ? "on" : ""} onClick={() => setTab("run")}>Running ({running.length})</button>
+          <button className={tab === "run" ? "on" : ""} onClick={() => setTab("run")}>Tasks ({running.length})</button>
           <button className={tab === "upd" ? "on" : ""} onClick={() => setTab("upd")}>Updates{fresh ? ` (${fresh})` : ""}</button>
           <button className={tab === "day" ? "on" : ""} onClick={() => setTab("day")}>Daily</button>
           <button className="ghost xs" aria-label="Close" onClick={() => setOpen(false)}>✕</button>
         </div>
         <div className="bell-list">
-          {tab === "run" && (running.length ? running.map((x) => <RunItem key={x.id} x={x} setCC={setCC} notify={notify} />) : <p className="muted small">Nothing running. Say or type a task and it shows here.</p>)}
+          {tab === "run" && <Computers cc={cc} />}
+          {tab === "run" && (running.length ? running.map((x) => <RunItem key={x.id} x={x} cc={cc} setCC={setCC} notify={notify} />) : <p className="muted small">Nothing running. Say or type a task and it shows here.</p>)}
           {tab === "upd" && alerts.map((x) => <div className="bell-item" key={x.id}><div className="bell-head">{x.kind === "security" ? "🛡" : x.kind === "mail" ? "📬" : "📣"} <b>{x.title}</b> <small className="muted">{ago(x.at)}</small></div><p className="small muted">{x.text}</p></div>)}
           {tab === "upd" && (updates.length ? updates.map((x) => <UpdItem key={x.id} x={x} />) : <p className="muted small">No updates yet.</p>)}
           {tab === "day" && <Daily cc={cc} setCC={setCC} notify={notify} />}
@@ -41,7 +44,7 @@ export function Bell({ cc, setCC, notify }) {
 // Stop: a waiting task is cancelled straight away; a running one is stopped by the PC within seconds and
 // reports what it finished. Change: the PC stops it and starts the updated task from where it got to.
 export async function stopJob(setCC, id) {
-  return setCC((c) => ({ queue: (c.queue || []).map((x) => x.id !== id ? x : x.status === "Running" ? { ...x, stopRequest: new Date().toISOString() } : RUN.test(x.status) ? { ...x, status: "Stopped", result: "Stopped before it started.", updatedAt: new Date().toISOString() } : x) }));
+  return setCC((c) => ({ queue: (c.queue || []).map((x) => x.id !== id ? x : isActive(x) ? { ...x, stopRequest: new Date().toISOString() } : RUN.test(x.status) ? { ...x, status: "Stopped", result: "Stopped before it started.", updatedAt: new Date().toISOString() } : x) }));
 }
 export async function changeJob(setCC, id, text) {
   return setCC((c) => {
@@ -52,18 +55,16 @@ export async function changeJob(setCC, id, text) {
   });
 }
 
-function RunItem({ x, setCC, notify }) {
+function RunItem({ x, cc, setCC, notify }) {
   const a = agentOfJob(x), [edit, setEdit] = useState(null);
   return (
     <div className="bell-item">
-      <div className="bell-head"><b>{a?.name}</b> <span className={`pill ${x.status === "Running" ? "run" : ""}`}>{x.stopRequest ? "Stopping…" : x.change ? "Updating…" : x.status}</span> <small className="muted">#{String(x.id).slice(0, 6)}</small></div>
+      <div className="bell-head"><b>{a?.name}</b> <span className={`pill ${x.status === "Running" ? "run" : ""}`}>{x.stopRequest ? "Stopping" : x.change ? "Updating" : x.status === "Waiting for PC runner" ? (x.notBefore && Date.parse(x.notBefore) > Date.now() ? "Scheduled" : "In line") : x.status}</span> <small className="muted">#{String(x.id).slice(0, 6)}</small></div>
       <p className="small">{String(x.title || x.text).slice(0, 220)}</p>
+      <p className="small"><Where cc={cc} q={x} /></p>
       {x.progress && <p className="small muted">Now: {x.progress}</p>}
       {x.question && <p className="small">❓ {x.question}</p>}
-      {edit === null ? <div className="row">
-        <button className="ghost xs" disabled={!!x.stopRequest} onClick={async () => { if (await stopJob(setCC, x.id)) notify(x.status === "Running" ? "Stopping — you'll get what was done so far." : "Stopped."); }}>■ Stop</button>
-        <button className="ghost xs" disabled={!!x.stopRequest} onClick={() => setEdit(x.text)}>✎ Change</button>
-      </div> : <div className="form">
+      {edit === null ? <JobTools cc={cc} setCC={setCC} notify={notify} q={x} onChange={() => setEdit(x.text)} /> : <div className="form">
         <textarea rows={3} value={edit} onChange={(e) => setEdit(e.target.value)} aria-label="Updated task" />
         <div className="row"><button className="primary xs" disabled={!edit.trim()} onClick={async () => { if (await changeJob(setCC, x.id, edit.trim())) { notify(x.status === "Running" ? "Stopping it and starting the updated task from where it got to." : "Task updated."); setEdit(null); } }}>Update task</button>
           <button className="ghost xs" onClick={() => setEdit(null)}>Cancel</button></div>
