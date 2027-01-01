@@ -5,9 +5,9 @@ import crypto from "node:crypto";
 
 const API = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications", UP = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications";
 const b64 = (s) => Buffer.from(s).toString("base64url");
-export async function playToken(saJson, f = fetch) {
+export async function playToken(saJson, f = fetch, scope = "https://www.googleapis.com/auth/androidpublisher") {
   const sa = typeof saJson === "string" ? JSON.parse(saJson) : saJson, now = Math.floor(Date.now() / 1000);
-  const head = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify({ iss: sa.client_email, scope: "https://www.googleapis.com/auth/androidpublisher", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3000 }))}`;
+  const head = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify({ iss: sa.client_email, scope, aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3000 }))}`;
   const jwt = `${head}.${crypto.createSign("RSA-SHA256").update(head).sign(sa.private_key).toString("base64url")}`;
   const j = await (await f("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: jwt }) })).json();
   if (!j.access_token) throw new Error(`Google sign-in failed: ${j.error_description || j.error || "no token"}`); return j.access_token;

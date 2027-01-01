@@ -1,5 +1,6 @@
 // Extra tools every team member gets in a job: save progress (so an interrupted job carries on from there), inboxes,
 // desks (funding, jobs, news…), documents, costs, voice-overs, Google Play upload and "call Shahnawaz".
+import { SERVICES, needsYes, platformCall, playRead, playListing, namecheap } from "./platforms.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -15,6 +16,7 @@ export function ownerNamed(q, recipients) {
 }
 
 export function makeTools({ tool, z, q, agent, dir, cc, book, mutate, mail, askOwner, alertOwner, uploadFile, downloadFile, voice, play, apps, log }) {
+  const needGoogle = () => { const sa = book().settings?.sync?.google?.serviceAccountJson; if (!sa) throw new Error("No Google service account in the Record Book → Sync."); return sa; };
   const full = (p) => (path.isAbsolute(p) ? p : path.join(dir, p));
   const up = async (p) => { const f = full(p); if (!fs.existsSync(f)) throw new Error(`No file at ${f}`); return uploadFile(new File([fs.readFileSync(f)], path.basename(f))); };
   const safe = (fn) => async (a) => { try { return T(await fn(a)); } catch (e) { return T(`Error: ${e.message}`); } };
@@ -76,6 +78,14 @@ export function makeTools({ tool, z, q, agent, dir, cc, book, mutate, mail, askO
         if (!(await askOwner(q.id, `Upload ${path.basename(aabPath)} to Google Play: ${packageId}, ${track} track${draft ? " (as a draft)" : ""}? Checked: ${checked.slice(0, 400)}`))) return "He said no. Not uploaded.";
         const r = await play.playUpload({ saJson: sa, pkg: packageId, aab: full(aabPath), track, notes: releaseNotes, draft }); await mutate((b) => { const c = b.settings.commandCenter; c.playUploads = [{ pkg: packageId, track, at: new Date().toISOString() }, ...(c.playUploads || [])].slice(0, 60); }); return `Uploaded: version code ${r.versionCode} on ${r.track}${r.draft ? " (draft)" : ""}.`;
       })),
+    tool("platform_api", `Use a platform directly through its official API, with our key added for you (no page to open, no code). service: ${Object.keys(SERVICES).join(", ")}. path starts after the API's base address (for example vercel /v9/projects, cloudflare /zones, resend /domains, play /applications/<package>/reviews, searchconsole /sites, analytics /properties/<id>:runReport; railway is POST /graphql/v2). body = JSON text. Reading is free; a change asks Shahnawaz first.`,
+      { service: z.string(), method: z.string().optional(), path: z.string(), body: z.string().optional() },
+      safe(async ({ service, method = "GET", path: p, body }) => { const m = method.toUpperCase(), b = body ? JSON.parse(body) : undefined; if (needsYes(service, m, p, b) && !(await askOwner(q.id, `${agent.name} wants to change something on ${SERVICES[service]?.title || service}: ${m} ${p} ${body ? body.slice(0, 300) : ""}. OK?`))) return "Shahnawaz said no."; return platformCall({ service, method: m, path: p, body: b }, { sync: book().settings?.sync || {}, cc: cc() }); })),
+    tool("play_read", "Everything about one app on Google Play, without opening Play Console: tracks and versions, store listing texts, newest reviews.", { packageId: z.string() }, safe(async ({ packageId }) => playRead(packageId, needGoogle()))),
+    tool("play_listing", "Change an app's store texts on Google Play (title up to 30 characters, short description 80, full description 4000). Asks Shahnawaz first.", { packageId: z.string(), language: z.string().optional(), title: z.string().optional(), shortDescription: z.string().optional(), fullDescription: z.string().optional() },
+      safe(async (a) => { if (!(await askOwner(q.id, `${agent.name} wants to change the Google Play texts of ${a.packageId}: ${[a.title, a.shortDescription, a.fullDescription?.slice(0, 200)].filter(Boolean).join(" | ")}. OK?`))) return "Shahnawaz said no."; return playListing(a.packageId, a, needGoogle()); })),
+    tool("namecheap_dns", "Our domains at Namecheap, without opening the website. action: domains (all with expiry), list (records of a domain), add or remove (one record; the others stay as they are; asks Shahnawaz first).", { action: z.string(), domain: z.string().optional(), name: z.string().optional(), type: z.string().optional(), value: z.string().optional(), ttl: z.string().optional(), mxPref: z.string().optional() },
+      safe(async (a) => { if (/add|remove/.test(a.action) && !(await askOwner(q.id, `${agent.name} wants to ${a.action} a DNS record of ${a.domain}: ${a.type} ${a.name} → ${a.value}. OK?`))) return "Shahnawaz said no."; return namecheap(a, cc().namecheap); })),
     tool("app_admin_upload", "Upload a file (video, image, document) straight into an app's admin through its API, as the admin page would, without opening it. path = the upload endpoint, field = the file field's name, extra = other form fields as JSON.", { app: z.string(), path: z.string(), filePath: z.string(), field: z.string().optional(), extra: z.string().optional() },
       safe(async ({ app, path: p, filePath, field, extra }) => { if (!fs.existsSync(full(filePath))) throw new Error(`No file at ${full(filePath)}`);
         if (!(await askOwner(q.id, `Put ${path.basename(filePath)} into ${app} (users will see it)?`))) return "He said no. Not uploaded.";

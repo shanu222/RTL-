@@ -6,6 +6,8 @@ import { CloudCard } from "./CloudCard.jsx";
 import Desks, { findFiles } from "./Desks.jsx";
 import { held, keep, comeBack, drop } from "./keep.js";
 import { RecordButton } from "./Recorder.jsx";
+import { CertificatePop } from "./Performance.jsx";
+import { perfOf, weekOf, certCaption } from "./perf.js";
 import { DOC_FETCH, deskById, expenseTotals, costTotals, money, BACKGROUND } from "./desks.js";
 import { Ring } from "./Ring.jsx";
 import { useTidy } from "./fold.js";
@@ -35,6 +37,7 @@ import MetaPublish from "./MetaPublish.jsx";
 import { Linkify, copyText } from "./Chat.jsx";
 import { lazy, Suspense } from "react";
 const Building3D = lazy(() => import("./Building3D.jsx"));
+const GlobeHome = lazy(() => import("./GlobeHome.jsx")); // web only
 import { bioAvailable, bioOn, bioSave, bioLoad, bioClear } from "./bio.js";
 let CUSTOM = [];
 const agentById = (id) => agentByIdRaw(id, CUSTOM), agentOfJob = (q) => agentOfJobRaw(q, CUSTOM);
@@ -61,6 +64,7 @@ export default function App() {
   const [intro, setIntro] = useState(false), [voice, setVoice] = useState(false), [teamSel, setTeamSel] = useState(null), [desk, setDesk] = useState(null), [callId, setCallId] = useState(null);
   const [toast, setToast] = useState("");
   const bookRef = useRef(null); bookRef.current = book;
+  useEffect(() => { const f = () => setGlobe(WEB); window.addEventListener("cc-globe", f); return () => window.removeEventListener("cc-globe", f); }, []);
   const notify = useCallback((m) => { setToast(m); setTimeout(() => setToast((t) => (t === m ? "" : t)), 3500); }, []);
   useEffect(() => { const f = (e) => notify(e.detail); window.addEventListener("cc-toast", f); return () => window.removeEventListener("cc-toast", f); }, [notify]);
 
@@ -71,7 +75,7 @@ export default function App() {
     if (Capacitor.isNativePlatform()) { try { await CapApp.exitApp(); return; } catch {} }
     drop(); try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home");
   }, []);
-  const lock = useCallback(async (msg) => { drop(); try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home"); if (msg) notify(msg); }, [notify]);
+  const lock = useCallback(async (msg) => { drop(); try { sessionStorage.removeItem("cc.in"); } catch {} setGlobe(WEB); try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home"); if (msg) notify(msg); }, [notify]);
 
   // Web: a refresh of this tab comes back open, as long as your own lock time isn't over (see keep.js).
   useEffect(() => { if (phase === "back") comeBack().then((b) => { if (b) { setTab(sessionStorage.getItem("cc.tab") || "home"); setBook(b); setPhase("open"); } else setPhase("locked"); }); }, []);
@@ -97,6 +101,7 @@ export default function App() {
   useEffect(() => { if (phase === "open") registerCalls().then(() => setRingReady(true)).catch(() => {}); }, [phase]);
   const [ringReady, setRingReady] = useState(false), ccNow = book?.settings?.commandCenter;
   useEffect(() => { if (phase === "open" && ringReady) pairTalk(ccNow || {}, setCC, ccNow?.voiceLang || "ur-PK").catch(() => {}); }, [phase, ringReady, ccNow?.callTalkOff, ccNow?.voiceLang]);
+  const [globe, setGlobe] = useState(() => { try { return WEB && !sessionStorage.getItem("cc.in"); } catch { return WEB; } });
   const [live, setLive] = useState(null); // which computers the server sees right now
   const bodyRef = useRef(null); useTidy(bodyRef, `${phase}:${tab}`, tab === "access" || tab === "set");
   // A call was answered: get its message and open the talk screen with it (after unlocking, if it was locked).
@@ -144,6 +149,8 @@ export default function App() {
   const setCC = (patch) => persist((b) => { const c = b.settings.commandCenter || {}; return { ...b, settings: { ...b.settings, commandCenter: { ...c, ...(typeof patch === "function" ? patch(c) : patch) } } }; });
   const queueCommand = async (section, text, extra = {}) => {
     if (extra.continues) { const prev = (bookRef.current.settings.commandCenter?.queue || []).find((q) => String(q.id).startsWith(String(extra.continues).replace("#", ""))); extra = { ...extra, continues: prev?.id || undefined }; }
+    // "Post Arslan's certificate on LinkedIn", said or typed: the picture and its caption go along.
+    if (/certificate|سرٹیفکیٹ|سرٹیفیکیٹ/i.test(text) && !extra.files?.length && section === "social") { const l = (bookRef.current.settings.commandCenter?.certs || []).filter((x) => x.file), c = l.find((x) => text.toLowerCase().includes(x.name.toLowerCase())) || l[0]; if (c) { extra = { ...extra, files: [c.file] }; if (!/CAPTION/.test(text)) text = `${text}\nThe certificate picture is attached. Suggested caption:\n${certCaption(c)}`; } }
     const item = { id: uid(), section, agent: agentById(section).id, text, status: "Waiting for PC runner", createdAt: new Date().toISOString(), ...extra };
     const ok = await setCC((c) => ({ queue: [item, ...(c.queue || [])].slice(0, 200) }));
     if (ok && !extra.slow) notify(`Task saved. ${whereIs(bookRef.current.settings.commandCenter || {}, item, Date.now(), leadOnly(agentById(section)))}.`); return ok && item.id;
@@ -182,6 +189,7 @@ export default function App() {
       `DESKS: ${Object.entries(cc.desk || {}).filter(([k]) => !["company", "docs", "diary"].includes(k)).map(([k, l]) => `${deskById(k)?.title || k}: ${l.slice(0, 8).map((x) => `${x.title}${x.status ? ` (${x.status}${x.due ? `, by ${x.due}` : ""})` : ""}`).join("; ")}`.slice(0, 700)).join("\n") || "empty"}`,
       `COMPANY FACTS (${(cc.desk?.company || []).length}): ${(cc.desk?.company || []).slice(0, 60).map((x) => `${x.title} → ${String(x.text || x.note || "").slice(0, 260)}`).join("\n").slice(0, 14000) || "being prepared"}`,
       `BACKGROUND WORK: ${BACKGROUND.map((b) => { const q = (cc.queue || []).find((x) => x.bg === b.id && /Running|Waiting/.test(x.status)); return `${b.title}: ${q ? `${q.status === "Running" ? "working now" : "partly done"}, ${q.parts || 0} parts done, ${q.progress || ""}${q.checkpoint?.next ? `; left: ${q.checkpoint.next.slice(0, 160)}` : ""}` : cc.bgRuns?.[b.id] ? `ready since ${cc.bgRuns[b.id].slice(0, 10)}` : "not started yet"}`; }).join(" | ")}`,
+      `PERFORMANCE this week: ${perfOf(cc, weekOf(new Date())).slice(0, 12).map((r) => `${teamNow().find((a) => a.id === r.agent)?.name || r.agent} score ${r.score ?? "-"} (${r.done} done, ${r.failed} failed)`).join("; ") || "no finished tasks yet"}. CERTIFICATES: ${(cc.certs || []).slice(0, 6).map((x) => `${x.name}, ${x.title}, week ${x.week}${x.posted?.length ? " (posted)" : ""}`).join("; ") || "none yet"} (to post one: a job for Sana that names the person and the account)`,
       `SECURITY: ${cc.guard?.at ? `${(cc.guard.items || []).map((x) => x.title).join("; ") || "nothing suspicious"} (checked ${new Date(cc.guard.at).toLocaleTimeString()})` : "not checked yet"}`,
       `Connections: ${accessStatus(book).map((i) => `${i.id} ${i.ok ? "OK" : "NOT connected"}${i.checked?.detail ? ` (${String(i.checked.detail).slice(0, 60)})` : ""}`).join("; ")}${cc.health?.at ? ` — last checked ${new Date(cc.health.at).toLocaleString()}` : ""}`,
       ...[...(cc.queue || [])].sort((a, b) => (isActive(b) || isWaiting(b)) - (isActive(a) || isWaiting(a))).slice(0, 16).map((q) => { const a = agentOfJob(q); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"} (${a?.role || ""}): ${q.status} (${whereIs(cc, q)})${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}${q.approval ? ` (already answered: ${q.approval.answer})` : ""}` : ""} — ${String(q.title || q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}${q.outputs?.length ? ` [files: ${q.outputs.map((o) => o.name).join(", ")}]` : ""}`; })].join("\n"),
@@ -195,6 +203,9 @@ export default function App() {
     return (await setCC((c) => ({ desk: { ...(c.desk || {}), [section]: [{ id, at, status: d.statuses[0], by: "me", title: String(it.title).slice(0, 600), due: it.due || undefined, note: it.note || undefined }, ...(c.desk?.[section] || [])].slice(0, 400) } }))) && `✓ Saved in ${d.title}`;
   };
   const docFinder = (t) => findFiles(bookRef.current, t); docFinder.job = DOC_FETCH;
+  // Web: after unlocking, first the globe; "Enter" (or a refresh later) opens the Command Center itself.
+  const enter = () => { try { sessionStorage.setItem("cc.in", "1"); } catch {} setGlobe(false); setIntro(false); };
+  if (WEB && globe) return <Suspense fallback={<div className="globe" />}><GlobeHome now={nowLine(cc)} jobs={(cc.queue || []).filter((q) => q.status === "Running").map((q) => ({ id: q.id, name: agentOfJob(q)?.name || "Agent", text: String(q.title || q.text || "").slice(0, 46) }))} onEnter={enter} /><Ring onAnswer={(id) => { enter(); setCallId(id); }} find={(id) => (cc.alerts || []).find((x) => x.id === id)} /></Suspense>;
   const requestCheck = () => setCC({ healthRequest: new Date().toISOString() });
   const wakeAgent = (a) => { const aw = cc.awake || []; if (!aw.includes(a.id)) setCC({ awake: [...aw, a.id] }); };
 
@@ -228,6 +239,7 @@ export default function App() {
       <header className="top"><div className="brand"><img className="brand-logo" src="./rtl-logo.png" alt="" /><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div></div>
         <div className="actions"><RecordButton cc={cc} setCC={setCC} notify={notify} /><Bell cc={cc} setCC={setCC} notify={notify} /><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
       <main className="body" ref={bodyRef}>
+        <CertificatePop cc={cc} setCC={setCC} queue={queueCommand} notify={notify} />
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
@@ -326,6 +338,7 @@ function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
   return (
     <>
       {WEB && <Suspense fallback={<div className="hq hq-loading">Opening RTL Headquarters…</div>}><Building3D team={teamNow()} queue={cc.queue || []} awake={cc.awake || []} onTalk={talkTo} onOpenChat={talk} agentOf={(q) => agentOfJob(q)?.id} /></Suspense>}
+      {WEB && <div className="actions"><button className="ghost sm" onClick={() => window.dispatchEvent(new Event("cc-globe"))}>🌍 Globe view</button></div>}
       <div className="home-grid"><div>
       <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
         <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● ${nowLine(cc)}` : "◌ Runner offline: start it on your PC, or start the cloud server in Settings"}</p>
@@ -594,7 +607,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.6.0</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.7.0</p></div>
     </>
   );
 }

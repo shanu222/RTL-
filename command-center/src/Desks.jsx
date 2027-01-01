@@ -1,5 +1,7 @@
 import { whereIs } from "./machines.js";
 import { RecordCard } from "./Recorder.jsx";
+import { Performance } from "./Performance.jsx";
+import { perfOf, weekOf } from "./perf.js";
 import { useEffect, useMemo, useState } from "react";
 import { uploadFile, formatSize } from "@rb/files.js";
 import { DESKS, BACKGROUND, EXPENSE_CATS, MAIL_TAGS, COST_CYCLES, COST_JOBS, DOC_ARRANGE, DOC_FETCH, APP_PREP, PLAY_CHECK, PLAY_FIX, expenseTotals, costTotals, money, deskById } from "./desks.js";
@@ -20,6 +22,7 @@ const RUN = /Running|Waiting for PC runner|Needs your yes/;
 export function allFiles(book) {
   const cc = book.settings.commandCenter || {}, out = [];
   for (const [k, l] of Object.entries(cc.desk || {})) for (const d of l) for (const f of d.files || []) out.push({ ...f, label: d.title, group: d.org || deskById(k)?.title || "", at: d.at, rank: k === "docs" ? 2 : 1 });
+  for (const c of cc.certs || []) if (c.file) out.push({ ...c.file, label: `Certificate ${c.name}`, group: c.title, at: c.at, rank: 1 });
   for (const l of cc.library || []) out.push({ ...l.meta, label: l.task, group: `Made by ${l.by}`, at: l.at, rank: 0 });
   for (const r of book.records || []) for (const f of r.attachments || []) out.push({ ...f, label: `${r.name} project file`, group: r.name, at: f.uploadedAt, rank: 0 });
   const seen = new Set(); return out.filter((f) => f.id && !seen.has(f.id) && seen.add(f.id));
@@ -38,6 +41,7 @@ export default function Desks({ book, cc, setCC, queue, notify, talkTo, view, se
   if (view === "codes") return <Authenticator {...p} />;
   if (view === "admins") return <AdminPanels {...p} />;
   if (view === "money") return <Money {...p} />;
+  if (view === "perf") return <Performance {...p} />;
   if (view === "costs") return <Costs {...p} />;
   if (view === "security") return <Security {...p} />;
   if (deskById(view)) return <DeskPage {...p} d={deskById(view)} key={view} />;
@@ -46,6 +50,7 @@ export default function Desks({ book, cc, setCC, queue, notify, talkTo, view, se
     ["mail", "📬", "Mail", (cc.mailAccounts || []).length ? `${urgent ? `${urgent} urgent` : "Nothing urgent"} · ${(cc.mailAccounts || []).length} inboxes` : "Connect your inboxes", urgent],
     ["money", "💳", "My spending", `This month ${money(ex.month)}`, 0],
     ["costs", "🏢", "Company costs", (cc.costs || []).length ? `${money(co.month)} a month` : "Being collected", 0],
+    ["perf", "🏅", "Performance", (() => { const r = perfOf(cc, weekOf(new Date())), n = r.reduce((x, y) => x + y.done, 0); return n ? `${n} tasks done this week` : "Reports and certificates"; })(), (cc.certs || []).filter((x) => !x.seen).length],
     ["codes", "🔢", "Authenticator", `${(cc.totp || []).length} accounts`, 0],
     ["admins", "🛠", "Admin panels", `${(cc.apps || []).filter((a) => a.adminOk).length} of ${(cc.apps || []).filter((a) => a.hasAdmin).length} connected`, 0],
     ["security", "🛡", "Security", guard.length ? `${guard.length} to look at` : cc.guard?.at ? `All fine, ${when(cc.guard.at)}` : "Starts with the runner", guard.filter((g) => g.level === "high").length],
