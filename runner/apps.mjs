@@ -58,10 +58,10 @@ export function makeApps(here) {
     applyMap() {
       const test = [];
       for (const a of load()) {
-        const m = mapFor(a); if (!m || a.mapV === MAP_V) continue;
-        if (m.none) { if (!a.adminOk) this.update(a.name, { mapV: MAP_V, hasAdmin: false }); }
-        else if (a.adminOk) this.update(a.name, { mapV: MAP_V, hasAdmin: true, ...(a.adminApi?.resources?.length ? {} : { adminApi: { ...m.adminApi, base: a.adminApi.base } }) }); // it works: only add the lists it lacks
-        else { this.update(a.name, { mapV: MAP_V, hasAdmin: true, adminApi: m.adminApi, adminOk: null, adminError: m.keyAt ? "Waiting for its key" : "" }); if (!m.keyAt) test.push(a.name); }
+        const m = mapFor(a); if (!m || a.mapV === (m.v || MAP_V)) continue;
+        if (m.none) { if (!a.adminOk) this.update(a.name, { mapV: m.v || MAP_V, hasAdmin: false }); }
+        else if (a.adminOk) this.update(a.name, { mapV: m.v || MAP_V, hasAdmin: true, ...(a.adminApi?.resources?.length ? {} : { adminApi: { ...m.adminApi, base: a.adminApi.base } }) }); // it works: only add the lists it lacks
+        else { this.update(a.name, { mapV: m.v || MAP_V, hasAdmin: true, adminApi: m.adminApi, adminOk: null, adminError: m.keyAt ? "Waiting for its key" : "" }); if (!m.keyAt) test.push(a.name); }
       }
       return test;
     },

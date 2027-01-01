@@ -4,6 +4,7 @@ export const V = 1;
 const r = (name, list, x = {}) => ({ name, list, ...x });
 const crud = (name, base, x = {}) => ({ name, list: base, item: `${base}/:id`, save: "PUT", del: true, add: base, ...x });
 const login = (base, loginPath, x = {}) => ({ base, auth: "login", loginPath, userField: "email", passField: "password", tokenField: "token", ...x });
+const keyed = (base, x = {}) => ({ base, auth: "token", tokenHeader: "x-rtl-admin-key", ...x });
 
 export const ADMIN_MAP = [
   { repo: "net360-preparation", names: ["net360", "net360preparation"], adminApi: login("https://api.net360preparation.com", "/api/auth/login", { headers: { "x-net360-client-platform": "admin-web" }, resources: [
@@ -36,12 +37,12 @@ export const ADMIN_MAP = [
     r("Website sections", "/api/admin/content", { itemsField: "items", item: "/api/admin/content/:key", idField: "key", save: "PUT" }), r("Media", "/api/admin/media", { item: "/api/admin/media/:id", del: true, upload: { path: "/api/admin/media", field: "file" } }), r("Changes made", "/api/admin/audit")] }) },
   { repo: "rwh-planner", names: ["rwhplanner", "rainwaterharvestingplanner"], adminApi: login("https://rwh-planner-production.up.railway.app", "/api/admin/login", { resources: [
     r("Videos", "/api/admin/videos", { itemsField: "videos", item: "/api/admin/videos/:id", del: true }), r("Rates", "/api/admin/rates"), r("App settings", "/api/admin/app-config")] }) },
-  { repo: "social-media-tracker-and-business-growth", names: ["growthdesk", "socialmediatracker", "socialmediatrackerandbusinessgrowth"], adminApi: login("https://social-media-tracker-and-business-growth-production.up.railway.app", "/api/auth/login", { resources: [
+  { repo: "social-media-tracker-and-business-growth", names: ["growthdesk", "socialmediatracker", "socialmediatrackerandbusinessgrowth"], v: 2, keyAt: { railway: "social-media-tracker-and-business-growth-production.up.railway.app" }, adminApi: keyed("https://social-media-tracker-and-business-growth-production.up.railway.app", { resources: [
     r("Team", "/api/users", { item: "/api/users/:id", save: "PATCH" }), crud("Products", "/api/products"), r("Tasks", "/api/tasks/all"), r("Social accounts", "/api/accounts", { item: "/api/accounts/:id", save: "PUT", del: true }), crud("Announcements", "/api/team/announcements")] }) },
   { repo: "digital-performance-360", names: ["digitalperformance360", "dp360"], adminApi: login("https://digital-performance-360-production.up.railway.app", "/api/auth/login", { tokenField: "none", csrfField: "data.csrfToken", resources: [
     r("Overview", "/api/overview"), r("Websites", "/api/websites"), r("Android apps", "/api/android-apps", { item: "/api/android-apps/:id", save: "PATCH" }), r("Play Console apps", "/api/play-console/apps"), r("AdMob apps", "/api/admob/apps"), r("Daily reports", "/api/reports/daily")] }) },
-  { repo: "lost-and-found", names: ["foundback", "lostandfound", "wapsi"], adminApi: login("https://lost-and-found-production-01a31278.up.railway.app", "/api/auth/admin/login", { tokenField: "accessToken", resources: [
-    r("Dashboard", "/api/admin/dashboard"), r("Users", "/api/admin/users"), r("Claims", "/api/admin/claims"), r("Reports", "/api/admin/reports"), r("Photos to check", "/api/admin/photos"), r("Identity checks", "/api/admin/identity"), r("Countries", "/api/admin/countries"), r("Settings", "/api/admin/settings"), r("Audit", "/api/admin/audit")] }) },
+  { repo: "lost-and-found", names: ["foundback", "lostandfound", "wapsi"], v: 2, keyAt: { railway: "lost-and-found-production-01a31278.up.railway.app" }, adminApi: keyed("https://lost-and-found-production-01a31278.up.railway.app", { resources: [
+    r("Dashboard", "/api/admin/dashboard"), r("Users", "/api/admin/users"), r("Claims", "/api/admin/claims"), r("Reports", "/api/admin/reports"), r("Photos to check", "/api/admin/photos"), r("Identity checks", "/api/admin/identity"), r("Countries", "/api/admin/countries"), r("Moderators", "/api/admin/moderators"), r("Settings", "/api/admin/settings"), r("Audit", "/api/admin/audit")] }) },
   // These sign in only with an emailed code or Google, so a saved password can't open them. Their servers accept an admin
   // key instead (only its SHA-256 is on the server, ADMIN_API_KEY_SHA256). The runner makes the key, keeps it in the
   // encrypted book and sets the hash at the host. One app at a time: "after" waits until the other one works.
