@@ -96,6 +96,7 @@ public class CallService extends Service {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) { String l; while ((l = r.readLine()) != null) sb.append(l); }
                 JSONObject j = new JSONObject(sb.toString());
                 p.edit().putLong("cursor", j.optLong("cursor", cursor)).apply();
+                if (RecordService.ready(this).length > 0) RecordService.kick(this); // the internet is there: send waiting recordings
                 JSONArray ev = j.optJSONArray("events");
                 String call = null, kind = "";
                 for (int k = 0; ev != null && k < ev.length(); k++) {

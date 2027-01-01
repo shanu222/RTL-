@@ -7,7 +7,7 @@ const login = (base, loginPath, x = {}) => ({ base, auth: "login", loginPath, us
 const keyed = (base, x = {}) => ({ base, auth: "token", tokenHeader: "x-rtl-admin-key", ...x });
 
 export const ADMIN_MAP = [
-  { repo: "net360-preparation", names: ["net360", "net360preparation"], adminApi: login("https://api.net360preparation.com", "/api/auth/login", { headers: { "x-net360-client-platform": "admin-web" }, resources: [
+  { repo: "net360-preparation", names: ["net360", "net360preparation"], v: 2, keyAt: { railway: "api.net360preparation.com" }, adminApi: keyed("https://api.net360preparation.com", { headers: { "x-net360-client-platform": "admin-web" }, resources: [
     r("Overview", "/api/admin/overview"), r("Students", "/api/admin/users/all", { item: "/api/admin/users/:id", del: true }), r("Subscriptions", "/api/admin/subscriptions/users"), r("Paid services", "/api/admin/paid-services/users"),
     r("Videos", "/api/admin/videos", { item: "/api/admin/videos/:id", save: "PATCH", del: true }), r("Questions sent in", "/api/admin/question-submissions"), r("MCQs", "/api/admin/mcqs"),
     r("Support chats", "/api/admin/support-chat/conversations"), r("Community reports", "/api/admin/community/reports"), r("Plans", "/api/admin/subscription-plans"), r("Promo images", "/api/admin/site-promo-images"), r("Free access", "/api/admin/global-free-access"), r("System status", "/api/admin/system-status")] }) },

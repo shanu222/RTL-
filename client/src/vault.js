@@ -53,6 +53,11 @@ export async function save(book) {
   version = r.version;
 }
 
+// For the Command Center on the web: a refresh of the same tab can carry on (command-center/src/keep.js). The key handed
+// back in can't be read out of the browser.
+export const openKey = () => ({ key: vaultKey, user: username });
+export async function carryOn({ key, user, token }) { setToken(token); vaultKey = key; username = user; try { return await reload(); } catch (e) { setToken(null); vaultKey = null; username = ""; throw e; } }
+
 export const currentVersion = () => version;
 
 export async function reload() {

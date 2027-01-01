@@ -1,4 +1,5 @@
 import { whereIs } from "./machines.js";
+import { RecordCard } from "./Recorder.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { uploadFile, formatSize } from "@rb/files.js";
 import { DESKS, BACKGROUND, EXPENSE_CATS, MAIL_TAGS, COST_CYCLES, COST_JOBS, DOC_ARRANGE, DOC_FETCH, APP_PREP, PLAY_CHECK, PLAY_FIX, expenseTotals, costTotals, money, deskById } from "./desks.js";
@@ -40,7 +41,7 @@ export default function Desks({ book, cc, setCC, queue, notify, talkTo, view, se
   if (view === "costs") return <Costs {...p} />;
   if (view === "security") return <Security {...p} />;
   if (deskById(view)) return <DeskPage {...p} d={deskById(view)} key={view} />;
-  const mails = Object.values(cc.mail || {}).flatMap((m) => m.items || []), urgent = mails.filter((m) => m.urgent && !m.doneAt).length, ex = expenseTotals(cc.expenses), co = costTotals(cc.costs), guard = cc.guard?.items || [];
+  const mails = Object.values(cc.mail || {}).flatMap((m) => m.items || []), urgent = mails.filter((m) => m.urgent && !m.doneAt).length, ex = expenseTotals(cc.expenses, new Date(), cc.moneyOff || []), co = costTotals(cc.costs), guard = cc.guard?.items || [];
   const tiles = [
     ["mail", "📬", "Mail", (cc.mailAccounts || []).length ? `${urgent ? `${urgent} urgent` : "Nothing urgent"} · ${(cc.mailAccounts || []).length} inboxes` : "Connect your inboxes", urgent],
     ["money", "💳", "My spending", `This month ${money(ex.month)}`, 0],
@@ -105,6 +106,7 @@ function DeskPage({ d, book, cc, setCC, queue, notify, talkTo, who, back }) {
         <button className="primary sm" disabled={!app} onClick={() => run([`${d.perApp[0]}: ${app}`, d.perApp[1](app)])}>{d.perApp[0]}</button></div>}
       {d.play && <PlayList {...{ cc, items, queue, notify, apps, book }} />}
       {d.teach && <Teach {...{ d, items, queue, notify, add }} />}
+      {d.diary && <RecordCard {...{ cc, setCC, notify }} />}
       {d.diary && <Diary {...{ cc, setCC, add, notify }} />}
       {d.tasks?.length > 0 && <div className="actions wrap">{d.tasks.map((t) => <button key={t[0]} className="ghost sm" onClick={() => run(t)}>{t[0]}</button>)}</div>}
       {!d.diary && <Give agent={d.agent} queue={queue} notify={notify} placeholder={d.ask} extra={d.docs || d.play ? "" : `Save the result in section "${d.id}" with desk_save.`} />}
@@ -174,7 +176,7 @@ function Diary({ cc, setCC, add, notify }) {
     <div className="actions wrap"><button className="primary sm" disabled={t.trim().length < 3} onClick={async () => { if (await add({ title: t.trim().slice(0, 600), status: "Note" })) { setT(""); notify("Noted."); } }}>Save note</button>
       <button className="ghost sm" disabled={asked} onClick={() => setCC({ dayRequest: new Date().toISOString() })}>{asked ? "Making the report…" : "Make today's report"}</button></div>
     <label>Send the evening report to<input defaultValue={cc.reportTo || ""} inputMode="email" autoCapitalize="off" placeholder={boxes.length ? "email address (optional)" : "Connect an inbox first"} disabled={!boxes.length} onBlur={(e) => e.target.value.trim() !== (cc.reportTo || "") && setCC({ reportTo: e.target.value.trim() }).then((ok) => ok && notify("Saved."))} /></label>
-    <p className="muted small">It uses only what you tell it. It doesn't listen to you during the day.</p></div>;
+    <p className="muted small">It uses what you tell it and what you record with the button above. It never listens by itself.</p></div>;
 }
 
 // ── Mail: every inbox with its own person, urgent first, read and send without opening Gmail ──
@@ -229,22 +231,27 @@ function Compose({ w, accs, notify, close }) {
 // ── My spending ──
 const Bars = ({ data, cur }) => { const max = Math.max(1, ...data.map((x) => x[1])); return <div className="bars-h">{data.map(([k, v]) => <div key={k}><span>{k}</span><i><em style={{ width: `${Math.max(2, (v / max) * 100)}%` }} /></i><b>{cur} {Math.round(v).toLocaleString()}</b></div>)}</div>; };
 function Money({ cc, setCC, talkTo, who, back, notify, queue }) {
-  const [f, setF] = useState({ amount: "", category: "Food", merchant: "" }), l = cc.expenses || [], t = expenseTotals(l);
+  const [f, setF] = useState({ amount: "", category: "Food", merchant: "" }), l = cc.expenses || [], off = cc.moneyOff || [], t = useMemo(() => expenseTotals(l, new Date(), off), [l, cc.moneyOff]), boxes = [...new Set(l.map((e) => e.account).filter(Boolean))], asked = cc.moneyRequest && cc.moneyRequest > (cc.moneyDone || "");
   const cats = Object.entries(t.cats).sort((a, b) => b[1] - a[1]), days = Object.entries(t.days).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 10).map(([d, v]) => [day(d), v]);
-  const months = useMemo(() => { const o = {}; for (const e of l) if (e.dir !== "in" && e.category !== "Transfer" && (e.currency || "PKR") === t.main) { const k = new Date(e.date).toLocaleDateString("en-CA").slice(0, 7); o[k] = (o[k] || 0) + Number(e.amount); } return Object.entries(o).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6).map(([k, v]) => [new Date(`${k}-02`).toLocaleDateString(undefined, { month: "short", year: "numeric" }), v]); }, [l]);
+  const months = Object.entries(t.months).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6).map(([k, v]) => [new Date(`${k}-02`).toLocaleDateString(undefined, { month: "short", year: "numeric" }), v]);
+  const left = (t.income.PKR || 0) - (t.month.PKR || 0), count = (e, v) => setCC((c) => ({ expenses: (c.expenses || []).map((x) => (x.id === e.id ? { ...x, force: v } : x)) }));
   return (
     <>
       <Back back={back} title="My spending" icon="💳" /><Person a={who("expenses")} talkTo={talkTo} />
-      <div className="tiles two"><div className="tile neutral"><b>{money(t.today)}</b><span>Today</span></div><div className="tile neutral"><b>{money(t.month)}</b><span>This month</span></div></div>
-      <form className="card form" onSubmit={(e) => { e.preventDefault(); setCC((c) => ({ expenses: [{ id: uid(), date: new Date().toISOString(), amount: Number(f.amount), currency: "PKR", merchant: f.merchant.trim(), category: f.category, dir: "out", by: "me" }, ...(c.expenses || [])].slice(0, 2000) })).then((ok) => { if (ok) { setF({ ...f, amount: "", merchant: "" }); notify("Added."); } }); }}>
+      <div className="tiles two"><div className="tile neutral"><b>{money(t.today)}</b><span>Today</span></div><div className="tile neutral"><b>{money(t.month)}</b><span>Spent this month</span></div>
+        {t.income.PKR > 0 && <><div className="tile neutral"><b>{money(t.income)}</b><span>Came in this month</span></div><div className="tile neutral"><b>PKR {Math.round(left).toLocaleString()}</b><span>Came in minus spent</span></div></>}</div>
+      {Object.keys(t.moved).length > 0 && <p className="muted small">{money(t.moved)} moved between your own accounts. That isn't counted as spending.</p>}
+      <form className="card form" onSubmit={(e) => { e.preventDefault(); setCC((c) => ({ expenses: [{ id: uid(), date: new Date().toISOString(), amount: Number(f.amount), currency: "PKR", merchant: f.merchant.trim(), category: f.category, dir: "out", kind: f.category === "Transfer" ? "own_transfer" : f.category === "Cash withdrawal" ? "cash" : "purchase", by: "me" }, ...(c.expenses || [])].slice(0, 2000) })).then((ok) => { if (ok) { setF({ ...f, amount: "", merchant: "" }); notify("Added."); } }); }}>
         <b>Add spending</b><div className="inline"><input type="number" min="1" step="any" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="PKR" aria-label="Amount in PKR" required /><input value={f.merchant} onChange={(e) => setF({ ...f, merchant: e.target.value })} placeholder="What for" aria-label="What for" /></div>
         <div className="inline"><select value={f.category} aria-label="Category" onChange={(e) => setF({ ...f, category: e.target.value })}>{EXPENSE_CATS.map((c) => <option key={c}>{c}</option>)}</select><button className="primary sm" disabled={!(Number(f.amount) > 0)}>Add</button></div></form>
       {cats.length > 0 && <><h3 className="sec">Where it goes this month</h3><div className="card"><Bars data={cats} cur={t.main} /></div></>}
       {days.length > 0 && <><h3 className="sec">By day</h3><div className="card"><Bars data={days} cur={t.main} /></div></>}
       {months.length > 1 && <><h3 className="sec">By month</h3><div className="card"><Bars data={months} cur={t.main} /></div></>}
-      {l.length > 9 && <button className="ghost sm" onClick={() => queue("expenses", `Analyse Shahnawaz's spending from this list and say in simple words where most of it goes, what changed, and 2–3 realistic ways to save: ${JSON.stringify(l.slice(0, 250).map((e) => [e.date.slice(0, 10), e.amount, e.currency, e.category, e.merchant, e.dir]))}`, { title: "Spending analysis" })}>Ask Arslan for an analysis</button>}
+      {l.length > 9 && <button className="ghost sm" onClick={() => queue("expenses", `Analyse Shahnawaz's spending from this list and say in simple words where most of it goes, what changed, and 2–3 realistic ways to save: ${JSON.stringify(t.rows.filter((e) => e.count).slice(0, 250).map((e) => [e.date.slice(0, 10), e.count, e.currency, e.category, e.merchant]))}`, { title: "Spending analysis" })}>Ask Arslan for an analysis</button>}
       <h3 className="sec">List</h3>
-      {l.slice(0, 100).map((e) => <div key={e.id} className="row"><div className="grow"><b>{e.merchant || e.category}</b><small>{e.category} · {when(e.date)}{e.by === "mail" ? " · from mail" : ""}</small></div><span className={e.dir === "in" ? "ok-t" : ""}>{e.dir === "in" ? "+" : ""}{e.currency} {Number(e.amount).toLocaleString()}</span><button className="ghost xs" aria-label="Remove" onClick={() => setCC((c) => ({ expenses: c.expenses.filter((x) => x.id !== e.id) }))}>✕</button></div>)}
+      {t.rows.slice(0, 120).map((e) => { const not = e.dir !== "in" && !e.count; return <div key={e.id} className={`row ${not || (e.dir === "in" && e.why) ? "dim" : ""}`}><div className="grow"><b>{e.merchant || e.category}</b><small>{e.kind === "own_transfer" ? "Own accounts" : e.category}{e.bank ? ` · ${e.bank}` : ""} · {when(e.date)}{e.by === "mail" ? " · from mail" : e.by === "rec" ? " · from a recording" : ""}{e.why ? ` · ${e.why}` : ""}</small></div><span className={e.dir === "in" ? "ok-t" : ""}>{e.dir === "in" ? "+" : ""}{e.currency} {e.amount.toLocaleString()}</span>{e.dir !== "in" && <button className="ghost xs" onClick={() => count(e, not)}>{not ? "Count it" : "Don't count"}</button>}<button className="ghost xs" aria-label="Remove" onClick={() => setCC((c) => ({ expenses: c.expenses.filter((x) => x.id !== e.id) }))}>✕</button></div>; })}
+      {boxes.length > 0 && <div className="card"><b>Whose bank mails count</b>{boxes.map((b) => <label key={b} className="chk"><input type="checkbox" checked={!off.includes(b)} onChange={(x) => setCC((c) => ({ moneyOff: x.target.checked ? (c.moneyOff || []).filter((y) => y !== b) : [...(c.moneyOff || []), b] }))} /> {b}</label>)}<p className="muted small">Untick an inbox whose bank account isn't yours.</p>
+        <button className="ghost sm" disabled={!!asked} onClick={() => setCC({ moneyRequest: new Date().toISOString() }).then((ok) => ok && notify("Your PC reads the bank mails since last month again."))}>{asked ? "Reading…" : "Read bank mails again"}</button>{cc.moneyNote && <small className="muted"> {cc.moneyNote}</small>}</div>}
       {!l.length && <p className="muted center-t">Nothing yet. Bank and payment mails are added by themselves when your inboxes are connected, or say “500 petrol”.</p>}
     </>);
 }

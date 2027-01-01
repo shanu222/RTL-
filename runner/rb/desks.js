@@ -67,17 +67,50 @@ export const scheduleOf = (cc, s) => ({ on: s.on, hour: s.hour, ...((cc.schedule
 export const EXPENSE_CATS = ["Food", "Transport", "Bills", "Shopping", "Software & hosting", "Health", "Family", "Education", "Cash withdrawal", "Transfer", "Other"];
 export const MAIL_TAGS = { application: "Reply to application", job: "Job", funding: "Funding", client: "Client", security: "Security", bank: "Bank / payment", play: "Google Play", official: "Official", other: "Other", promo: "Promotion" };
 
-// Totals for the Money page and the voice assistant. Only money going out counts; each currency is kept apart.
-export function expenseTotals(list = [], now = new Date()) {
-  const day = (d) => new Date(d).toLocaleDateString("en-CA"), today = day(now), month = today.slice(0, 7);
-  const out = { today: {}, month: {}, cats: {}, days: {}, main: "PKR" }, add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
-  const rows = list.filter((e) => e.dir !== "in" && e.category !== "Transfer" && Number(e.amount) > 0), count = {};
-  for (const e of rows) add(count, e.currency || "PKR", 1);
-  out.main = Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] || "PKR";
+// His money: what really was spent. Each row gets { count, why }: count = the part that is spending.
+// Moving money between his own accounts isn't spending, one payment reported by two mails counts once, and cash he says he
+// spent comes out of the cash he took from the bank.
+const HOUR = 3600000, words = (t) => new Set(String(t || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3 && !/^(bank|limited|card|payment|receipt|online|international|transfer|account|pakistan)$/.test(w)));
+const shares = (a, b) => { const x = words(a.merchant); return [...words(b.merchant)].some((w) => x.has(w)); };
+const mine = (e) => e.by === "me" || e.by === "rec", bankOf = (e) => String(e.bank || "").toLowerCase().replace(/[^a-z]/g, "");
+export function moneyRows(list = [], off = []) {
+  const rows = list.filter((e) => Number(e.amount) > 0).map((e) => ({ ...e, amount: Number(e.amount), currency: e.currency || "PKR", t: Date.parse(e.date) || 0, count: 0, why: "", kind: e.kind || (e.category === "Transfer" ? "own_transfer" : e.dir === "in" ? "income" : e.category === "Cash withdrawal" ? "cash" : "purchase") })).sort((a, b) => a.t - b.t);
+  const live = rows.filter((e) => { if (e.force === false) e.why = "You took it out"; else if (e.force !== true && e.mine === false) e.why = `${e.holder || "Someone else"}'s account`; else if (e.force !== true && e.account && off.includes(e.account)) e.why = "This inbox isn't counted"; return !e.why; });
+  for (const e of live) if (e.kind === "own_transfer" && e.force !== true) e.why = "Moved between your own accounts";
+  // Left one account and came into another one within a day, nearly the same amount: the same money.
+  for (const o of live) {
+    if (o.why || o.dir === "in" || !["person", "other"].includes(o.kind) || o.force === true) continue;
+    const i = live.find((x) => x.dir === "in" && x.kind !== "refund" && !x.pair && x.force !== true && x.currency === o.currency && bankOf(x) && bankOf(o) && bankOf(x) !== bankOf(o) && Math.abs(x.t - o.t) < 24 * HOUR && o.amount - x.amount >= 0 && o.amount - x.amount <= Math.max(30, o.amount * .02));
+    if (i) { o.why = i.why = "Moved between your own accounts"; o.pair = i.pair = true; }
+  }
+  // The same payment twice: bank alert + the shop's receipt (also dollars + rupees), or his own note + the bank's mail.
+  const out = live.filter((e) => !e.why && e.dir !== "in");
+  for (const a of out) {
+    if (a.why || a.force === true) continue;
+    const b = out.find((x) => x !== a && !x.why && !a.twin && !x.twin && x.force !== true && (x.src || x.by) !== (a.src || a.by) && (x.currency === a.currency ? Math.abs(x.amount - a.amount) < .01 && Math.abs(x.t - a.t) < 36 * HOUR && (shares(a, x) || (mine(a) !== mine(x) && Math.abs(x.t - a.t) < 18 * HOUR)) : Math.abs(x.t - a.t) < 72 * HOUR && shares(a, x)));
+    if (!b) continue;
+    const rank = (x) => (x.currency === "PKR" ? 2 : 0) + (mine(x) ? 0 : 1), drop = rank(a) >= rank(b) ? b : a, keep = drop === a ? b : a; drop.why = "Same payment, counted once"; keep.twin = true;
+  }
+  for (const e of live) if (!e.why) e.count = e.dir === "in" ? (e.kind === "refund" ? -e.amount : 0) : e.amount;
+  // Cash: what he says he spent (and no bank mail shows) was paid from the cash he took out before.
+  for (const e of live) if (mine(e) && e.count > 0 && !e.twin) { let left = e.amount; for (const c of live) if (c.kind === "cash" && !c.why && c.count > 0 && c.currency === e.currency && c.t <= e.t && e.t - c.t < 31 * 24 * HOUR && left > 0) { const x = Math.min(left, c.count); c.count -= x; left -= x; c.part = true; } }
+  for (const e of live) if (e.part) e.why = e.count ? `${Math.round(e.amount - e.count)} of it is listed as what you bought` : "Listed as what you bought";
+  return rows.sort((a, b) => b.t - a.t);
+}
+// Totals for the Money page and the voice assistant; each currency is kept apart.
+export function expenseTotals(list = [], now = new Date(), off = []) {
+  const day = (d) => new Date(d).toLocaleDateString("en-CA"), today = day(now), month = today.slice(0, 7), rows = moneyRows(list, off);
+  const out = { today: {}, month: {}, cats: {}, days: {}, months: {}, income: {}, moved: {}, main: "PKR", rows }, add = (o, k, v) => { o[k] = (o[k] || 0) + v; }, n = {};
+  for (const e of rows) if (e.count) add(n, e.currency, 1);
+  out.main = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || "PKR";
   for (const e of rows) {
-    const cur = e.currency || "PKR", d = day(e.date), a = Number(e.amount);
-    if (d === today) add(out.today, cur, a);
-    if (d.startsWith(month)) { add(out.month, cur, a); if (cur === out.main) { add(out.cats, e.category || "Other", a); add(out.days, d, a); } }
+    const d = day(e.date), m = d.startsWith(month);
+    if (m && !e.why && e.dir === "in" && e.kind !== "refund") add(out.income, e.currency, e.amount);
+    if (m && /own accounts/.test(e.why) && e.dir !== "in") add(out.moved, e.currency, e.amount);
+    if (!e.count) continue;
+    if (d === today) add(out.today, e.currency, e.count);
+    if (m) add(out.month, e.currency, e.count);
+    if (e.currency === out.main) { add(out.months, d.slice(0, 7), e.count); if (m) { add(out.cats, e.category || "Other", e.count); add(out.days, d, e.count); } }
   }
   return out;
 }

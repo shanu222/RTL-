@@ -10,7 +10,7 @@ await new Promise((r) => srv.on("listening", r)); const base = `http://127.0.0.1
 const d = fs.mkdtempSync(path.join(os.tmpdir(), "a-")), A = makeApps(d);
 for (const [n, repo] of [["SHE360", "https://github.com/shanu222/AI-platform-for-women-empowerment"], ["Wisdom Quest", ""], ["Vaultline", ""], ["NET360 Preparation", ""], ["Works already", ""], ["JobRadar PK", ""]]) A.update(n, { repo });
 A.update("Spendly: Expense Tracker", { repo: "x/spendly", adminOk: true, adminApi: { base: "https://kept", auth: "login" } });
-const t = A.applyMap(); assert.deepEqual(t, ["SHE360", "NET360 Preparation", "JobRadar PK"]); assert.deepEqual(A.applyMap(), []);
+const t = A.applyMap(); assert.deepEqual(t, ["SHE360", "JobRadar PK"]); assert.match(A.find("NET360 Preparation").adminError, /Waiting/); assert.deepEqual(A.applyMap(), []);
 assert.equal(A.find("Spendly: Expense Tracker").adminApi.base, "https://kept"); assert.ok(A.resources("Spendly: Expense Tracker").length > 3); assert.equal(A.find("Spendly: Expense Tracker").hasAdmin, true);
 assert.equal(A.find("Wisdom Quest").hasAdmin, false); assert.match(A.find("Vaultline").adminError, /Waiting/);
 for (const m of ADMIN_MAP.filter((m) => m.adminApi)) { assert.match(m.adminApi.base, /^https:/); for (const x of m.adminApi.resources) { assert.ok(x.list.startsWith("/")); if (x.save || x.del) assert.match(x.item, /:\w+/); } }

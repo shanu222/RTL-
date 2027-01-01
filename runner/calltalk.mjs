@@ -1,6 +1,7 @@
 // Talking on the phone's own call screen, without opening the app. The phone has its own small key (made on the phone,
 // kept in the vault), so the server between them sees only ciphertext. It works only for a call the team really made in
 // the last 30 minutes, and because the phone may be locked it can't say yes to anything that waits for his approval.
+import { expenseTotals, money } from "./rb/desks.js";
 import crypto from "node:crypto";
 import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting } from "./rb/machines.js";
 const AAD = Buffer.from("rtl-call/v1");
@@ -15,6 +16,7 @@ export function makeCallTalk({ cc, mutate, reload, turn, team, agentOfJob, send,
     return [`COMPANY: Resilience Technologies Labs.`,
       `RTL apps: ${(c.apps || []).map((x) => `${x.name}${x.adminOk ? " [admin connected]" : ""}${c.appOwners?.[x.name] ? ` — managed by ${l.find((m) => m.id === c.appOwners[x.name])?.name}` : ""}`).join("; ")}`,
       `COMPUTERS: ${machineLines(c)}`, `NEXT TASK GOES TO: ${whereIs(c, { status: "Waiting for PC runner" })}`,
+      (() => { const e = expenseTotals(c.expenses, new Date(), c.moneyOff || []); return `MONEY (real spending; moves between his own accounts and payments reported twice are already left out): came in this month ${money(e.income)}; spent this month ${money(e.month)}; spent today ${money(e.today)}`; })(),
       `MAIL: ${(c.mailAccounts || []).map((a) => `${a.address}: ${(c.mail?.[a.id]?.items || []).filter((x) => x.urgent && !x.doneAt).slice(0, 5).map((x) => `${x.from}: ${x.subject} — ${x.why}`.slice(0, 200)).join(" | ") || "nothing urgent"}`).join("\n")}`,
       `SECURITY: ${(c.guard?.items || []).map((x) => x.title).join("; ") || "nothing suspicious"}`,
       ...(c.queue || []).slice(0, 12).map((q) => { const a = agentOfJob(q, c.customAgents || []); return `[#${String(q.id).slice(0, 6)}] ${a?.name || "?"}: ${q.status} (${whereIs(c, q)})${q.status === "Needs your yes" ? ` — QUESTION: ${String(q.question || "").slice(0, 300)}` : ""} — ${String(q.title || q.text || "").slice(0, 160)}${q.progress ? ` [now: ${String(q.progress).slice(0, 120)}]` : ""}${q.result && q.status !== "Running" ? ` [result: ${String(q.result).slice(0, 700)}]` : ""}`; })].join("\n");

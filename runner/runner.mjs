@@ -72,7 +72,8 @@ globalThis.RTL_API_BASE = cfg.server;
 
 const vault = await import("./rb/vault.js");
 const { api: rbApi } = await import("./rb/api.js");
-const { uploadFile, downloadFile } = await import("./rb/files.js");
+const { uploadFile, downloadFile } = await import("./rb/files.js"), { rawFetch } = await import("./rb/api.js");
+const { makeRecordings } = await import("./recordings.mjs");
 const { blankRecord } = await import("./rb/schema.js");
 const { agentOfJob, teamWith, assignManagers } = await import("./rb/team.js");
 const { machines, mayTake, perMachine, totalCap, bestFor, isWaiting, withLive, LIVE, pickedOne, oldEntries } = await import("./rb/machines.js");
@@ -440,7 +441,7 @@ async function runJob(q, slot = 0) {
     tool("app_admin", "Use an RTL app's admin panel directly through its API (no browser): read or change its data. method GET/POST/PUT/PATCH/DELETE, path from the app's adminApi endpoints, body as JSON text.", { app: z.string(), method: z.string(), path: z.string(), body: z.string().optional() },
       async ({ app, method, path: p, body }) => {
         const m = method.toUpperCase(), a = apps.find(app);
-        if (m === "DELETE" || /bulk|all|reset|wipe/i.test(p)) { if (!(await askOwner(q.id, `${agent.name} wants to ${m} ${p} in ${a?.name || app}'s admin. OK?`))) return { content: [{ type: "text", text: "Declined by Shahnawaz." }] }; }
+        if (m === "DELETE" || (m !== "GET" && /bulk|all|reset|wipe|purge/i.test(p))) { if (!(await askOwner(q.id, `${agent.name} wants to ${m} ${p} in ${a?.name || app}'s admin. OK?`))) return { content: [{ type: "text", text: "Declined by Shahnawaz." }] }; }
         try { const login = adminLogin(app); return { content: [{ type: "text", text: await apps.call(app, m, p, body ? JSON.parse(body) : undefined, login) }] }; }
         catch (e) { return { content: [{ type: "text", text: `Error: ${e.message}` }] }; }
       }),
@@ -1092,7 +1093,14 @@ Reply with ONLY a JSON array: [{"id":"","name":"","did":"","doing":"","suggestio
 
 // ── The quiet watchers: inboxes, security, schedules, apps list, evening report ──
 const RUNNABLE = /Running|Waiting for PC runner|Needs your yes/;
-let lastMail = 0, lastGuard = 0, watching = false;
+let lastMail = 0, lastGuard = 0, watching = false, lastRec = 0, moneyBusy = false;
+const recordings = makeRecordings({ cc, mutate, log, api: rbApi, rawFetch, uploadFile, alert: (a) => alertOwner(a), ai: (t) => withClaude((ce) => oneShot(t, ce, "sonnet", "You turn a written-down recording into short, careful notes. Output only the JSON asked for.")) });
+// The new money rules for the mails that are already there: once, and when he presses "Read bank mails again".
+async function moneyCheck(c) {
+  const asked = c.moneyRequest && c.moneyRequest > (c.moneyDone || ""); if (moneyBusy || !mail.accounts().length || (!asked && c.moneyV === 2)) return; moneyBusy = true;
+  try { const r = await mail.moneyAgain(); await mutate((b) => { const k = b.settings.commandCenter; k.moneyDone = new Date().toISOString(); k.moneyV = 2; k.moneyNote = `${r.n} payments read${r.errors.length ? `. Not read: ${r.errors.join("; ").slice(0, 300)}` : ""}`; }); }
+  catch (e) { log("⚠ money mails:", e.message); } finally { moneyBusy = false; }
+}
 const today = () => new Date().toLocaleDateString("en-CA");
 async function watch() {
   if (watching) return; watching = true;
@@ -1100,6 +1108,8 @@ async function watch() {
     const c = cc();
     const mr = c.mailRequest && c.mailRequest > (c.mailDone || "");
     if (mail.accounts().length && (mr || Date.now() - lastMail > Math.max(2, Number(c.mailEvery || 5)) * 60000)) { lastMail = Date.now(); await mail.poll().catch((e) => log("⚠ mail:", e.message)); if (mr) await mutate((b) => { b.settings.commandCenter.mailDone = new Date().toISOString(); }); }
+    moneyCheck(c);
+    if (Date.now() - lastRec > 60000) { lastRec = Date.now(); recordings(); }
     const gr = c.guardRequest && c.guardRequest > (c.guard?.at || "");
     if (gr || (c.guardOff !== true && Date.now() - lastGuard > 30 * 60000)) { lastGuard = Date.now(); guardNow().catch((e) => log("⚠ security check:", e.message)); }
     if ((c.appScanRequest && c.appScanRequest > (c.appScanDone || "")) || !c.appScanDone || Date.now() - Date.parse(c.appScanDone) > 86400000 || (c.apps || []).some((a) => !(a.name in (c.appOwners || {})))) await quickScan(); // by itself: at first start, once a day, and for new apps
@@ -1133,7 +1143,7 @@ async function guardNow() {
 // Apps list in seconds and without AI: from the Record Book (last Play sync, files, admin page). Deeper work (project folder,
 // signing key, admin API) is a separate job per app, only when asked.
 let mapping = false, mapAt = 0;
-// Apps whose admin can't be opened with a password (Shahnawaz asked for this on 1 Jan 2027: Vaultline, TestLoop, FoundBack, Growth Desk).
+// Apps whose admin can't be opened with a password (Shahnawaz asked for this on 1 Jan 2027: Vaultline, TestLoop, FoundBack, Growth Desk; 2 Jan: NET360).
 async function adminKeys() {
   for (const m of ADMIN_MAP.filter((x) => x.keyAt)) {
     const a = apps.list().find((x) => mapFor(x) === m); if (!a || a.adminOk) continue;
@@ -1143,7 +1153,8 @@ async function adminKeys() {
     if (a.keyTryAt && Date.now() - Date.parse(a.keyTryAt) < 6 * 3600000) continue;
     apps.update(a.name, { keyTryAt: new Date().toISOString() });
     try {
-      if (!login?.token) { login = { ...login, token: newKey() }; await mutate((b) => { const k = b.settings.commandCenter; (k.adminLogins ||= {})[a.name] = login; }); } // kept first, so it can never be lost
+      if (!/^[0-9a-f]{64}$/.test(login?.token || "")) { login = { ...login, token: newKey() }; // also when something else was typed into the key box
+        await mutate((b) => { const k = b.settings.commandCenter; (k.adminLogins ||= {})[a.name] = login; }); } // kept first, so it can never be lost
       await giveKey(m.keyAt, login.token, { railway: s.railway?.token, vercel: s.vercel?.token });
       apps.update(a.name, { keySetAt: new Date().toISOString(), adminError: "Key set; its server is starting again" }); log(`🔑 ${a.name}: admin key set, its server restarts now.`);
     } catch (e) { apps.update(a.name, { adminOk: false, adminError: e.message.slice(0, 160) }); log(`⚠ ${a.name}:`, e.message); }
@@ -1189,16 +1200,16 @@ async function makeClone(req) {
 // Evening report on his day: his own notes, tasks, spending. One small AI call; emailed if he chose an inbox.
 async function dayReport() {
   const c = cc(), d = today(), of = (l, k = "at") => (l || []).filter((x) => x[k] && new Date(x[k]).toLocaleDateString("en-CA") === d);
-  const notes = of(c.desk?.diary).filter((x) => x.status !== "Report"), jobs = (c.queue || []).filter((q) => q.finishedAt && new Date(q.finishedAt).toLocaleDateString("en-CA") === d), spent = of(c.expenses, "date").filter((e) => e.dir !== "in");
+  const notes = of(c.desk?.diary).filter((x) => x.status !== "Report"), jobs = (c.queue || []).filter((q) => q.finishedAt && new Date(q.finishedAt).toLocaleDateString("en-CA") === d), spent = expenseTotals(c.expenses, new Date(), c.moneyOff || []).rows.filter((e) => e.count > 0 && new Date(e.date).toLocaleDateString("en-CA") === d);
   const mark = () => mutate((b) => { b.settings.commandCenter.dayDone = new Date().toISOString(); });
   if (!notes.length && !jobs.length && !spent.length) return mark();
   const ce = claudeEnv(); if (ce.error) return mark();
   const week = (c.desk?.diary || []).filter((x) => x.status === "Report").slice(0, 6).map((x) => `${x.title}: ${String(x.text).slice(0, 400)}`).join("\n");
   try {
     const text = await withClaude((k) => oneShot(`Write Shahnawaz's day report for ${d} in simple English, under 180 words, plain text, no markdown. Use only the facts below; if he noted nothing about food, water, sleep or exercise, say in one line that nothing was noted, don't guess. Parts: "What you did", "Health", "Spending", "Tomorrow" (1–2 kind, practical changes). No medical diagnosis; for a health worry say to see a doctor.
-His notes: ${notes.map((n) => `${n.title} ${n.note || ""}`).join(" | ") || "none"}
+His notes: ${notes.map((n) => `${n.title} ${String(n.note || "").slice(0, 1500)}`).join(" | ") || "none"}
 Team tasks finished: ${jobs.map((q) => String(q.title || q.text).slice(0, 100)).join(" | ") || "none"}
-Spent today: ${spent.map((e) => `${e.currency} ${e.amount} ${e.merchant || e.category}`).join(" | ") || "none"}
+Spent today: ${spent.map((e) => `${e.currency} ${Math.round(e.count)} ${e.merchant || e.category}`).join(" | ") || "none"}
 Earlier reports: ${week || "none"}`, k, "haiku", "You write short, kind, factual daily reports."));
     await mutate((b) => { const k = b.settings.commandCenter; k.desk ||= {}; k.desk.diary = [{ id: crypto.randomUUID(), at: new Date().toISOString(), status: "Report", title: `Day report ${d}`, text: text.trim() }, ...(k.desk.diary || []).filter((x) => x.title !== `Day report ${d}`)].slice(0, 400); k.dayDone = new Date().toISOString(); });
     const a = c.reportTo && mail.find(c.reportFrom || c.reportTo); if (a) await mail.send(a.id, { to: c.reportTo, subject: `Your day report — ${d}`, text: text.trim() });

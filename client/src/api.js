@@ -1,7 +1,8 @@
 const BASE = (import.meta.env?.VITE_API_URL || globalThis.RTL_API_BASE || "").replace(/\/$/, "");
-let token = null; // kept in memory only — never in localStorage/cookies
+let token = null; // kept in memory; only the Command Center web tab also holds it in that tab's own session (keep.js)
 
 export const setToken = (t) => { token = t; };
+export const getToken = () => token;
 export const hasToken = () => Boolean(token);
 
 export class ApiError extends Error {

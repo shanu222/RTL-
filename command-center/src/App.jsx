@@ -4,6 +4,8 @@ import { JobTools, Where, wakeCloud } from "./JobTools.jsx";
 import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly, withLive, nowLine } from "./machines.js";
 import { CloudCard } from "./CloudCard.jsx";
 import Desks, { findFiles } from "./Desks.jsx";
+import { held, keep, comeBack, drop } from "./keep.js";
+import { RecordButton } from "./Recorder.jsx";
 import { DOC_FETCH, deskById, expenseTotals, costTotals, money, BACKGROUND } from "./desks.js";
 import { Ring } from "./Ring.jsx";
 import { useTidy } from "./fold.js";
@@ -52,7 +54,7 @@ function updateFrom(agent, items) {
 
 export default function App() {
   const [server, setServerState] = useState(getServer());
-  const [phase, setPhase] = useState(server ? "locked" : "setup");
+  const [phase, setPhase] = useState(server ? (WEB && held() ? "back" : "locked") : "setup");
   const [book, setBook] = useState(null);
   const [tab, setTab] = useState("home");
   const [saving, setSaving] = useState(0);
@@ -67,9 +69,14 @@ export default function App() {
     setVoice(false);
     try { const v = await import("./voice.js"); v.cancelListening(); v.stopSpeaking(); } catch {}
     if (Capacitor.isNativePlatform()) { try { await CapApp.exitApp(); return; } catch {} }
-    try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home");
+    drop(); try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home");
   }, []);
-  const lock = useCallback(async (msg) => { try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home"); if (msg) notify(msg); }, [notify]);
+  const lock = useCallback(async (msg) => { drop(); try { await vault.lock(); } catch { vault.forget(); } setBook(null); setPhase("locked"); setTab("home"); if (msg) notify(msg); }, [notify]);
+
+  // Web: a refresh of this tab comes back open, as long as your own lock time isn't over (see keep.js).
+  useEffect(() => { if (phase === "back") comeBack().then((b) => { if (b) { setTab(sessionStorage.getItem("cc.tab") || "home"); setBook(b); setPhase("open"); } else setPhase("locked"); }); }, []);
+  useEffect(() => { if (WEB && phase === "open") { try { sessionStorage.setItem("cc.tab", tab); } catch {} } }, [phase, tab]);
+  useEffect(() => { if (WEB && phase === "open") return keep(Number(book?.settings?.commandCenter?.autoLock) || 5); }, [phase, book?.settings?.commandCenter?.autoLock]);
 
   // Lock when the app goes to the background and after inactivity: the decrypted copy never stays in memory.
   useEffect(() => {
@@ -143,6 +150,7 @@ export default function App() {
   };
 
   if (phase === "setup") return <Setup onSave={(u) => { try { localStorage.setItem(SERVER_KEY, u); } catch {} globalThis.RTL_API_BASE = u; setServerState(u); location.reload(); }} />;
+  if (phase === "back") return <div className="gate" aria-busy="true"><p className="muted center-t">Opening…</p></div>;
   if (phase === "locked" && WEB) return <div className="hq-lock"><Ring locked={phase !== "open"} onAnswer={setCallId} find={() => null} /><Suspense fallback={null}><Building3D team={teamNow()} queue={[]} awake={[]} mode="outside" /></Suspense><Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b, note) => { setBook(b); setPhase("open"); setIntro(true); if (note) setTimeout(() => notify(note), 2800); }} /></div>;
   if (phase === "locked") return <><Ring locked={phase !== "open"} onAnswer={setCallId} find={() => null} /><Lock server={server} onChangeServer={() => setPhase("setup")} onOpen={(b, note) => { setBook(b); setPhase("open"); setIntro(true); if (note) setTimeout(() => notify(note), 2800); }} /></>;
   const pcOnline = cc.runner?.lastSeen && Date.now() - new Date(cc.runner.lastSeen).getTime() < 6 * 60000;
@@ -169,7 +177,7 @@ export default function App() {
       `- Tokens: GitHub ${book.settings.sync?.github?.token ? "yes (repos, push)" : "no"}, Vercel ${book.settings.sync?.vercel?.token ? "yes (deploy, domains — Saad / Kamran)" : "no"}, Railway ${book.settings.sync?.railway?.token ? "yes (backends — Faisal / Saad)" : "no"}, Cloudflare ${book.settings.sync?.cloudflare?.token ? "yes" : "no"}, Namecheap ${cc.namecheap?.apiKey ? "yes" : "no"}, Resend ${cc.resend?.apiKey ? "yes" : "no"}, Play service account ${book.settings.sync?.google?.serviceAccountJson ? "yes" : "no"}`,
       `- Projects in the Record Book (${book.records.filter((r) => !isAccount(r)).length}): ${book.records.filter((r) => !isAccount(r)).slice(0, 60).map((r) => `${r.name}${r.frontend?.host ? ` [${r.frontend.host}]` : ""}${r.backend?.host ? ` [api ${r.backend.host}]` : ""}${r.android?.packageId ? " [Play]" : ""}`).join("; ")}`,
       `MAIL: ${(cc.mailAccounts || []).map((a) => { const m = cc.mail?.[a.id]; return `${a.address} (${teamNow().find((x) => x.id === a.agentId)?.name || "Huma"}): ${m?.error ? `not working: ${m.error}` : `last read ${m?.at ? new Date(m.at).toLocaleTimeString() : "not yet"}; ${(m?.items || []).filter((x) => (x.urgent && !x.doneAt) || Date.now() - Date.parse(x.date) < 86400000).slice(0, 8).map((x) => `[${x.urgent ? "URGENT " : ""}${x.tag}] ${x.from}: ${x.subject} — ${x.why}`.slice(0, 220)).join(" | ") || "nothing new today"}`}`; }).join("\n") || "no inbox connected directly yet (Connect → Inboxes)"}`,
-      (() => { const e = expenseTotals(cc.expenses); return `MONEY (his own spending): today ${money(e.today)}; this month ${money(e.month)}; by category ${Object.entries(e.cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v)}`).join(", ") || "none"}`; })(),
+      (() => { const e = expenseTotals(cc.expenses, new Date(), cc.moneyOff || []); return `MONEY (real spending; money moved between his own accounts (HBL, Meezan, Easypaisa, JazzCash, NayaPay) and the same payment reported twice are already left out, so give these totals as they are): came in this month ${money(e.income)}; moved between own accounts ${money(e.moved)} (not spending); spent today ${money(e.today)}; this month ${money(e.month)}; by category ${Object.entries(e.cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v)}`).join(", ") || "none"}`; })(),
       (() => { const t = costTotals(cc.costs); return `COMPANY COSTS: ${money(t.month)} a month; per app: ${Object.entries(t.apps).map(([k, v]) => `${k} ${money(v)}`).join(", ") || "not collected yet"}; per platform: ${Object.entries(t.services).map(([k, v]) => `${k} ${money(v)}`).join(", ") || "none"}`; })(),
       `DESKS: ${Object.entries(cc.desk || {}).filter(([k]) => !["company", "docs", "diary"].includes(k)).map(([k, l]) => `${deskById(k)?.title || k}: ${l.slice(0, 8).map((x) => `${x.title}${x.status ? ` (${x.status}${x.due ? `, by ${x.due}` : ""})` : ""}`).join("; ")}`.slice(0, 700)).join("\n") || "empty"}`,
       `COMPANY FACTS (${(cc.desk?.company || []).length}): ${(cc.desk?.company || []).slice(0, 60).map((x) => `${x.title} → ${String(x.text || x.note || "").slice(0, 260)}`).join("\n").slice(0, 14000) || "being prepared"}`,
@@ -181,7 +189,7 @@ export default function App() {
   // "500 petrol", "walked 30 minutes", "DigitalOcean 12 dollars for MITO360": kept straight away, no job needed.
   const saveItem = async (section, it) => {
     const at = new Date().toISOString(), id = uid(), n = Number(it.amount);
-    if (section === "expenses" && n > 0) return (await setCC((c) => ({ expenses: [{ id, date: at, amount: n, currency: String(it.currency || "PKR").toUpperCase(), merchant: it.merchant || "", category: it.category || "Other", dir: it.dir === "in" ? "in" : "out", by: "me" }, ...(c.expenses || [])].slice(0, 2000) }))) && `✓ Added: ${it.currency || "PKR"} ${n} (${it.category || "Other"})`;
+    if (section === "expenses" && n > 0) return (await setCC((c) => ({ expenses: [{ id, date: at, amount: n, currency: String(it.currency || "PKR").toUpperCase(), merchant: it.merchant || "", category: it.category || "Other", dir: it.dir === "in" ? "in" : "out", kind: it.dir === "in" ? "income" : it.category === "Transfer" ? "own_transfer" : it.category === "Cash withdrawal" ? "cash" : "purchase", by: "me" }, ...(c.expenses || [])].slice(0, 2000) }))) && `✓ Added: ${it.currency || "PKR"} ${n} (${it.category || "Other"})`;
     if (section === "costs" && n > 0) return (await setCC((c) => ({ costs: [{ id, at, service: it.service || "Other", app: it.app || "Shared", amount: n, currency: String(it.currency || "USD").toUpperCase(), cycle: ["monthly", "yearly", "once"].includes(it.cycle) ? it.cycle : "monthly", source: "You said it", by: "me" }, ...(c.costs || [])].slice(0, 400) }))) && `✓ Company cost added: ${it.service} ${it.currency || "USD"} ${n}`;
     const d = deskById(section); if (!d || !it.title) return "";
     return (await setCC((c) => ({ desk: { ...(c.desk || {}), [section]: [{ id, at, status: d.statuses[0], by: "me", title: String(it.title).slice(0, 600), due: it.due || undefined, note: it.note || undefined }, ...(c.desk?.[section] || [])].slice(0, 400) } }))) && `✓ Saved in ${d.title}`;
@@ -218,7 +226,7 @@ export default function App() {
         }} addChannel={(ch) => setCC((c) => ({ youtubeChannels: [...new Set([...(c.youtubeChannels || []), String(ch).trim()])].filter(Boolean) }))} />
       <Ring onAnswer={setCallId} find={(id) => { const a = (cc.alerts || []).find((x) => x.id === id); return a && { ...a, who: teamNow().find((m) => m.id === a.agent)?.name }; }} />
       <header className="top"><div className="brand"><img className="brand-logo" src="./rtl-logo.png" alt="" /><div><b>RTL Command Center</b><small>Resilience Technologies Labs</small></div></div>
-        <div className="actions"><Bell cc={cc} setCC={setCC} notify={notify} /><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
+        <div className="actions"><RecordButton cc={cc} setCC={setCC} notify={notify} /><Bell cc={cc} setCC={setCC} notify={notify} /><button className="ghost sm" onClick={() => lock()}>Lock</button><button className="ghost sm" title="Shut down the app" aria-label="Shut down" onClick={() => shutdown()}>⏻</button></div></header>
       <main className="body" ref={bodyRef}>
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
@@ -586,7 +594,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.5.1</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.6.0</p></div>
     </>
   );
 }

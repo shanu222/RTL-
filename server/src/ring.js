@@ -1,6 +1,7 @@
 import express from "express";
 import { store } from "./store.js";
 import { randomToken, sha256 } from "./security.js";
+import { fileBackend } from "./files.js";
 
 // "Call me when it's done": the runner asks the server to ring the owner's phone / open web pages.
 // The server only ever learns that there is a call and its kind (done / problem / security…) — the message itself is in
@@ -65,5 +66,23 @@ export function ringRouter(requireAuth, limiter, waitLimiter, toRunner = () => {
     if (pick().length || !wait) return send();
     const done = () => { clearTimeout(t); b.waiters.delete(done); send(); }, t = setTimeout(done, wait); b.waiters.add(done); res.on("close", () => { clearTimeout(t); b.waiters.delete(done); });
   });
+  // "Record my day": a phone hands in locked pieces, also while the app is locked. The key to open them is only in the
+  // vault. A phone can only add pieces; listing, reading and deleting needs the owner's sign-in (the runner).
+  const box = fileBackend(), UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, MAX_RECS = 1000; let recChain = Promise.resolve();
+  const recs = (f) => { const p = recChain.then(async () => { const l = (await store.getMeta("recordings")) || [], n = f(l); if (n) await store.setMeta("recordings", n); return n || l; }); recChain = p.catch(() => {}); return p; };
+  r.post("/rec", limiter, known, express.raw({ type: "application/octet-stream", limit: 4 * 1024 * 1024 }), wrap(async (req, res) => {
+    const id = String(req.query.id || ""), at = Number(req.query.at), secs = Number(req.query.secs), u = req.device.userId;
+    if (!UUID.test(id) || !(at > 1.6e12 && at < Date.now() + 86400000) || !(secs >= 0 && secs < 3600) || !Buffer.isBuffer(req.body) || req.body.length < 29) return res.status(400).json({ error: "Invalid." });
+    if (!box) return res.status(503).json({ error: "File storage is off." });
+    const have = await recs(() => null); if (have.some((x) => x.id === id)) return res.json({ ok: true });
+    if (have.filter((x) => x.userId === u).length >= MAX_RECS) return res.status(507).json({ error: "Too many are waiting." });
+    await box.put(`rb/${u}/${id}/0`, req.body);
+    await recs((l) => [...l, { id, userId: u, dev: devId(req.device), at, secs, size: req.body.length }]); res.json({ ok: true });
+  }));
+  r.get("/recs", limiter, requireAuth, wrap(async (req, res) => res.json({ list: (await recs(() => null)).filter((x) => x.userId === req.user.id).map(({ userId, ...x }) => x).sort((a, b) => a.at - b.at) })));
+  r.delete("/recs/:id", limiter, requireAuth, wrap(async (req, res) => {
+    const id = req.params.id, l = await recs(() => null); if (!l.some((x) => x.id === id && x.userId === req.user.id)) return res.status(404).json({ error: "Not found." });
+    await box.del(`rb/${req.user.id}/${id}/0`); await recs((k) => k.filter((x) => x.id !== id)); res.json({ ok: true });
+  }));
   return r;
 }
