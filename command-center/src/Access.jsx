@@ -2,6 +2,7 @@ import { AppsCard } from "./Apps.jsx";
 import { useState } from "react";
 import RemoteLogin, { SIGNIN_SITES } from "./RemoteLogin.jsx";
 import { MetaConnect } from "./MetaPublish.jsx";
+import { YoutubeCard } from "./Youtube.jsx";
 import { InboxesCard, WhatsAppCard, VoiceCard, MetaLiveCard } from "./Inboxes.jsx";
 
 // Everything the team needs, asked for once at the start so no job later stops with "I don't have access".
@@ -77,6 +78,7 @@ export default function Access({ book, setCC, notify = () => {}, queue }) {
       <h2 className="title">Access <span className="count">{okCount}/{items.length} ready</span></h2>
       <button className={`primary wide ${asked || busy === "hc" ? "busy" : ""}`} disabled={asked || !!busy} onClick={() => run("hc", () => setCC({ healthRequest: new Date().toISOString() }), "Asked your PC to check — results in about a minute")}>{asked ? "Checking on your PC… (about a minute)" : "Check all connections now"}</button>
       <InboxesCard cc={cc} setCC={setCC} notify={notify} />
+      <YoutubeCard cc={cc} setCC={setCC} notify={notify} />
       <WhatsAppCard cc={cc} setCC={setCC} signIn={setSignin} />
       <VoiceCard cc={cc} setCC={setCC} notify={notify} />
       <MetaLiveCard />

@@ -34,6 +34,7 @@ import Access, { accessStatus } from "./Access.jsx";
 import { Intro, VoiceStage } from "./Voice.jsx";
 import { Desk } from "./Desk.jsx";
 import MetaPublish from "./MetaPublish.jsx";
+import { YoutubePublish } from "./Youtube.jsx";
 import { Linkify, copyText } from "./Chat.jsx";
 import { lazy, Suspense } from "react";
 const Building3D = lazy(() => import("./Building3D.jsx"));
@@ -172,13 +173,13 @@ export default function App() {
       (cc.googleAccounts || []).length ? `Google accounts signed in on the PC: ${cc.googleAccounts.join(", ")}` : "No Google accounts listed yet",
       `ACCOUNTS & ACCESS the team has (answer "which pages / channels / accounts do you have" from here):`,
       `- Facebook Pages connected through the Meta API (Sana, Social Media Manager, posts to them): ${(cc.meta?.pages || []).map((p) => `${p.name}${p.ig ? ` (Instagram @${p.ig.username})` : " (no Instagram linked)"}`).join("; ") || "none yet"}`,
-      `- YouTube channels: ${(cc.youtubeChannels || []).join("; ") || "not listed yet (he can list them on the Connect page; the team can also open YouTube Studio in the PC browser to check)"}`,
+      `- YouTube channels connected for direct upload (any member can upload there after his yes): ${(cc.ytChannels || []).map((c) => c.title).join("; ") || "none yet (he connects each once: Connect → YouTube channels)"}${(cc.youtubeChannels || []).length ? `. Channels he listed: ${cc.youtubeChannels.join("; ")}` : ""}`,
       `- Google accounts signed in on the PC browser (Gmail, Drive, YouTube, Flow, Play, Firebase, AdMob): ${(cc.googleAccounts || []).join(", ") || "not listed yet"}${cc.flowAccount ? `; Flow uses ${cc.flowAccount}` : ""}${cc.driveAccount ? `; Drive uses ${cc.driveAccount}` : ""}`,
       `- RTL apps (registry on the PC): ${(cc.apps || []).map((x) => `${x.name}${x.live ? ` live ${x.live}` : ""}${x.admin ? " [admin API connected]" : ""}${(cc.appOwners || {})[x.name] ? ` — managed by ${teamNow().find((m) => m.id === cc.appOwners[x.name])?.name || "?"}` : ""}`).join("; ") || "not scanned yet (Connect → Apps & admin panels → Scan my apps)"}. Work on an app goes to its manager if one is assigned.`,
       `COMPUTERS: ${machineLines(cc)}`, `NEXT TASK GOES TO: ${whereIs(cc, { status: "Waiting for PC runner" })}`,
       `- Record Book data last synced: ${book.settings.sync?.lastRun ? new Date(book.settings.sync.lastRun).toLocaleString() : "never"} (the PC syncs automatically every ${cc.autoSyncHours ?? 3} h)`,
       `- Facebook / Instagram numbers${cc.socialStats?.at ? ` (as of ${new Date(cc.socialStats.at).toLocaleString()})` : ""}: ${(cc.socialStats?.pages || []).map((p) => `${p.page}: ${p.followers ?? p.likes ?? "?"} followers${p.ig ? `, Instagram @${p.ig.username} ${p.ig.followers} followers / ${p.ig.posts} posts` : ""}`).join("; ") || "not fetched yet"}`,
-      `- YouTube, LinkedIn, TikTok and Canva have no API connection: for their latest numbers or files the team opens them in the PC browser (start a short job).`,
+      `- LinkedIn, TikTok and Canva have no API connection: for their latest numbers or files the team opens them in the PC browser (start a short job).`,
       `- Company email ${cc.companyMail?.address || "shahnawaz@sustainablesolution360.com"}: Zoya handles it${cc.companyMail?.url ? ` (webmail ${cc.companyMail.url}${cc.accessDone?.companymail ? ", signed in on the PC" : ", not signed in yet"})` : " — not connected yet (Connect page → Company email)"}. Personal Gmail: Huma.`,
       `- Analytics: Noor reads Search Console, GA4, Play Console and AdMob directly (Google service account ${book.settings.sync?.google?.serviceAccountJson ? "available" : "not added"} + the signed-in Google accounts), plus Vercel Analytics, Digital Performance 360 and Growth Desk.`,
       `- Tokens: GitHub ${book.settings.sync?.github?.token ? "yes (repos, push)" : "no"}, Vercel ${book.settings.sync?.vercel?.token ? "yes (deploy, domains — Saad / Kamran)" : "no"}, Railway ${book.settings.sync?.railway?.token ? "yes (backends — Faisal / Saad)" : "no"}, Cloudflare ${book.settings.sync?.cloudflare?.token ? "yes" : "no"}, Namecheap ${cc.namecheap?.apiKey ? "yes" : "no"}, Resend ${cc.resend?.apiKey ? "yes" : "no"}, Play service account ${book.settings.sync?.google?.serviceAccountJson ? "yes" : "no"}`,
@@ -607,7 +608,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.7.0</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.8.0</p></div>
     </>
   );
 }
@@ -630,6 +631,7 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
     if (!a) return <button className="link back" onClick={() => setSel(null)}>‹ Team</button>;
     const st = stateOf(a);
     const mine = items.filter((q) => agentOfJob(q).id === a.id);
+    if (pub?.yt) return <YoutubePublish file={pub.file} job={pub.job} cc={cc} onClose={() => setPub(null)} notify={(m) => window.dispatchEvent(new CustomEvent("cc-toast", { detail: m }))} />;
     if (pub) return <MetaPublish file={pub.file} job={pub.job} cc={cc} setCC={setCC} onClose={() => setPub(null)} notify={(m) => window.dispatchEvent(new CustomEvent("cc-toast", { detail: m }))} />;
     const waiting = mine.filter((q) => q.status === "Waiting for PC runner").length;
     return (
@@ -682,6 +684,7 @@ function Team({ cc, queue, setCC, sel, setSel, talkTo }) {
               {c.outputs?.length > 0 && <span className="outs">{c.outputs.map((o) => <span key={o.id || o.name} className="out-row">
                 <span className="link" onClick={(e) => { e.stopPropagation(); saveOutput(o); }}>⬇ {o.name}{o.size ? ` (${formatSize(o.size)})` : ""}</span>
                 <span className="link" onClick={(e) => { e.stopPropagation(); setPub({ file: o, job: c }); }}>📣 Publish</span>
+                {/\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(o.name) && <span className="link" onClick={(e) => { e.stopPropagation(); setPub({ file: o, job: c, yt: true }); }}>▶ YouTube</span>}
                 {Capacitor.isNativePlatform() && <span className="link" onClick={(e) => { e.stopPropagation(); shareOutput(o); }}>↗ Share</span>}</span>)}</span>}
               {c.published?.length > 0 && <small className="ok-t">{c.published.join(" · ")}</small>}
               <small className="muted">{new Date(c.createdAt).toLocaleString()}{c.host && !isWaiting(c) ? ` · on ${c.host}` : ""}{c.costUsd ? (c.claudeMode === "plan" ? " · on your plan" : ` · $${c.costUsd} API`) : ""}</small>

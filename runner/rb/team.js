@@ -143,7 +143,7 @@ export const CAN = {
   generator: "make videos with the free Google tools of the account you name (Flow, Gemini, Gemini Notebook / NotebookLM video overviews from your documents and script) and download them",
   voice: "make voice-overs from a script in a studio voice or in Shahnawaz's own cloned voice, and clean audio",
   editor: "edit videos in Canva or with ffmpeg: cuts, captions, music, thumbnails; upload to Drive",
-  social: "post to your Facebook Pages and Instagram through the Meta API, upload to YouTube in YouTube Studio, LinkedIn and TikTok in the browser — always after your yes",
+  social: "post to your Facebook Pages and Instagram through the Meta API, upload to our YouTube channels directly, LinkedIn and TikTok in the browser — always after your yes",
   content: "write blog posts, descriptions and SEO text",
   graphics: "design posters, banners, logos and social posts in Canva",
   analytics: "read Search Console, GA4, Play Console, AdMob and Vercel Analytics directly and explain the numbers",
