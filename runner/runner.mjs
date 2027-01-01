@@ -327,6 +327,7 @@ function claudeEnv() {
 }
 
 const { makeTools } = await import("./tools.mjs");
+const { ADMIN_MAP, mapFor } = await import("./admin-map.mjs"), { giveKey, newKey } = await import("./admin-key.mjs");
 const voiceTools = await import("./voiceover.mjs"), playTools = await import("./play.mjs");
 // Admin sign-in of an app: what he typed on the Connect page, else the admin login already saved in its Record Book page.
 function adminLogin(app) {
@@ -985,18 +986,36 @@ async function guardNow() {
 // Apps list in seconds and without AI: from the Record Book (last Play sync, files, admin page). Deeper work (project folder,
 // signing key, admin API) is a separate job per app, only when asked.
 let mapping = false, mapAt = 0;
+// Apps whose admin can't be opened with a password (Shahnawaz said yes to these two on 1 Jan 2027: Vaultline, then TestLoop).
+async function adminKeys() {
+  for (const m of ADMIN_MAP.filter((x) => x.keyAt)) {
+    const a = apps.list().find((x) => mapFor(x) === m); if (!a || a.adminOk) continue;
+    if (m.after && !apps.list().some((x) => mapFor(x)?.repo === m.after && x.adminOk)) continue;
+    let login = (cc().adminLogins || {})[a.name]; const s = book.settings?.sync || {};
+    if (a.keySetAt && login?.token) { const r = await apps.check(a.name, login); if (r.ok) { log(`  ✓ ${a.name}`); await syncApps(); } else if (Date.now() - Date.parse(a.keySetAt) > 3600000) { await syncApps(); } return; }
+    if (a.keyTryAt && Date.now() - Date.parse(a.keyTryAt) < 6 * 3600000) return;
+    apps.update(a.name, { keyTryAt: new Date().toISOString() });
+    try {
+      if (!login?.token) { login = { token: newKey() }; await mutate((b) => { const k = b.settings.commandCenter; (k.adminLogins ||= {})[a.name] = login; }); } // kept first, so it can never be lost
+      await giveKey(m.keyAt, login.token, { railway: s.railway?.token, vercel: s.vercel?.token });
+      apps.update(a.name, { keySetAt: new Date().toISOString(), adminError: "Key set; its server is starting again" }); log(`🔑 ${a.name}: admin key set, its server restarts now.`);
+    } catch (e) { apps.update(a.name, { adminOk: false, adminError: e.message.slice(0, 160) }); log(`⚠ ${a.name}:`, e.message); }
+    await syncApps(); return; // one app at a time
+  }
+}
 async function connectAdmins() { // one app after another, one sign-in each
   if (mapping) return; mapping = true;
   try {
     const before = JSON.stringify(apps.summary()), test = [...apps.applyMap(), ...apps.list().filter((a) => a.adminApi?.base && /^No admin login/.test(a.adminError || "") && adminLogin(a.name)).map((a) => a.name)];
-    if (!test.length) { if (JSON.stringify(apps.summary()) !== before) await syncApps(); return; }
-    log(`🛠 Connecting ${test.length} admin panels, one by one…`);
+    if (!test.length && JSON.stringify(apps.summary()) !== before) await syncApps();
+    if (test.length) log(`🛠 Connecting ${test.length} admin panels, one by one…`);
     for (const n of test) {
       const login = adminLogin(n);
       const r = login ? await apps.check(n, login) : { ok: false, error: "No admin login is saved for this app yet (Connect → Apps & admin panels)." };
       if (!login) apps.update(n, { adminOk: false, adminError: r.error });
       log(`  ${r.ok ? "✓" : "–"} ${n}${r.ok ? "" : `: ${r.error}`}`); await syncApps(); await sleep(1500);
     }
+    await adminKeys();
   } catch (e) { log("⚠ admin panels:", e.message); } finally { mapping = false; }
 }
 async function quickScan() {

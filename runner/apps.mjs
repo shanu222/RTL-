@@ -58,10 +58,10 @@ export function makeApps(here) {
     applyMap() {
       const test = [];
       for (const a of load()) {
-        const m = mapFor(a); if (!m || a.mapV === MAP_V || a.adminOk) continue;
-        if (m.none) this.update(a.name, { mapV: MAP_V, hasAdmin: false });
-        else if (m.blocked) this.update(a.name, { mapV: MAP_V, hasAdmin: true, adminOk: false, adminError: m.blocked });
-        else { this.update(a.name, { mapV: MAP_V, hasAdmin: true, adminApi: m.adminApi, adminOk: null, adminError: "" }); test.push(a.name); }
+        const m = mapFor(a); if (!m || a.mapV === MAP_V) continue;
+        if (m.none) { if (!a.adminOk) this.update(a.name, { mapV: MAP_V, hasAdmin: false }); }
+        else if (a.adminOk) this.update(a.name, { mapV: MAP_V, hasAdmin: true, ...(a.adminApi?.resources?.length ? {} : { adminApi: { ...m.adminApi, base: a.adminApi.base } }) }); // it works: only add the lists it lacks
+        else { this.update(a.name, { mapV: MAP_V, hasAdmin: true, adminApi: m.adminApi, adminOk: null, adminError: m.keyAt ? "Waiting for its key" : "" }); if (!m.keyAt) test.push(a.name); }
       }
       return test;
     },
@@ -81,7 +81,8 @@ export function makeApps(here) {
     // Call an app's admin API with the admin login Shahnawaz saved in Connect (vault) — logs in once, keeps the token.
     async call(name, method, p, body, login, max = 6000) {
       if (/^https?:|^\/\/|\.\.|[\s\\]/i.test(String(p))) throw new Error("Only paths of this app are allowed.");
-      const a = find(name);
+      const a = find(name), act = method !== "GET" && a?.adminApi?.actions?.[String(p).replace(/\/[^/]+$/, "")]; // some apps change things through one address with an "action"
+      if (act) { const id = decodeURIComponent(String(p).split("/").pop()), del = method === "DELETE"; if (del && !act[2]) throw new Error("This can't be deleted here."); body = { action: del ? act[2] : act[0], [act[1]]: id, ...(del ? {} : { fields: body || {} }) }; method = "POST"; p = a.adminApi.actionPath; }
       if (!a?.adminApi?.base) throw new Error(`${name}: admin API not connected yet (run "Scan my apps").`);
       const api = a.adminApi, url = (x) => api.base.replace(/\/$/, "") + "/" + String(x).replace(/^\//, "");
       const headers = { "content-type": "application/json", ...(api.headers || {}) };

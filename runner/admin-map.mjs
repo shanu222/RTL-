@@ -42,9 +42,15 @@ export const ADMIN_MAP = [
     r("Overview", "/api/overview"), r("Websites", "/api/websites"), r("Android apps", "/api/android-apps", { item: "/api/android-apps/:id", save: "PATCH" }), r("Play Console apps", "/api/play-console/apps"), r("AdMob apps", "/api/admob/apps"), r("Daily reports", "/api/reports/daily")] }) },
   { repo: "lost-and-found", names: ["foundback", "lostandfound", "wapsi"], adminApi: login("https://lost-and-found-production-01a31278.up.railway.app", "/api/auth/admin/login", { tokenField: "accessToken", resources: [
     r("Dashboard", "/api/admin/dashboard"), r("Users", "/api/admin/users"), r("Claims", "/api/admin/claims"), r("Reports", "/api/admin/reports"), r("Photos to check", "/api/admin/photos"), r("Identity checks", "/api/admin/identity"), r("Countries", "/api/admin/countries"), r("Settings", "/api/admin/settings"), r("Audit", "/api/admin/audit")] }) },
-  // These sign in only with an emailed code or Google, so a saved password can't open them.
-  { repo: "vaultline", names: ["vaultline"], blocked: "Its admin signs in with an emailed code only. It needs one key added to its server." },
-  { repo: "app-tester", names: ["testloop", "apptester"], blocked: "Its admin signs in through the website's own login only. It needs one key added to its server." },
+  // These sign in only with an emailed code or Google, so a saved password can't open them. Their servers accept an admin
+  // key instead (only its SHA-256 is on the server, ADMIN_API_KEY_SHA256). The runner makes the key, keeps it in the
+  // encrypted book and sets the hash at the host. One app at a time: "after" waits until the other one works.
+  { repo: "vaultline", names: ["vaultline"], keyAt: { railway: "vaultlineserver-production.up.railway.app" }, adminApi: { base: "https://vaultlineserver-production.up.railway.app", auth: "token", tokenHeader: "x-rtl-admin-key", resources: [
+    r("Overview", "/admin/overview"), r("Users", "/admin/users", { itemsField: "users", item: "/admin/users/:id", save: "PATCH", del: true }), r("Reports", "/admin/reports", { item: "/admin/reports/:id", save: "PATCH" }), r("Groups", "/admin/groups", { item: "/admin/groups/:id", del: true }), r("Settings", "/admin/settings"), r("AI", "/admin/ai"), r("AI usage", "/admin/ai/usage")] } },
+  { repo: "app-tester", names: ["testloop", "apptester"], after: "vaultline", keyAt: { vercel: "app-tester" }, adminApi: { base: "https://www.testloop.org", auth: "token", tokenHeader: "x-rtl-admin-key",
+    actions: { "/api/tl/admin/users": ["user-update", "userId"], "/api/tl/admin/posts": ["post-update", "postId", "post-delete"] }, actionPath: "/api/tl/admin", resources: [
+    r("Overview", "/api/tl/admin?section=overview"), r("Test posts", "/api/tl/admin?section=posts", { item: "/api/tl/admin/posts/:id", save: "PATCH", del: true }), r("Users", "/api/tl/admin?section=users", { item: "/api/tl/admin/users/:id", save: "PATCH" }),
+    r("Withdrawals", "/api/tl/admin?section=withdrawals"), r("Proofs", "/api/tl/admin?section=proofs"), r("Settings", "/api/tl/admin?section=settings"), r("Managed testing", "/api/admin/managed-testing")] } },
   ...[["wisdom-quest", "wisdomquest"], ["neon-rush", "neonrush"], ["neon-drift", "neondrift"], ["ludo-royale", "ludoroyale"], ["truss-lab", "trusslab"]].map(([repo, n]) => ({ repo, names: [n], none: true })),
 ];
 const key = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
