@@ -5,11 +5,11 @@ import crypto from "node:crypto";
 // switches its own server off once a PC is back. Needs GCP_SA_KEY (service-account JSON with Compute Instance Admin
 // on that VM), and optionally GCP_VM (default "rtl-runner") and GCP_ZONE (default "asia-south1-a"). Without the key
 // it does nothing. Only liveness times are kept, in memory — no task or vault data.
-const PC_QUIET = 5 * 60 * 1000, CLOUD_QUIET = 5 * 60 * 1000, RETRY = 15 * 60 * 1000;
+const PC_QUIET = 5 * 60 * 1000, CLOUD_QUIET = 5 * 60 * 1000, RETRY = 15 * 60 * 1000, GONE = 45 * 1000;
 
 export function makeCloudSwitch({ env = process.env, fetchImpl = fetch, now = () => Date.now(), log = console.log } = {}) {
   const started = now(), last = { pc: 0, cloud: 0 };
-  let lastStart = -Infinity, token = null, tokenExp = 0, status = "idle", auto = true;
+  let goneAt = 0, lastStart = -Infinity, token = null, tokenExp = 0, status = "idle", auto = true;
   const key = (() => { try { return env.GCP_SA_KEY ? JSON.parse(env.GCP_SA_KEY) : null; } catch { log("cloud switch: GCP_SA_KEY is not valid JSON"); return null; } })();
   const vm = env.GCP_VM || "rtl-runner", zone = env.GCP_ZONE || "asia-south1-a";
 
@@ -52,7 +52,7 @@ export function makeCloudSwitch({ env = process.env, fetchImpl = fetch, now = ()
   async function tick() {
     if (!key || !auto) return;
     const t = now();
-    const pcQuiet = t - Math.max(last.pc, started) > PC_QUIET, cloudQuiet = t - last.cloud > CLOUD_QUIET;
+    const pcQuiet = t - Math.max(last.pc, started) > PC_QUIET || (goneAt > last.pc && t - goneAt > GONE), cloudQuiet = t - last.cloud > CLOUD_QUIET;
     if (!pcQuiet || !cloudQuiet || t - lastStart < RETRY) return;
     lastStart = t;
     try { await startVm(); status = `started ${new Date(t).toISOString()}`; log(`cloud switch: PC quiet — started VM ${vm}`); }
@@ -61,6 +61,8 @@ export function makeCloudSwitch({ env = process.env, fetchImpl = fetch, now = ()
   return {
     ping(role, opts = {}) { if (role === "pc" || role === "cloud") last[role] = now(); if (typeof opts.auto === "boolean") auto = opts.auto; },
     tick,
+    // Every PC runner closed or lost its connection: start the cloud server after 45 seconds (not after 5 minutes).
+    pcGone() { goneAt = now(); if (goneAt - lastStart > 3 * 60000) lastStart = -Infinity; const t = setTimeout(() => tick().catch(() => {}), GONE + 1000); t.unref?.(); },
     // Manual control from the Command Center: start / stop the server, or turn the automatic switch on / off.
     async control(action) {
       if (action === "auto" || action === "manual") { auto = action === "auto"; return; }

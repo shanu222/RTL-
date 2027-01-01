@@ -25,17 +25,11 @@ if errorlevel 1 (
 echo [2/4] Getting the runner ready ...
 call npm install --no-audit --no-fund >nul 2>&1
 call npx playwright install chromium >nul 2>&1
-echo [3/4] Claude login ...
+echo [3/4] Claude ...
 if exist "%USERPROFILE%\.claude\.credentials.json" (
-  echo       Already logged in to Claude on this PC.
+  echo       Already signed in to Claude on this PC.
 ) else (
-  call npm install -g @anthropic-ai/claude-code >nul 2>&1
-  echo       A browser will open - sign in with your Claude account.
-  call claude auth login
-  if errorlevel 1 (
-    echo       If no browser opened: type  /login  then Enter, sign in, then type  /exit
-    call claude
-  )
+  echo       You sign in to Claude after the secret code, if it is still needed.
 )
 echo [4/4] Starting the runner ...
 echo.

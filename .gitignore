@@ -18,3 +18,5 @@ runner/whatsapp-profile/
 runner/secret.dat
 runner/.team-data-at
 runner/meta-posts.json
+
+runner/whatsapp-count.local.json

@@ -53,6 +53,8 @@ export async function save(book) {
   version = r.version;
 }
 
+export const currentVersion = () => version;
+
 export async function reload() {
   const v = await api("/api/vault");
   const book = hydrate(await decryptJSON(v.data, vaultKey));

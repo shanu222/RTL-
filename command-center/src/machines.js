@@ -8,12 +8,20 @@ export const totalCap = (c) => Math.max(1, Math.min(10, Number(c.totalJobs ?? 4)
 export const isWaiting = (q) => q.status === WAIT;
 export const isActive = (q) => ACTIVE.test(q.status);
 
+// What the server sees right now (ages in ms of each runner's last sign of life) beats the times saved in the vault.
+export const LIVE = 50000;
+export function withLive(c, live, now = Date.now()) {
+  if (!c || !live) return c;
+  const at = (id, old) => (live[id] == null ? old : live[id] <= LIVE ? new Date(now).toISOString() : new Date(Math.min(Date.parse(old || 0) || 0, now - 7 * 60000)).toISOString());
+  return { ...c, runners: Object.fromEntries(Object.entries(c.runners || {}).map(([id, r]) => [id, { ...r, at: at(id, r.at) }])), ...(c.runner?.id ? { runner: { ...c.runner, lastSeen: at(c.runner.id, c.runner.lastSeen) } } : {}) };
+}
+
 export function machines(c, now = Date.now()) {
   const all = { ...(c.runners || {}) }, cur = c.runner;
   if (cur?.id) all[cur.id] = { ...(all[cur.id] || { host: cur.host, cloud: cur.cloud }), at: [all[cur.id]?.at, cur.lastSeen].filter(Boolean).sort().pop() };
   const act = (c.queue || []).filter(isActive), clouds = Object.values(all).some((r) => r.cloud);
   const list = Object.entries(all).map(([id, r]) => ({ id, name: r.cloud ? "Cloud server" : r.host || "PC", cloud: !!r.cloud, on: fresh(r.at, now), at: r.at, lead: cur?.id === id, cpu: r.cpu ?? null, mem: r.mem ?? null,
-    ready: r.ready !== false, jobs: act.filter((q) => q.pc === id) }));
+    ready: r.ready !== false, claude: r.claude, using: r.using, jobs: act.filter((q) => q.pc === id) }));
   const names = {}; for (const m of list) if (!m.cloud) (names[m.name] ||= []).push(m);
   for (const same of Object.values(names)) if (same.length > 1) same.sort((a, b) => a.id.localeCompare(b.id)).forEach((m, i) => { m.name = `${m.name} (${i + 1})`; });
   if (!clouds) list.push({ id: "cloud", name: "Cloud server", cloud: true, on: false, at: null, lead: false, cpu: null, mem: null, ready: true, jobs: [] });
@@ -22,8 +30,10 @@ export function machines(c, now = Date.now()) {
 // Tasks a helping PC leaves to the leading one: posting keeps one steady pace per page, which only one PC can count.
 export const leadOnly = (agent) => /social|post|meta|facebook|instagram/i.test(`${agent?.id} ${agent?.dept} ${agent?.role}`);
 const pinned = (q, m) => !!q.on && (q.on === m.id || (q.on === "cloud" && m.cloud));
-// Does this machine take tasks from the common line? PCs share unless it is switched off; the cloud costs money, so only when he allows it.
-const shares = (c, m) => m.lead || (m.cloud ? !!c.cloudHelp : c.sharePcs !== false && c.preferRunner !== "cloud");
+// He can pick one computer (or the cloud server) for all work. While that one is off, it goes on as in Automatic.
+export const pickedOne = (c, list) => { const p = c.preferRunner || "auto"; return p === "cloud" ? list.find((m) => m.cloud && m.on) : p.startsWith("pc:") ? list.find((m) => m.id === p.slice(3) && m.on) : null; };
+// Does this machine take tasks from the common line? Automatic: PCs share; the cloud server only takes what the PCs have no room for (he can switch that off).
+const shares = (c, m, list) => { const one = pickedOne(c, list); return one ? one.id === m.id : m.lead || (m.cloud ? c.cloudHelp !== false : c.sharePcs !== false); };
 const hot = (m) => (m.cpu ?? 0) >= 92 || (m.mem ?? 0) >= 93;
 const score = (m) => m.jobs.length + ((m.cpu ?? 0) >= 75 ? 1 : 0) + ((m.mem ?? 0) >= 85 ? 1 : 0) + (m.cloud ? 0.5 : 0) - (m.lead ? 0.1 : 0);
 const room = (c, m) => m.on && m.ready && m.jobs.length < perMachine(c) && (!hot(m) || !m.jobs.length);
@@ -33,13 +43,14 @@ const since = (q) => Math.max(Date.parse(q.createdAt || 0) || 0, Date.parse(q.no
 export function bestFor(c, q, { now = Date.now(), leadOnly = false, list = machines(c, now) } = {}) {
   if (q.on) return list.find((m) => pinned(q, m) && m.on && m.jobs.length < perMachine(c)) || null;
   if (list.reduce((n, m) => n + m.jobs.length, 0) >= totalCap(c)) return null;
-  return list.filter((m) => shares(c, m) && room(c, m) && (!leadOnly || m.lead)).sort((a, b) => score(a) - score(b) || a.id.localeCompare(b.id))[0] || null;
+  const free = list.filter((m) => shares(c, m, list) && room(c, m) && (!leadOnly || m.lead)), pcs = free.filter((m) => !m.cloud);
+  return (pcs.length ? pcs : free).sort((a, b) => score(a) - score(b) || a.id.localeCompare(b.id))[0] || null;
 }
 // May this runner take the task? Normally only the least busy one; after a minute any free one, so no task is left lying.
 export function mayTake(c, me, q, o = {}) {
   const now = o.now ?? Date.now(), list = machines(c, now).map((m) => (m.id === me ? { ...m, ...(o.live || {}), on: true } : m)), best = bestFor(c, q, { ...o, now, list }), mine = list.find((m) => m.id === me);
   if (!mine) return false;
-  if (best) return best.id === me || (!q.on && !!bestFor(c, q, { ...o, now, list: list.map((m) => (m.id === best.id ? { ...m, ready: false } : m)) }) && now - since(q) > 60000 && shares(c, mine) && room(c, mine) && (!o.leadOnly || mine.lead));
+  if (best) return best.id === me || (!q.on && !!bestFor(c, q, { ...o, now, list: list.map((m) => (m.id === best.id ? { ...m, ready: false } : m)) }) && now - since(q) > 60000 && shares(c, mine, list) && room(c, mine) && (!o.leadOnly || mine.lead));
   return !q.on && mine.lead && !list.some((m) => m.on && m.ready) && !mine.jobs.length; // nobody is signed in to Claude: the leading one tries, and says what is missing
 }
 export const hasPin = (c, m) => (c.queue || []).some((q) => isWaiting(q) && pinned(q, m));
@@ -67,3 +78,29 @@ export const startNow = (c, id) => edit(c, id, () => ({ notBefore: null, planned
 export const parseAt = (s) => { const t = Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(String(s)) ? s : `${String(s).slice(0, 16)}+05:00`); return Number.isFinite(t) && t > Date.now() - 60000 ? new Date(t).toISOString() : null; };
 // A machine as he names it: its id, "cloud", "any", or part of its name.
 export const findMachine = (c, s) => { const t = String(s || "").trim().toLowerCase(); if (!t || t === "any") return ""; const l = machines(c); return /cloud/.test(t) ? "cloud" : (l.find((m) => m.id === t) || l.find((m) => m.id.startsWith(t) && t.length > 5) || l.find((m) => !m.cloud && m.name.toLowerCase().includes(t)))?.id || null; };
+
+// ── Which Claude can run where ──
+// plan = his own Claude plan; api = the paid API key. Each: { ok, why } for this machine ({ cloud: true } when it was never on).
+export function claudeOn(c, m) {
+  const name = m.cloud ? "the cloud server" : m.name;
+  return { plan: c.claudeToken || m.claude === "plan" ? { ok: true } : { ok: false, why: `Your Claude plan can't run on ${name} yet: ${m.cloud ? "it needs your plan token once (the box below)" : "sign in to Claude there, or save your plan token once (the box below)"}.` },
+    api: c.anthropicKey ? { ok: true, why: Date.now() - Date.parse(c.noCredit || 0) < 86400000 ? "The API key had no credit when it was last used." : "" } : { ok: false, why: "No API key is saved." } };
+}
+// Can this choice work? "" = yes, else the reason to show.
+export function choiceProblem(c, pref, mode) {
+  const list = machines(c), target = pref === "cloud" ? list.find((m) => m.cloud) : pref.startsWith("pc:") ? list.find((m) => m.id === pref.slice(3)) : null;
+  if (mode === "api") return c.anthropicKey ? "" : "No API key is saved. Add it below first.";
+  if (!target) return mode === "plan" && !c.claudeToken && !list.some((m) => m.claude === "plan") ? "No computer is signed in to your Claude plan yet." : "";
+  const o = claudeOn(c, target);
+  return mode === "plan" ? (o.plan.ok ? "" : o.plan.why) : o.plan.ok || (o.api.ok && !o.api.why) ? "" : `${o.plan.why} ${o.api.why || ""}`.trim();
+}
+export const planOutUntil = (c) => (Date.parse(c.planOut?.until || 0) > Date.now() ? c.planOut.until : null);
+// One line: where work runs now and with which Claude.
+export function nowLine(c) {
+  const list = machines(c), on = list.filter((m) => m.on), one = pickedOne(c, list), lead = one || on.find((m) => m.lead) || on[0];
+  if (!lead) return "Nothing is on: open the runner on a PC, or start the cloud server.";
+  const mode = c.claudeMode || "auto", using = mode === "api" ? "api" : mode === "plan" ? "plan" : planOutUntil(c) ? "api" : lead.using || (claudeOn(c, lead).plan.ok ? "plan" : "api");
+  const names = one || c.sharePcs === false ? lead.name : on.filter((m) => !m.cloud || m.lead || c.cloudHelp !== false).map((m) => m.name).join(" + ");
+  const can = on.some((m) => { const o = claudeOn(c, m); return o.plan.ok || o.api.ok; }); if (!can) return `${names || lead.name}. Claude isn't signed in there yet.`;
+  return `${names || lead.name}, with ${using === "plan" ? "your Claude plan" : `the API key${mode === "auto" && planOutUntil(c) ? ` until ${when(planOutUntil(c))} (plan limit reached)` : ""}`}`;
+}

@@ -41,6 +41,7 @@ class FileStore {
     this.db.sessions = this.db.sessions.filter((s) => s.userId !== userId || s.tokenHash === exceptHash); this.save();
   }
   async getVault(userId) { return this.db.vaults[userId] || null; }
+  async getVersion(userId) { return this.db.vaults[userId]?.version || 0; }
   /** Optimistic concurrency: only writes when expectedVersion matches. Returns new version or null on conflict. */
   async putVault(userId, data, expectedVersion) {
     const cur = this.db.vaults[userId];
@@ -105,6 +106,7 @@ class PgStore {
   async deleteUserSessions(userId, exceptHash) {
     await this.pool.query("DELETE FROM rb_sessions WHERE user_id=$1 AND token_hash <> $2", [userId, exceptHash || ""]);
   }
+  async getVersion(userId) { return (await this.pool.query("SELECT version FROM rb_vault WHERE user_id=$1", [userId])).rows[0]?.version || 0; }
   async getVault(userId) {
     const r = (await this.pool.query("SELECT * FROM rb_vault WHERE user_id=$1", [userId])).rows[0];
     return r ? { version: r.version, data: r.data, updatedAt: r.updated_at.toISOString() } : null;

@@ -235,6 +235,7 @@ export function createApp(opts = {}) {
     res.json({ ok: true });
   }));
 
+  let onSaved = null; // wakes the apps and runners that wait for a change
   app.get("/api/vault", requireAuth, wrap(async (req, res) => {
     const v = await store.getVault(req.user.id);
     res.json({ ...(v || { version: 0, data: null }), wrappedKey: req.user.wrappedKey });
@@ -252,6 +253,7 @@ export function createApp(opts = {}) {
     const nv = await store.putVault(req.user.id, data, version);
     if (nv === null) return bad(res, "The record book was changed in another tab or device. Reload to get the latest copy.", 409);
     res.json({ version: nv });
+    onSaved?.(req.user.id);
   }));
 
   app.get("/api/vault/history", requireAuth, wrap(async (req, res) => res.json(await store.listHistory(req.user.id))));
@@ -273,7 +275,8 @@ export function createApp(opts = {}) {
   }));
   const cloud = opts.cloudSwitch || makeCloudSwitch();
   if (!opts.cloudSwitch) setInterval(() => cloud.tick().catch(() => {}), 60 * 1000).unref();
-  const relay = relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud);
+  const relay = relayRouter(requireAuth, rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false }), cloud, async (u) => (await store.getVersion(u)));
+  onSaved = relay.saved;
   app.use("/api/relay", relay);
   const rl = (limit) => rateLimit({ windowMs: 60 * 1000, limit, standardHeaders: "draft-7", legacyHeaders: false });
   app.use("/api/google", googleRouter(requireAuth, rl(60)));

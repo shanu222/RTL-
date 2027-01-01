@@ -6,8 +6,32 @@ import express from "express";
 const BOXES = new Set(["runner", "phone"]);
 const TTL = 10 * 60 * 1000, MAX = 50;
 
-export function relayRouter(requireAuth, limiter, cloud = null) {
+const OFF = 50_000; // a runner asks again at least every 25 s; silent for this long = off
+
+// getVersion(userId): the vault's current version, so an app or runner can wait for a change instead of asking every few seconds.
+export function relayRouter(requireAuth, limiter, cloud = null, getVersion = null) {
   const r = express.Router();
+  // ── Changes at once: every open app and runner waits here; a save, or a computer going on or off, wakes them all. ──
+  // Only the version number and which runners are connected are known here, in memory.
+  const live = new Map(), watchers = new Map(); // user → runner id → { at, cloud, off } ; user → callbacks
+  const wake = (u) => { const l = watchers.get(u) || []; watchers.set(u, []); for (const f of l) f(); };
+  const ages = (u) => Object.fromEntries([...(live.get(u) || new Map())].map(([id, x]) => [id, Date.now() - x.at]));
+  const gone = (u) => { const l = [...(live.get(u) || new Map()).values()].filter((x) => !x.cloud); if (l.length && l.every((x) => x.off)) cloud?.pcGone?.(); };
+  setInterval(() => { for (const [u, m] of live) { let ch = false; for (const [id, x] of m) { const age = Date.now() - x.at; if (!x.off && age > OFF) { x.off = true; ch = true; } if (age > 86400000) m.delete(id); } if (ch) { gone(u); wake(u); } } }, 3000).unref();
+  r.saved = (u) => wake(u);
+  r.get("/changes", limiter, requireAuth, async (req, res) => {
+    if (!getVersion) return res.status(404).json({ error: "Not available." });
+    const u = req.user.id, pc = String(req.query.pc || "").slice(0, 64), isCloud = req.query.role === "cloud", since = Number(req.query.since) || 0, wait = Math.max(0, Math.min(Number(req.query.wait) || 0, 25)) * 1000;
+    if (pc) { const m = live.get(u) || new Map(); live.set(u, m); const old = m.get(pc); m.set(pc, { at: Date.now(), cloud: isCloud, off: false }); if (m.size > 50) m.delete(m.keys().next().value); cloud?.ping(isCloud ? "cloud" : "pc"); if (!old || old.off) wake(u); }
+    let done = false, t;
+    const finish = async () => { if (done) return; done = true; clearTimeout(t); watchers.set(u, (watchers.get(u) || []).filter((f) => f !== finish)); try { const version = await getVersion(u); if (!res.writableEnded) res.json({ version, live: ages(u) }); } catch { if (!res.writableEnded) res.status(503).json({ error: "Try again." }); } };
+    watchers.set(u, [...(watchers.get(u) || []), finish]); // first listen, then look, so no change is missed in between
+    t = setTimeout(finish, wait || 1);
+    res.on("close", () => { if (done) return; done = true; clearTimeout(t); watchers.set(u, (watchers.get(u) || []).filter((f) => f !== finish)); const x = pc && live.get(u)?.get(pc); if (x) x.at = Math.min(x.at, Date.now() - OFF + 10_000); }); // closed: off in 10 s unless it asks again
+    try { if ((await getVersion(u)) !== since) finish(); } catch { finish(); }
+  });
+  // The runner's window is being closed: the others take over straight away.
+  r.post("/bye", limiter, requireAuth, (req, res) => { const u = req.user.id, x = live.get(u)?.get(String(req.body?.pc || "")); if (x) { x.at = 0; x.off = true; gone(u); wake(u); } res.json({ ok: true }); });
   // Runner liveness (PC or cloud) — lets the server switch the cloud runner on when the PC is off.
   r.post("/ping", limiter, requireAuth, (req, res) => { cloud?.ping(req.body?.role, { auto: req.body?.auto }); res.json({ ok: true }); });
   r.get("/cloud", limiter, requireAuth, async (req, res) => res.json(cloud ? await cloud.state() : { enabled: false }));

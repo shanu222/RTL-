@@ -1,6 +1,7 @@
 import { PcCard } from "./PcCard.jsx";
+import { RunCard, NewPcCard } from "./RunCard.jsx";
 import { JobTools, Where, wakeCloud } from "./JobTools.jsx";
-import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly } from "./machines.js";
+import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly, withLive, nowLine } from "./machines.js";
 import { CloudCard } from "./CloudCard.jsx";
 import Desks, { findFiles } from "./Desks.jsx";
 import { DOC_FETCH, deskById, expenseTotals, costTotals, money, BACKGROUND } from "./desks.js";
@@ -89,6 +90,7 @@ export default function App() {
   useEffect(() => { if (phase === "open") registerCalls().then(() => setRingReady(true)).catch(() => {}); }, [phase]);
   const [ringReady, setRingReady] = useState(false), ccNow = book?.settings?.commandCenter;
   useEffect(() => { if (phase === "open" && ringReady) pairTalk(ccNow || {}, setCC, ccNow?.voiceLang || "ur-PK").catch(() => {}); }, [phase, ringReady, ccNow?.callTalkOff, ccNow?.voiceLang]);
+  const [live, setLive] = useState(null); // which computers the server sees right now
   const bodyRef = useRef(null); useTidy(bodyRef, `${phase}:${tab}`, tab === "access" || tab === "set");
   // A call was answered: get its message and open the talk screen with it (after unlocking, if it was locked).
   const [talkCall, setTalkCall] = useState(null);
@@ -100,8 +102,15 @@ export default function App() {
   // Keep jobs, progress and the PC-online light fresh while the app is open.
   useEffect(() => {
     if (phase !== "open") return;
-    const t = setInterval(async () => { try { const fresh = await vault.reload(); bookRef.current = fresh; setBook(fresh); } catch {} }, 30000);
-    return () => clearInterval(t);
+    // The server answers the moment another app or a computer changes something. Older servers: every 30 seconds.
+    let end = false, fails = 0; const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+    const load = async () => { const fresh = await vault.reload(); if (!end) { bookRef.current = fresh; setBook(fresh); } };
+    (async () => { let first = true; while (!end) {
+      if (document.hidden) { first = true; await rest(1500); continue; }
+      try { const r = await api(`/api/relay/changes?since=${vault.currentVersion()}&wait=${first ? 0 : 25}`); first = false; fails = 0; if (end) return; setLive(r.live); if (r.version !== vault.currentVersion()) await load(); await rest(400); }
+      catch (e) { if (e.status === 404) { await rest(30000); await load().catch(() => {}); } else await rest(Math.min(15000, 2000 * ++fails)); }
+    } })();
+    return () => { end = true; };
   }, [phase]);
 
   // `next` can be a book or a function of the latest book. A function is re-applied after a conflict
@@ -109,7 +118,8 @@ export default function App() {
   async function persist(next) {
     setSaving((n) => n + 1);
     try {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 8; i++) {
+        if (i > 1) await new Promise((r) => setTimeout(r, 150 * i + Math.random() * 200));
         const b = typeof next === "function" ? next(bookRef.current) : next;
         try { await vault.save(b); bookRef.current = b; setBook(b); return true; }
         catch (e) {
@@ -122,7 +132,7 @@ export default function App() {
       notify("Couldn't save — please try again."); return false;
     } finally { setSaving((n) => Math.max(0, n - 1)); }
   }
-  const cc = book?.settings?.commandCenter || {};
+  const cc = withLive(book?.settings?.commandCenter || {}, live);
   CUSTOM = cc.customAgents || [];
   const setCC = (patch) => persist((b) => { const c = b.settings.commandCenter || {}; return { ...b, settings: { ...b.settings, commandCenter: { ...c, ...(typeof patch === "function" ? patch(c) : patch) } } }; });
   const queueCommand = async (section, text, extra = {}) => {
@@ -310,7 +320,7 @@ function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
       {WEB && <Suspense fallback={<div className="hq hq-loading">Opening RTL Headquarters…</div>}><Building3D team={teamNow()} queue={cc.queue || []} awake={cc.awake || []} onTalk={talkTo} onOpenChat={talk} agentOf={(q) => agentOfJob(q)?.id} /></Suspense>}
       <div className="home-grid"><div>
       <section className="hero"><h2>Command Center</h2><p>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "Run Sync in the Record Book to load live data."}</p>
-        <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● Runner online: ${cc.runner.cloud ? `Cloud server (${cc.runner.host})` : cc.runner.host}` : "◌ Runner offline: start it on your PC, or start the cloud server in Settings"}</p>
+        <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● ${nowLine(cc)}` : "◌ Runner offline: start it on your PC, or start the cloud server in Settings"}</p>
         <button className="talk" onClick={talk}><span className="talk-mic">🎙</span><span><b>Talk to your team</b><small>Say a name: “Hira”, “Bilal aa jao”, or “Hamza, fix the Spendly issues”</small></span></button></section>
       {(() => { const a = accessStatus(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
       <Approvals cc={cc} setCC={setCC} />
@@ -495,15 +505,11 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
   return (
     <>
       <h2 className="title">Settings</h2>
+      <RunCard cc={cc} setCC={setCC} notify={notify} />
+      <NewPcCard cc={cc} web={WEB} server={globalThis.RTL_API_BASE || location.origin} />
       <div className="card form">
         <b>Claude</b>
         <label>Account name (label)<input value={f.claudeAccount} onChange={upd("claudeAccount")} placeholder="e.g. RTL main" /></label>
-        <label>Which Claude should the team use?
-          <select value={cc.claudeMode || "auto"} onChange={(e) => setCC({ claudeMode: e.target.value }).then((ok) => ok && notify("Saved."))}>
-            <option value="auto">Auto — my plan first, API key as backup</option>
-            <option value="plan">Claude Code — my plan (no extra bill)</option>
-            <option value="api">API key — pay per use</option>
-          </select></label>
         <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">{cc.runner?.cloud ? "Cloud server: not signed in to your plan" : "PC not logged in — run \"Log in to Claude.bat\""}</Badge>}</p>
         <label>Tasks at the same time on each computer
           <select value={String(cc.parallelJobs ?? 3)} onChange={(e) => setCC({ parallelJobs: Number(e.target.value) }).then((ok) => ok && notify("Saved."))}>
@@ -580,7 +586,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.4.1</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.5.0</p></div>
     </>
   );
 }
