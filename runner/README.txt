@@ -18,8 +18,9 @@ ONE WINDOW
 
 MORE THAN ONE PC
   One PC leads; others wait and take over when it is turned off.
-  Choose the PC in the app: Settings -> Which PC works -> Use this PC.
-  Or let them share the tasks: tick "All PCs work together" there.
+  Choose the PC in the app: Settings -> Computers and tasks -> Make main.
+  PCs share the tasks by themselves. One task runs on one computer only;
+  if that computer goes off, another carries it on, or it waits in line.
   On the PC itself: double-click  Make this PC the main runner.bat
 
 IF THE PC OR THE CLOUD SERVER GOES OFF DURING A TASK

@@ -94,13 +94,13 @@ export default function App() {
   const [talkCall, setTalkCall] = useState(null);
   useEffect(() => { if (phase !== "open" || !callId) return; (async () => {
     let b = bookRef.current, a = (b.settings.commandCenter?.alerts || []).find((x) => x.id === callId);
-    if (!a) try { b = await vault.reload(); setBook(b); a = (b.settings.commandCenter?.alerts || []).find((x) => x.id === callId); } catch {}
+    if (!a) try { b = await vault.reload(); bookRef.current = b; setBook(b); a = (b.settings.commandCenter?.alerts || []).find((x) => x.id === callId); } catch {}
     setCallId(null); setIntro(false); setTalkCall(a || { id: callId, title: "Test call", text: "This is a test call from your team. Calls work on this device." }); setVoice("call");
   })(); }, [phase, callId]);
   // Keep jobs, progress and the PC-online light fresh while the app is open.
   useEffect(() => {
     if (phase !== "open") return;
-    const t = setInterval(async () => { try { const fresh = await vault.reload(); setBook(fresh); } catch {} }, 30000);
+    const t = setInterval(async () => { try { const fresh = await vault.reload(); bookRef.current = fresh; setBook(fresh); } catch {} }, 30000);
     return () => clearInterval(t);
   }, [phase]);
 
@@ -188,7 +188,7 @@ export default function App() {
         queue={(id, text, extra) => queueCommand(id, text, extra || {})} wake={wakeAgent} updateFrom={updateFrom} summary={summary}
         openAgent={(id) => { setTeamSel(id); setTab("cmd"); }}
         brainOnline={!!pcOnline}
-        refresh={async () => { const fresh = await vault.reload(); setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
+        refresh={async () => { const fresh = await vault.reload(); bookRef.current = fresh; setBook(fresh); const r = fresh.settings?.commandCenter?.runner; return !!(r?.lastSeen && Date.now() - new Date(r.lastSeen).getTime() < 6 * 60000); }}
         context={context} requestCheck={requestCheck} onShutdown={shutdown} requestSync={() => setCC({ syncRequest: new Date().toISOString() })}
         findJob={(id) => (bookRef.current.settings.commandCenter?.queue || []).find((x) => /Running|Waiting|Needs your yes/.test(x.status) && String(x.id).startsWith(String(id || "").replace("#", "")))}
         planJob={async (o, j) => {
@@ -580,7 +580,7 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
       <PlanCard cc={cc} setCC={setCC} />
       <button className="ghost wide" onClick={goAccess}>Access for the team</button>
       <div className="card"><b>Server</b><p className="muted small">{server}</p><button className="ghost sm" onClick={onChangeServer}>Change server</button>
-        <p className="muted small">The app locks when you leave it or after the time above. Version 2.4.0</p></div>
+        <p className="muted small">The app locks when you leave it or after the time above. Version 2.4.1</p></div>
     </>
   );
 }

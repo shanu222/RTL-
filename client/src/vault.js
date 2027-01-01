@@ -47,15 +47,17 @@ export async function unlock({ user, password, totp }) {
 }
 
 export async function save(book) {
+  const from = version; // the version this book was read at, even if a newer one is read while it is being encrypted
   const data = await encryptJSON(book, vaultKey);
-  const r = await api("/api/vault", { method: "PUT", body: { data, version } });
+  const r = await api("/api/vault", { method: "PUT", body: { data, version: from } });
   version = r.version;
 }
 
 export async function reload() {
   const v = await api("/api/vault");
-  version = v.version;
-  return hydrate(await decryptJSON(v.data, vaultKey));
+  const book = hydrate(await decryptJSON(v.data, vaultKey));
+  version = v.version; // only together with its content, so older content is never saved over newer
+  return book;
 }
 
 export async function lock() {

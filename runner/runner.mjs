@@ -152,10 +152,14 @@ setupWatchdog();
 // Read-modify-write on the newest copy of the vault, retrying if the phone saved in between.
 // One save at a time inside this runner, so several jobs don't get in each other's way.
 let saving = Promise.resolve();
+// Reading waits for a save that is under way: otherwise a save could carry a newer version number with older content and
+// wipe out what another computer just wrote (for example that it took a task).
+function refresh() { const p = saving.then(() => vault.reload()).then((b) => { lastOk = Date.now(); return (book = b); }); saving = p.catch(() => {}); return p; }
+let lastOk = Date.now(); // the last moment the Record Book answered
 function mutate(fn) { const p = saving.then(() => mutateNow(fn)); saving = p.catch(() => {}); return p; }
 async function mutateNow(fn) {
   for (let i = 0; i < 8; i++) {
-    try { book = await vault.reload(); fn(book); await vault.save(book); return book; }
+    try { book = await vault.reload(); fn(book); await vault.save(book); lastOk = Date.now(); return book; }
     catch (e) {
       if (e.status === 409) { await sleep(800); continue; }
       if (e.status === 429 || e.status >= 500 || e.status === undefined) { await sleep(4000 * (i + 1)); if (i < 5) continue; } // busy server or a short loss of connection
@@ -210,7 +214,14 @@ syncApps();
 log(`🧠 Company memory: ${memory.where()} — a copy is kept in the Record Book, so any PC running the runner has it.`);
 const { makeMail, googleConnect } = await import("./mail.mjs");
 const mail = makeMail({ cc, mutate, log, alert: alertOwner, ai: async (text) => { const ce = claudeEnv(); if (ce.error) throw new Error(ce.error); return oneShot(text, ce.env, "haiku", "You sort emails. Output only the JSON asked for."); } });
-const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (q) Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
+const patchJob = (id, p) => mutate((b) => { const q = (b.settings.commandCenter?.queue || []).find((x) => x.id === id); if (!q) return;
+  if (running.has(id) && q.pc !== cfg.runnerId) { lost.add(id); return; } // another computer has it now: nothing from here may overwrite its work
+  Object.assign(q, p, { updatedAt: new Date().toISOString() }); });
+// One task, one computer. A task belongs to the computer that claimed it (pc). A computer that was asleep or offline while
+// another took its task drops it at once and writes nothing; after 3 minutes without the Record Book it stops by itself,
+// before the others (who wait 6 minutes) may take it.
+const lost = new Set(), OFFLINE = 3 * 60000;
+const mine = (q) => !!q && q.pc === cfg.runnerId && /^(Running|Needs your yes)$/.test(q.status);
 
 // Ask you in the phone app and wait for the answer.
 const waitingAsk = new Set(); // jobs this runner is waiting on right now
@@ -224,10 +235,10 @@ async function askOwnerWait(id, question) {
   log(`  ⏸ waiting for your yes: ${question}`);
   for (let i = 0; i < 8640; i++) {
     await sleep(10000);
-    try { book = await vault.reload(); } catch { continue; }
+    try { await refresh(); } catch { continue; }
     const q = job(id);
     if (!q) return false;
-    if (q.stopRequest || q.change || q.moveRequest || q.pauseRequest) return false;
+    if (lost.has(id) || q.pc !== cfg.runnerId || q.stopRequest || q.change || q.moveRequest || q.pauseRequest) return false;
     if (q.approval?.answer) { await patchJob(id, { status: "Running", question: null }); return q.approval.answer === "yes"; }
   }
   return false;
@@ -478,6 +489,7 @@ async function runJob(q, slot = 0) {
     // A long job is not cut off after its first 120 steps: it carries on in the same session.
     for (let i = 0; !q.slow && i < 8 && sub === "error_max_turns" && session && !ac.signal.aborted && (ce.mode !== "api" || cost < Number(cc().jobBudgetUsd || 5)); i++) { log(`  … long job, carrying on (part ${i + 2})`); sub = await one("Carry on with the job from where you are. Save progress as you go, finish what is left, then give the final report.", session); }
     if (failed && (CREDIT.test(result) || LIMIT.test(result) || NET.test(result)) && result.length < 400) throw new Error(result);
+    await mutate(() => {}); if (!mine(job(q.id))) { lost.add(q.id); ac.abort(); throw new Error("another computer has this task"); } // checked before anything is delivered
     const outs = await uploadOutputs(dir, q, agent);
     if (AUTH_ERR.test(result) && result.length < 300) throw new Error(`auth: ${result}`);
     if (q.slow && !/ALL DONE\W*$/.test(result.trim()) && !(result.startsWith("Stopped") && !/max_turns/.test(result))) { // this part is finished; the rest follows at the chosen pace
@@ -514,7 +526,7 @@ async function runJob(q, slot = 0) {
     log(`✖ ${agent.name}: ${e.message}`);
     memory.job(agent, q, "Failed", msg, ""); await bgMark(q, true).catch(() => {});
     await alertOwner({ kind: "problem", title: `${agent.name} has a problem: ${q.title || q.text.slice(0, 120)}`, text: msg, agent: agent.id, jobId: q.id });
-  } finally { controllers.delete(q.id); }
+  } finally { controllers.delete(q.id); lost.delete(q.id); }
 }
 
 // Background work: finished = fresh for its period; a problem = tried again tomorrow, not at once.
@@ -540,6 +552,7 @@ async function uploadOutputs(dir, q, agent) {
 // instructions in the same folder, without redoing finished steps.
 const controllers = new Map(); // job id → AbortController
 async function stopped(q, agent, dir, said) {
+  if (lost.has(q.id)) { log(`■ ${agent.name}: stopped here, another computer has this task or this PC was offline`); return; }
   const fresh = job(q.id) || q, change = fresh.change;
   const soFar = said.slice(-4).join("\n").slice(-1200) || "It had only just started.";
   const outs = await uploadOutputs(dir, q, agent).catch(() => []);
@@ -563,8 +576,11 @@ async function stopped(q, agent, dir, said) {
 }
 setInterval(async () => {
   if (!controllers.size) return;
-  try { book = await vault.reload(); } catch { return; }
-  for (const [id, ac] of controllers) { const q = job(id); if ((q?.stopRequest || q?.change || q?.moveRequest || q?.pauseRequest) && !ac.signal.aborted) { log("■ stop requested"); ac.abort(); } }
+  const give = (id, ac, why) => { if (!ac.signal.aborted) { lost.add(id); log(`■ ${why}`); ac.abort(); } };
+  try { await Promise.race([refresh(), sleep(20000).then(() => { throw new Error("no answer"); })]); }
+  catch { if (Date.now() - lastOk > OFFLINE) for (const [id, ac] of controllers) give(id, ac, "this PC is offline: the task is left for another computer"); return; }
+  if (Date.now() - lastBeat > 90000) beat().catch(() => {}); // also during long checks, so no other PC thinks this one is off
+  for (const [id, ac] of controllers) { const q = job(id); if (q && (q.pc !== cfg.runnerId || q.status === "Waiting for PC runner")) { give(id, ac, "another computer has this task now"); continue; } if ((q?.stopRequest || q?.change || q?.moveRequest || q?.pauseRequest) && !ac.signal.aborted) { log("■ stop requested"); ac.abort(); } }
 }, 8000);
 
 
@@ -616,7 +632,7 @@ Reply with ONLY one JSON object, no other text:
 const NO_CREDIT = { ur: "Claude کا API کریڈٹ ختم ہو گیا ہے۔ سیٹنگز میں Claude کھول کر اپنے پلان کا ٹوکن ڈالیں یا کریڈٹ بڑھائیں۔", hi: "क्लॉड का एपीआई क्रेडिट ख़त्म हो गया है। सेटिंग्स में क्लॉड खोलकर अपने प्लान का टोकन डालें या क्रेडिट बढ़ाएँ।", en: "The Claude API credit is used up. In Settings, open Claude and add your plan token, or add credit." };
 const AUTH_ERR = /claude code isn't signed in|please run \/login|invalid api key|oauth token (has )?expired|credit balance is too low|authentication_error|invalid x-api-key/i;
 const { makeCallTalk } = await import("./calltalk.mjs");
-const onCall = makeCallTalk({ cc, mutate, reload: async () => { book = await vault.reload(); }, turn: (m) => voiceTurn(m), team: () => teamWith(cc().customAgents || []), agentOfJob, log, noCredit: (e) => CREDIT.test(e.message) && NO_CREDIT,
+const onCall = makeCallTalk({ cc, mutate, reload: async () => { await refresh(); }, turn: (m) => voiceTurn(m), team: () => teamWith(cc().customAgents || []), agentOfJob, log, noCredit: (e) => CREDIT.test(e.message) && NO_CREDIT,
   send: (dev, data) => rbApi("/api/ring/say", { method: "POST", body: { dev, data } }) });
 let warm = null, warmAt = 0, voiceBusy = Promise.resolve();
 function openWarm(env) {
@@ -935,7 +951,7 @@ async function rescueJobs() {
     const cuts = (q.cuts || 0) + 1;
     if (cuts > 6) { await patchJob(q.id, { status: "Failed", result: `It was cut off ${cuts} times. Saved so far: ${q.checkpoint?.done || q.progress || "nothing"}`, progress: null }); await alertOwner({ kind: "problem", title: "A task keeps being cut off", text: q.text.slice(0, 300), agent: q.agent, jobId: q.id }); continue; }
     log(`↻ carrying on an interrupted job: ${q.text.slice(0, 80)}`);
-    await patchJob(q.id, q.stopRequest ? { status: "Stopped", stopRequest: null, result: "Stopped. The computer it ran on is off.", finishedAt: new Date().toISOString() } : { status: "Waiting for PC runner", resume: true, cuts, notBefore: q.pauseRequest || null, moveRequest: null, pauseRequest: null });
+    await patchJob(q.id, q.stopRequest ? { status: "Stopped", stopRequest: null, result: "Stopped. The computer it ran on is off.", finishedAt: new Date().toISOString() } : { status: "Waiting for PC runner", resume: true, cuts, pc: null, host: null, notBefore: q.pauseRequest || null, moveRequest: null, pauseRequest: null, ...(q.on && q.on !== cfg.runnerId && !(q.on === "cloud" && IS_CLOUD) ? { on: null } : {}) }); // its computer is off: any free one may carry on
   }
 }
 // Every PC with the runner open is listed in the app, with what it does now.
@@ -1111,7 +1127,7 @@ const RPC = {
     await mutate((b) => { const k = b.settings.commandCenter; k.mailAccounts ||= []; const old = k.mailAccounts.find((x) => x.address === g.address); if (old) { old.refresh = g.refresh; delete old.password; } else { const x = { id: crypto.randomUUID(), kind: "gmail", ...g }, p = inboxPerson(k, x); k.customAgents = p.customAgents; k.mailAccounts.push({ ...x, agentId: p.agentId }); } k.mailRequest = new Date().toISOString(); });
     log(`📬 ${g.address} connected with Google.`); return { address: g.address }; },
   "admin-info": async (a) => { const x = apps.find(a.app); if (!x) throw new Error("This app isn't in the list yet."); return { name: x.name, ok: x.adminOk ?? null, error: x.adminError || "", resources: apps.resources(x.name) }; },
-  "admin-check": async (a) => { book = await vault.reload(); /* a login saved a second ago */ const r = await apps.check(a.app, adminLogin(a.app)); await syncApps(); return r; },
+  "admin-check": async (a) => { await refresh(); /* a login saved a second ago */ const r = await apps.check(a.app, adminLogin(a.app)); await syncApps(); return r; },
   "admin-call": async (a) => { const m = String(a.method || "GET").toUpperCase(); if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(m)) throw new Error("Not allowed."); const t = await apps.call(a.app, m, a.path, a.body, adminLogin(a.app), 110000); if (m !== "GET") log(`🛠 ${a.app}: ${m} ${a.path} (from the app) → ${t.slice(0, 3)}`); if (t[0] === "2" && !apps.find(a.app)?.adminOk) { apps.update(a.app, { adminOk: true, adminError: "" }); syncApps(); } return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; },
   "admin-upload": async (a) => { const d = path.join(WORK, "admin-up"), f = path.join(d, `${crypto.randomUUID().slice(0, 8)}-${path.basename(a.file.name)}`); fs.mkdirSync(d, { recursive: true }); try { fs.writeFileSync(f, Buffer.from(await (await downloadFile(a.file)).arrayBuffer())); const t = await apps.upload(a.app, a.path, f, a.field || "file", a.extra || {}, adminLogin(a.app)); return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; } finally { fs.rmSync(f, { force: true }); } },
   "mail-read": (a) => mail.read(a.account, a.uid), "mail-search": (a) => mail.search(a.account, a.query),
@@ -1165,7 +1181,7 @@ async function autoSync(reason) {
 await restoreTeamData();
 for (;;) {
   try {
-    book = await vault.reload();
+    await refresh();
     rememberGoogleAccounts();
     // One PC leads. If another one does, help it (when "All PCs work together" is on) or wait; take over when it goes quiet
     // (turned off) — or straight away when started with "Make this PC the main runner.bat".
