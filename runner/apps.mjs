@@ -4,6 +4,7 @@
 // secrets is copied into the vault so the phone app can show every app, its admin status and its assigned member.
 import fs from "node:fs";
 import path from "node:path";
+import { mapFor, V as MAP_V } from "./admin-map.mjs";
 
 export function makeApps(here) {
   const FILE = path.join(here, "apps.local.json");
@@ -52,6 +53,18 @@ export function makeApps(here) {
       }
       return [...out.values()].filter((r) => r.list || r.upload || r.add).slice(0, 60);
     },
+    // Fills in the admin connections that were read from the apps' code. What already works is left alone.
+    // Returns the apps to test now, each once per map version, so a wrong password is never tried again and again.
+    applyMap() {
+      const test = [];
+      for (const a of load()) {
+        const m = mapFor(a); if (!m || a.mapV === MAP_V || a.adminOk) continue;
+        if (m.none) this.update(a.name, { mapV: MAP_V, hasAdmin: false });
+        else if (m.blocked) this.update(a.name, { mapV: MAP_V, hasAdmin: true, adminOk: false, adminError: m.blocked });
+        else { this.update(a.name, { mapV: MAP_V, hasAdmin: true, adminApi: m.adminApi, adminOk: null, adminError: "" }); test.push(a.name); }
+      }
+      return test;
+    },
     // Tries the connection with one harmless read and remembers whether it works.
     async check(name, login) {
       const a = find(name), r = this.resources(name).find((x) => x.list); if (!a?.adminApi?.base || !r) return { ok: false, error: "Its admin API isn't mapped yet." };
@@ -72,6 +85,7 @@ export function makeApps(here) {
       if (!a?.adminApi?.base) throw new Error(`${name}: admin API not connected yet (run "Scan my apps").`);
       const api = a.adminApi, url = (x) => api.base.replace(/\/$/, "") + "/" + String(x).replace(/^\//, "");
       const headers = { "content-type": "application/json", ...(api.headers || {}) };
+      let fresh = false;
       if (api.auth === "token" || api.auth === "bearer") {
         if (!login?.token) throw new Error(`${a.name}: add its admin key in Connect → Apps & admin panels.`);
         headers[api.tokenHeader || "authorization"] = api.tokenHeader ? login.token : `Bearer ${login.token}`;
@@ -82,15 +96,17 @@ export function makeApps(here) {
           const r = await fetch(url(api.loginPath || "/api/admin/login"), { method: "POST", headers, body: JSON.stringify({ [api.userField || "email"]: login.user, [api.passField || "password"]: login.password }) });
           const j = await r.json().catch(() => ({}));
           t = (api.tokenField || "token").split(".").reduce((o, k) => o?.[k], j);
-          const cookie = r.headers.get("set-cookie");
+          const cookie = r.headers.get("set-cookie"), at = (f) => f.split(".").reduce((o, k) => o?.[k], j);
+          if (!r.ok) throw new Error(`${a.name}: the saved admin login was not accepted (${r.status}${typeof j.error === "string" ? `: ${j.error.slice(0, 90)}` : ""}).`);
+          if (j.twoFactor) throw new Error(`${a.name}: its admin asks for an emailed code at every sign-in (2FA is on), so it can't be opened from here.`);
           if (!t && !cookie) throw new Error(`${a.name}: admin login failed (${r.status}).`);
-          t = t ? { bearer: t } : { cookie: cookie.split(";")[0] }; tokens.set(a.name, t);
+          t = t ? { bearer: t } : { cookie: cookie.split(";")[0], csrf: api.csrfField ? at(api.csrfField) : "" }; fresh = true; tokens.set(a.name, t);
         }
-        if (t.bearer) headers.authorization = `Bearer ${t.bearer}`; else headers.cookie = t.cookie;
+        if (t.bearer) headers.authorization = `Bearer ${t.bearer}`; else { headers.cookie = t.cookie; if (t.csrf) headers["x-csrf-token"] = t.csrf; }
       }
       const form = body instanceof FormData; if (form) delete headers["content-type"]; // fetch writes the form's own header
       const r = await fetch(url(p), { method, headers, body: form ? body : body && method !== "GET" ? JSON.stringify(body) : undefined });
-      if (r.status === 401 || r.status === 403) tokens.delete(a.name);
+      if (r.status === 401 || r.status === 403) { tokens.delete(a.name); if (r.status === 401 && api.auth === "login" && !fresh) return this.call(name, method, p, body, login, max); } // the old session ended: sign in once more
       const text = await r.text();
       return `${r.status} ${r.statusText}\n${text.slice(0, max)}`;
     },

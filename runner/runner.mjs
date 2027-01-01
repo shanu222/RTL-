@@ -955,6 +955,7 @@ async function watch() {
     const gr = c.guardRequest && c.guardRequest > (c.guard?.at || "");
     if (gr || (c.guardOff !== true && Date.now() - lastGuard > 30 * 60000)) { lastGuard = Date.now(); guardNow().catch((e) => log("⚠ security check:", e.message)); }
     if ((c.appScanRequest && c.appScanRequest > (c.appScanDone || "")) || !c.appScanDone || Date.now() - Date.parse(c.appScanDone) > 86400000 || (c.apps || []).some((a) => !(a.name in (c.appOwners || {})))) await quickScan(); // by itself: at first start, once a day, and for new apps
+    if (Date.now() - mapAt > 10 * 60000) { mapAt = Date.now(); connectAdmins(); }
     if (c.cloneRequest && !c.cloneRequest.done) await makeClone(c.cloneRequest);
     const h = new Date().getHours(), d = today(), runs = c.scheduleRuns || {};
     for (const s of SCHEDULES) {
@@ -983,6 +984,21 @@ async function guardNow() {
 }
 // Apps list in seconds and without AI: from the Record Book (last Play sync, files, admin page). Deeper work (project folder,
 // signing key, admin API) is a separate job per app, only when asked.
+let mapping = false, mapAt = 0;
+async function connectAdmins() { // one app after another, one sign-in each
+  if (mapping) return; mapping = true;
+  try {
+    const before = JSON.stringify(apps.summary()), test = [...apps.applyMap(), ...apps.list().filter((a) => a.adminApi?.base && /^No admin login/.test(a.adminError || "") && adminLogin(a.name)).map((a) => a.name)];
+    if (!test.length) { if (JSON.stringify(apps.summary()) !== before) await syncApps(); return; }
+    log(`🛠 Connecting ${test.length} admin panels, one by one…`);
+    for (const n of test) {
+      const login = adminLogin(n);
+      const r = login ? await apps.check(n, login) : { ok: false, error: "No admin login is saved for this app yet (Connect → Apps & admin panels)." };
+      if (!login) apps.update(n, { adminOk: false, adminError: r.error });
+      log(`  ${r.ok ? "✓" : "–"} ${n}${r.ok ? "" : `: ${r.error}`}`); await syncApps(); await sleep(1500);
+    }
+  } catch (e) { log("⚠ admin panels:", e.message); } finally { mapping = false; }
+}
 async function quickScan() {
   const keep = new Map(apps.list().map((a) => [a.name.toLowerCase(), a])); let n = 0;
   for (const r of book.records || []) {
@@ -992,6 +1008,7 @@ async function quickScan() {
   }
   await mutate((b) => { b.settings.commandCenter.apps = apps.summary(); b.settings.commandCenter.appScanDone = new Date().toISOString(); const m = assignManagers(b.settings.commandCenter, apps.summary().map((a) => a.name)); if (m) Object.assign(b.settings.commandCenter, m); });
   log(`📱 Apps list ready: ${n} apps and websites from the Record Book.`);
+  connectAdmins();
 }
 async function makeClone(req) {
   let done = { done: true };
@@ -1030,7 +1047,7 @@ const RPC = {
     log(`📬 ${g.address} connected with Google.`); return { address: g.address }; },
   "admin-info": async (a) => { const x = apps.find(a.app); if (!x) throw new Error("This app isn't in the list yet."); return { name: x.name, ok: x.adminOk ?? null, error: x.adminError || "", resources: apps.resources(x.name) }; },
   "admin-check": async (a) => { const r = await apps.check(a.app, adminLogin(a.app)); await syncApps(); return r; },
-  "admin-call": async (a) => { const m = String(a.method || "GET").toUpperCase(); if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(m)) throw new Error("Not allowed."); const t = await apps.call(a.app, m, a.path, a.body, adminLogin(a.app), 110000); if (m !== "GET") log(`🛠 ${a.app}: ${m} ${a.path} (from the app) → ${t.slice(0, 3)}`); return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; },
+  "admin-call": async (a) => { const m = String(a.method || "GET").toUpperCase(); if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(m)) throw new Error("Not allowed."); const t = await apps.call(a.app, m, a.path, a.body, adminLogin(a.app), 110000); if (m !== "GET") log(`🛠 ${a.app}: ${m} ${a.path} (from the app) → ${t.slice(0, 3)}`); if (t[0] === "2" && !apps.find(a.app)?.adminOk) { apps.update(a.app, { adminOk: true, adminError: "" }); syncApps(); } return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; },
   "admin-upload": async (a) => { const d = path.join(WORK, "admin-up"), f = path.join(d, `${crypto.randomUUID().slice(0, 8)}-${path.basename(a.file.name)}`); fs.mkdirSync(d, { recursive: true }); try { fs.writeFileSync(f, Buffer.from(await (await downloadFile(a.file)).arrayBuffer())); const t = await apps.upload(a.app, a.path, f, a.field || "file", a.extra || {}, adminLogin(a.app)); return { status: Number(t.slice(0, 3)), text: t.slice(t.indexOf("\n") + 1) }; } finally { fs.rmSync(f, { force: true }); } },
   "mail-read": (a) => mail.read(a.account, a.uid), "mail-search": (a) => mail.search(a.account, a.query),
   "mail-test": (a) => mail.test({ ...a.account }), "mail-poll": () => mail.poll(),
