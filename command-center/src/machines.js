@@ -16,12 +16,23 @@ export function withLive(c, live, now = Date.now()) {
   return { ...c, runners: Object.fromEntries(Object.entries(c.runners || {}).map(([id, r]) => [id, { ...r, at: at(id, r.at) }])), ...(c.runner?.id ? { runner: { ...c.runner, lastSeen: at(c.runner.id, c.runner.lastSeen) } } : {}) };
 }
 
+// One computer, one entry. Starting the runner from a new folder (or setting the cloud server up again) used to add another one.
+// r.mid: the computer's own number. Entries without it (older runners) count as the same computer when the name is the same.
+const sameMachine = (a, b) => (a.cloud || b.cloud ? !!a.cloud && !!b.cloud : a.host === b.host && (!a.mid || !b.mid || a.mid === b.mid));
+// Old entries of the same computer as `id`, now off: the runner clears them away (see notePresence).
+export const oldEntries = (c, id, now = Date.now()) => Object.entries(c.runners || {}).filter(([k, r]) => k !== id && sameMachine(r, c.runners[id]) && !fresh(r.at, now)).map(([k]) => k);
+
 export function machines(c, now = Date.now()) {
-  const all = { ...(c.runners || {}) }, cur = c.runner;
+  const raw = { ...(c.runners || {}) }, cur = c.runner;
+  if (cur?.id) raw[cur.id] = { ...(raw[cur.id] || { host: cur.host, cloud: cur.cloud }), at: [raw[cur.id]?.at, cur.lastSeen].filter(Boolean).sort().pop() };
+  const all = {}, alias = {}; // newest first; an entry that is off disappears into a newer one of the same computer
+  for (const [id, r] of Object.entries(raw).sort((a, b) => String(b[1].at || "").localeCompare(String(a[1].at || "")))) {
+    const twin = Object.keys(all).find((k) => sameMachine(all[k], r)); if (twin && (r.cloud || !fresh(r.at, now))) alias[id] = twin; else all[id] = r;
+  }
   if (cur?.id) all[cur.id] = { ...(all[cur.id] || { host: cur.host, cloud: cur.cloud }), at: [all[cur.id]?.at, cur.lastSeen].filter(Boolean).sort().pop() };
   const act = (c.queue || []).filter(isActive), clouds = Object.values(all).some((r) => r.cloud);
-  const list = Object.entries(all).map(([id, r]) => ({ id, name: r.cloud ? "Cloud server" : r.host || "PC", cloud: !!r.cloud, on: fresh(r.at, now), at: r.at, lead: cur?.id === id, cpu: r.cpu ?? null, mem: r.mem ?? null,
-    ready: r.ready !== false, claude: r.claude, using: r.using, jobs: act.filter((q) => q.pc === id) }));
+  const list = Object.entries(all).map(([id, r]) => ({ id, name: r.cloud ? "Cloud server" : r.host || "PC", cloud: !!r.cloud, on: fresh(r.at, now), at: r.at, ids: [id, ...Object.keys(alias).filter((k) => alias[k] === id)], lead: (alias[cur?.id] || cur?.id) === id, cpu: r.cpu ?? null, mem: r.mem ?? null,
+    ready: r.ready !== false, claude: r.claude, using: r.using, jobs: act.filter((q) => (alias[q.pc] || q.pc) === id) }));
   const names = {}; for (const m of list) if (!m.cloud) (names[m.name] ||= []).push(m);
   for (const same of Object.values(names)) if (same.length > 1) same.sort((a, b) => a.id.localeCompare(b.id)).forEach((m, i) => { m.name = `${m.name} (${i + 1})`; });
   if (!clouds) list.push({ id: "cloud", name: "Cloud server", cloud: true, on: false, at: null, lead: false, cpu: null, mem: null, ready: true, jobs: [] });
@@ -29,9 +40,9 @@ export function machines(c, now = Date.now()) {
 }
 // Tasks a helping PC leaves to the leading one: posting keeps one steady pace per page, which only one PC can count.
 export const leadOnly = (agent) => /social|post|meta|facebook|instagram/i.test(`${agent?.id} ${agent?.dept} ${agent?.role}`);
-const pinned = (q, m) => !!q.on && (q.on === m.id || (q.on === "cloud" && m.cloud));
+const pinned = (q, m) => !!q.on && (q.on === m.id || m.ids?.includes(q.on) || (q.on === "cloud" && m.cloud));
 // He can pick one computer (or the cloud server) for all work. While that one is off, it goes on as in Automatic.
-export const pickedOne = (c, list) => { const p = c.preferRunner || "auto"; return p === "cloud" ? list.find((m) => m.cloud && m.on) : p.startsWith("pc:") ? list.find((m) => m.id === p.slice(3) && m.on) : null; };
+export const pickedOne = (c, list) => { const p = c.preferRunner || "auto"; return p === "cloud" ? list.find((m) => m.cloud && m.on) : p.startsWith("pc:") ? list.find((m) => (m.ids || [m.id]).includes(p.slice(3)) && m.on) : null; };
 // Does this machine take tasks from the common line? Automatic: PCs share; the cloud server only takes what the PCs have no room for (he can switch that off).
 const shares = (c, m, list) => { const one = pickedOne(c, list); return one ? one.id === m.id : m.lead || (m.cloud ? c.cloudHelp !== false : c.sharePcs !== false); };
 const hot = (m) => (m.cpu ?? 0) >= 92 || (m.mem ?? 0) >= 93;
@@ -58,7 +69,7 @@ export const hasPin = (c, m) => (c.queue || []).some((q) => isWaiting(q) && pinn
 const when = (at) => { const d = new Date(at), t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${t}`; };
 // One short line: where this task is, or why it waits.
 export function whereIs(c, q, now = Date.now(), lead = false) {
-  const list = machines(c, now), on = list.find((m) => m.id === q.pc), to = q.on && (list.find((m) => pinned(q, m)) || { name: "the chosen PC" });
+  const list = machines(c, now), on = list.find((m) => m.id === q.pc || m.ids?.includes(q.pc)), to = q.on && (list.find((m) => pinned(q, m)) || { name: "the chosen PC" });
   if (isActive(q)) return q.stopRequest ? "Stopping" : q.moveRequest ? `Moving to ${to ? to.name : "another PC"}` : q.pauseRequest ? `Pausing until ${when(q.pauseRequest)}` : `${q.status === "Needs your yes" ? "Waiting for your yes" : "Running"} on ${on?.name || q.host || "the PC"}`;
   if (!isWaiting(q)) return q.pc || q.host ? `${q.status} on ${on?.name || q.host}` : q.status;
   if (q.notBefore && Date.parse(q.notBefore) > now) return `Starts ${when(q.notBefore)}${to ? ` on ${to.name}` : ""}`;
@@ -88,7 +99,7 @@ export function claudeOn(c, m) {
 }
 // Can this choice work? "" = yes, else the reason to show.
 export function choiceProblem(c, pref, mode) {
-  const list = machines(c), target = pref === "cloud" ? list.find((m) => m.cloud) : pref.startsWith("pc:") ? list.find((m) => m.id === pref.slice(3)) : null;
+  const list = machines(c), target = pref === "cloud" ? list.find((m) => m.cloud) : pref.startsWith("pc:") ? list.find((m) => (m.ids || [m.id]).includes(pref.slice(3))) : null;
   if (mode === "api") return c.anthropicKey ? "" : "No API key is saved. Add it below first.";
   if (!target) return mode === "plan" && !c.claudeToken && !list.some((m) => m.claude === "plan") ? "No computer is signed in to your Claude plan yet." : "";
   const o = claudeOn(c, target);

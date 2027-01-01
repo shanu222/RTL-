@@ -45,8 +45,12 @@ if (cfg.host && cfg.host !== HOST_ID) {
   const prof = path.join(HERE, "browser-profile");
   if (fs.existsSync(prof)) try { fs.renameSync(prof, path.join(HERE, `browser-profile-old-${cfg.host.replace(/[^\w-]+/g, "_")}`)); } catch {}
 }
-cfg.runnerId ||= crypto.randomUUID();
-if (cfg.host !== HOST_ID) cfg.runnerId = crypto.randomUUID();
+// The same computer and Windows account always get the same number, whichever folder the runner is started from.
+const MACHINE = (() => {
+  let id = ""; try { id = process.platform === "win32" ? execSync('reg query "HKLM\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid', { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).match(/REG_SZ\s+(\S+)/)?.[1] : fs.readFileSync("/etc/machine-id", "utf8").trim(); } catch {}
+  return crypto.createHash("sha256").update(`${process.env.RTL_MACHINE || id}|${HOST_ID}`).digest("hex").slice(0, 32);
+})();
+cfg.runnerId = `m-${MACHINE}`;
 if (!cfg.user) { cfg.user = await ask("Record Book username: "); }
 fs.writeFileSync(CONFIG, JSON.stringify({ server: cfg.server, user: cfg.user, host: HOST_ID, runnerId: cfg.runnerId, googleAccounts: cfg.googleAccounts || [] }, null, 2));
 // Remember the Google accounts listed on the Connect page, so "Sign in to websites" opens a sign-in tab for each.
@@ -71,7 +75,7 @@ const { api: rbApi } = await import("./rb/api.js");
 const { uploadFile, downloadFile } = await import("./rb/files.js");
 const { blankRecord } = await import("./rb/schema.js");
 const { agentOfJob, teamWith, assignManagers } = await import("./rb/team.js");
-const { machines, mayTake, perMachine, totalCap, bestFor, isWaiting, withLive, LIVE, pickedOne } = await import("./rb/machines.js");
+const { machines, mayTake, perMachine, totalCap, bestFor, isWaiting, withLive, LIVE, pickedOne, oldEntries } = await import("./rb/machines.js");
 const { SCHEDULES, BACKGROUND, inboxPerson, scheduleOf, deskById, expenseTotals, costTotals, money } = await import("./rb/desks.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
@@ -1035,7 +1039,11 @@ async function rescueJobs() {
 // Every PC with the runner open is listed in the app, with what it does now.
 function notePresence(b, role) {
   const c = b.settings.commandCenter, old = Object.entries(c.runners || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 14 * 86400000);
-  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, ...load, ready: claudeReady(), using: claudeEnv().mode || null, version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", note: updateNote } };
+  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), mid: MACHINE, cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, ...load, ready: claudeReady(), using: claudeEnv().mode || null, version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", note: updateNote } };
+  // Older entries of this same computer: remove them, and point his choice and the tasks at this one.
+  const dead = oldEntries(c, cfg.runnerId); if (!dead.length) return;
+  for (const id of dead) { delete c.runners[id]; if (c.busy) delete c.busy[id]; if (c.preferRunner === `pc:${id}`) c.preferRunner = `pc:${cfg.runnerId}`; }
+  for (const q of c.queue || []) if (dead.includes(q.on)) q.on = cfg.runnerId;
 }
 async function presence() { lastBeat = Date.now(); await mutate((b) => { b.settings.commandCenter ||= {}; noteBusy(b); notePresence(b, myRole() === "help" ? "help" : "wait"); }); }
 async function beat() {

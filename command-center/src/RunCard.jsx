@@ -17,7 +17,7 @@ export function RunCard({ cc, setCC, notify }) {
     <p className="now"><span className="dot" /> Now: {nowLine(cc)}</p>
     <div className="opts" role="radiogroup" aria-label="Where work runs">
       <button role="radio" aria-checked={pref === "auto"} className={pref === "auto" ? "on" : ""} disabled={!!busy} onClick={() => run("auto")}><b>Automatic</b><small>PCs first, then cloud</small></button>
-      {list.map((m) => { const id = m.cloud ? "cloud" : `pc:${m.id}`; return <button key={id} role="radio" aria-checked={pref === id} className={pref === id ? "on" : ""} disabled={!!busy} onClick={() => run(id, m)}><b>{m.cloud ? "☁" : "💻"} {m.name}</b><small>{m.on ? `On · ${m.jobs.length} of ${perMachine(cc)} tasks` : m.cloud ? "Off · starts in 1–2 min" : "Off"}</small></button>; })}
+      {list.map((m) => { const id = m.cloud ? "cloud" : `pc:${m.id}`; const sel = pref === id || (!m.cloud && pref.startsWith("pc:") && !!m.ids?.includes(pref.slice(3))); return <button key={id} role="radio" aria-checked={sel} className={sel ? "on" : ""} disabled={!!busy} onClick={() => run(id, m)}><b>{m.cloud ? "☁" : "💻"} {m.name}</b><small>{m.on ? `On · ${m.jobs.length} of ${perMachine(cc)} tasks` : m.cloud ? "Off · starts in 1–2 min" : "Off"}</small></button>; })}
     </div>
     <strong className="sub">Claude</strong>
     <div className="opts" role="radiogroup" aria-label="Which Claude">
