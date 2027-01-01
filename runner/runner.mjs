@@ -174,7 +174,7 @@ const STARTED = new Date().toISOString();
 let updateNote = "", lastUpdateCheck = 0, updateSeen = 0;
 // Self-update when idle: every 30 minutes, or right away when asked from the app.
 async function maybeUpdate() {
-  const req = cc().runnerUpdateRequest, asked = req && req > STARTED && req > (cc().runner?.updateCheckedAt || "");
+  const req = cc().runnerUpdateRequest, asked = req && req > STARTED && Date.parse(req) > lastUpdateCheck;
   if (!asked && (cc().autoUpdate === false || Date.now() - lastUpdateCheck < 30 * 60000)) return;
   if (login?.alive || healthRunning) return; // "Update now" also works during a job: it carries on after the restart
   lastUpdateCheck = Date.now();
@@ -770,12 +770,9 @@ async function handleLogin(msg) {
 for (const sig of ["SIGINT", "SIGHUP", "SIGTERM", "SIGBREAK"]) process.on(sig, async () => { try { await login?.end(); } catch {} process.exit(0); });
 // Who works: normally the PC (the cloud runner only while no PC is on). When Shahnawaz picks "Use cloud" in the app
 // (cc.preferRunner = "cloud"), the cloud runner takes over and the PC waits; "Use PC" switches back.
-function isLeader() {
-  const r = cc().runner, preferCloud = cc().preferRunner === "cloud";
-  if (!r || !r.id || r.id === cfg.runnerId || Date.now() - new Date(r.lastSeen).getTime() > 5 * 60000) return true;
-  if (IS_CLOUD) return preferCloud && !r.cloud; // cloud takes over from a PC only when asked
-  return !!r.cloud && !preferCloud; // a PC takes over from the cloud unless the cloud was chosen
-}
+const { roleOf, leadOnly } = await import("./lead.mjs");
+const myRole = () => roleOf(cc(), { id: cfg.runnerId, cloud: IS_CLOUD });
+const isLeader = () => myRole() === "lead";
 let relocking = null;
 const relock = () => (relocking ||= unlock().finally(() => { relocking = null; }));
 voiceLoop();
@@ -866,11 +863,17 @@ function browserArgs(slot) {
 }
 const running = new Map(); // job id → slot
 let mainBusy = false;
-function startJobs() {
+// Two PCs may look at the same line of tasks: a task belongs to the one whose mark is saved first.
+async function claim(id) {
+  let ok = false;
+  await mutate((b) => { ok = false; const x = (b.settings.commandCenter?.queue || []).find((y) => y.id === id); if (x?.status === "Waiting for PC runner") { Object.assign(x, { status: "Running", host: os.hostname(), updatedAt: new Date().toISOString() }); noteBusy(b); ok = true; } });
+  return ok;
+}
+function startJobs(helping = false) {
   const max = Math.max(1, Math.min(5, Number(cc().parallelJobs ?? 3)));
   const all = cc().queue || [];
   const ready = [...all].reverse().filter((x) => x.status === "Waiting for PC runner" && !running.has(x.id) && (!x.notBefore || Date.parse(x.notBefore) < Date.now()) &&
-    (!x.continues || /Done|Stopped|Failed/.test(all.find((y) => y.id === x.continues)?.status || "Done")));
+    !(helping && leadOnly(agentOfJob(x, cc().customAgents || []))) && (!x.continues || /Done|Stopped|Failed/.test(all.find((y) => y.id === x.continues)?.status || "Done")));
   for (const q of [...ready.filter((x) => !x.slow), ...ready.filter((x) => x.slow)]) {
     if (running.size >= max) break;
     if (q.slow && (running.size || cc().slowOff)) break; // long background work only when nobody else is working, one at a time
@@ -878,12 +881,12 @@ function startJobs() {
     if (slot === 0) mainBusy = true;
     running.set(q.id, slot); jobRunning = true;
     log(`▶ starting in ${slot === 0 ? "the team browser" : `its own browser window (#${slot + 1})`} — ${running.size} job(s) running`);
-    runJob(q, slot).catch((e) => log("⚠ job:", e.message)).finally(() => { running.delete(q.id); if (slot === 0) mainBusy = false; jobRunning = running.size > 0; });
+    claim(q.id).then((ok) => (ok ? runJob(q, slot) : log("  another PC already took it"))).catch((e) => log("⚠ job:", e.message)).finally(() => { running.delete(q.id); if (slot === 0) mainBusy = false; jobRunning = running.size > 0; });
   }
 }
 
 // Main loop: jobs start in parallel (see above), oldest first. Heartbeat so the phone can show "PC online".
-let lastBeat = 0, standing = false, takeover = TAKEOVER, active = false;
+let lastBeat = 0, standing = false, helping = false, takeover = TAKEOVER, active = false;
 // Which jobs each runner is really doing. A job marked "Running" that no live runner has was cut off (PC or server
 // went off): it goes back in line and carries on from its saved progress.
 function noteBusy(b) { const c = b.settings.commandCenter, all = c.busy || {}; c.busy = Object.fromEntries(Object.entries({ ...all, [cfg.runnerId]: { at: new Date().toISOString(), jobs: [...running.keys()] } }).filter(([, v]) => Date.now() - Date.parse(v.at) < 86400000)); }
@@ -892,8 +895,9 @@ async function rescueCredit() {
   if (!(cc().queue || []).some((q) => q.bg && q.status === "Failed" && CREDIT.test(q.result || ""))) return;
   await mutate((b) => { const c = b.settings.commandCenter, seen = new Set((c.queue || []).filter((q) => q.bg && /Running|Waiting/.test(q.status)).map((q) => q.bg)); for (const q of c.queue || []) if (q.bg && q.status === "Failed" && CREDIT.test(q.result || "")) { if (seen.has(q.bg)) continue; seen.add(q.bg); const n = BACKGROUND.find((x) => x.id === q.bg); Object.assign(q, { status: "Waiting for PC runner", resume: !!q.sessionId, tries: 0, notBefore: null, result: "", ...(n ? { text: n.text, title: n.title } : {}) }); if (c.bgRuns) delete c.bgRuns[q.bg]; } });
 }
+const othersBusy = () => new Set(Object.entries(cc().busy || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 6 * 60000).flatMap(([, v]) => v.jobs || []));
 async function rescueJobs() {
-  const live = new Set(Object.entries(cc().busy || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 6 * 60000).flatMap(([, v]) => v.jobs || []));
+  const live = othersBusy();
   for (const q of cc().queue || []) {
     if (q.status !== "Running" || running.has(q.id) || live.has(q.id) || Date.now() - Date.parse(q.updatedAt || q.startedAt || 0) < 90000) continue;
     if (/^Scan all RTL apps/.test(q.text)) { await patchJob(q.id, { status: "Done", result: "Replaced by the new quick scan: the apps list is now read straight from the Record Book in seconds.", progress: null }); await mutate((b) => { b.settings.commandCenter.appScanRequest = new Date().toISOString(); }); continue; }
@@ -903,8 +907,15 @@ async function rescueJobs() {
     await patchJob(q.id, { status: "Waiting for PC runner", resume: true, cuts });
   }
 }
+// Every PC with the runner open is listed in the app, with what it does now.
+function notePresence(b, role) {
+  const c = b.settings.commandCenter, old = Object.entries(c.runners || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 14 * 86400000);
+  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", note: updateNote } };
+}
+async function presence() { lastBeat = Date.now(); await mutate((b) => { b.settings.commandCenter ||= {}; noteBusy(b); notePresence(b, myRole() === "help" ? "help" : "wait"); }); }
 async function beat() {
-  await mutate((b) => { b.settings.commandCenter ||= {}; noteBusy(b); b.settings.commandCenter.runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive(), cloud: IS_CLOUD, folder: HERE, version: updater.localVersion(HERE), started: STARTED, updateNote, updateCheckedAt: lastUpdateCheck ? new Date(lastUpdateCheck).toISOString() : "" }; });
+  if (!active) return presence(); // only the leading runner may write itself as the leader
+  await mutate((b) => { b.settings.commandCenter ||= {}; noteBusy(b); notePresence(b, "lead"); b.settings.commandCenter.runner = { id: cfg.runnerId, host: os.hostname(), lastSeen: new Date().toISOString(), claude: planLoggedIn() ? "plan" : "none", apiKey: !!cc().anthropicKey, memory: memory.where(), memoryDrive: memory.onDrive(), cloud: IS_CLOUD, folder: HERE, version: updater.localVersion(HERE), started: STARTED, updateNote, updateCheckedAt: lastUpdateCheck ? new Date(lastUpdateCheck).toISOString() : "" }; });
   lastBeat = Date.now();
   rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc", auto: cc().cloudAuto !== false } }).catch(() => {});
 }
@@ -912,7 +923,7 @@ async function beat() {
 setInterval(() => { rbApi("/api/relay/ping", { method: "POST", body: { role: IS_CLOUD ? "cloud" : "pc", auto: cc().cloudAuto !== false } }).catch(() => {}); }, 60000);
 let standingSince = 0;
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
-setInterval(() => { if (active && !standing && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
+setInterval(() => { if ((active || standing) && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
 // ── Daily update: every member reports what they did, what they're on, and how to do better ──
 // Made from the real task list and each member's memory (no invented work). Automatic at 9 pm, or when asked.
 async function dailyUpdate() {
@@ -1124,28 +1135,30 @@ for (;;) {
   try {
     book = await vault.reload();
     rememberGoogleAccounts();
-    // Only one PC works at a time. If another PC's runner is alive, wait; take over when it goes quiet
+    // One PC leads. If another one does, help it (when "All PCs work together" is on) or wait; take over when it goes quiet
     // (turned off) — or straight away when started with "Make this PC the main runner.bat".
     if (!takeover && !isLeader()) {
-      active = false;
-      if (running.size) await mutate((b) => noteBusy(b)).catch(() => {}); // still finishing its own jobs
-      if (!standing) { standing = true; standingSince = Date.now(); log(`⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); }
+      const help = myRole() === "help"; active = false;
+      if (!standing || help !== helping) { standingSince = Date.now(); log(help ? `🤝 Working together with ${cc().runner?.host}: this PC takes tasks from the same line.` : `⏸ Standing by — the runner on ${cc().runner?.host} is active. This ${IS_CLOUD ? "cloud server" : "PC"} takes over automatically when that one stops.`); standing = true; helping = help; await presence().catch(() => {}); }
       if (IS_CLOUD && cc().cloudAuto !== false && cc().preferRunner !== "cloud" && !running.size && Date.now() - standingSince > 5 * 60000) {
         log("☁ The PC is back and nothing is running here — switching this cloud server off to save cost.");
         await saveTeamData(true).catch(() => {});
         try { execSync("shutdown -h now"); } catch (e) { log("⚠ couldn't switch off:", e.message); }
       }
-      await sleep(60000); continue;
+      if (help) startJobs(true);
+      await maybeUpdate();
+      await sleep(running.size ? 8000 : 20000); continue;
     }
-    if (standing) { standing = false; log("▶ This PC is now the active runner."); }
+    if (takeover && /^pc:/.test(cc().preferRunner || "") && cc().preferRunner !== `pc:${cfg.runnerId}`) await mutate((b) => { b.settings.commandCenter.preferRunner = `pc:${cfg.runnerId}`; }); // "Make this PC the main runner.bat"
+    if (standing) { standing = helping = false; log("▶ This PC is now the active runner."); }
     takeover = false;
     active = true;
-    if (Date.now() - lastBeat > 120000) await beat();
+    if (Date.now() - lastBeat > 120000 || cc().runner?.id !== cfg.runnerId) await beat(); // at once after taking over
     const hr = cc().healthRequest, ha = cc().health?.at;
     if (!login?.alive && !mainBusy && (!healthDone || (hr && (!ha || hr > ha)))) { healthDone = true; await runHealth(); }
     // A yes / no given after the runner restarted (or on another PC): pick the job up again instead of leaving it stuck.
     for (const q of cc().queue || []) {
-      if (q.status === "Needs your yes" && q.approval?.answer && !waitingAsk.has(q.id)) {
+      if (q.status === "Needs your yes" && q.approval?.answer && !waitingAsk.has(q.id) && !othersBusy().has(q.id)) {
         if (q.approval.answer === "yes") await patchJob(q.id, { status: "Waiting for PC runner", resume: true, text: `${q.text}\n(Shahnawaz already said YES to: "${q.question}". Do exactly that now without asking again.)`, question: null, approval: null });
         else await patchJob(q.id, { status: "Cancelled", result: "You said no — nothing was done.", question: null });
       }

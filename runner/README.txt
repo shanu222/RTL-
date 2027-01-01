@@ -17,9 +17,10 @@ ONE WINDOW
   and updates restart inside the same window.
 
 MORE THAN ONE PC
-  Only one PC works at a time. Others wait ("Standing by") and take over
-  automatically when the active PC is turned off.
-  To switch now: on the PC you want, double-click  Make this PC the main runner.bat
+  One PC leads; others wait and take over when it is turned off.
+  Choose the PC in the app: Settings -> Which PC works -> Use this PC.
+  Or let them share the tasks: tick "All PCs work together" there.
+  On the PC itself: double-click  Make this PC the main runner.bat
 
 IF THE PC OR THE CLOUD SERVER GOES OFF DURING A TASK
   Nothing is lost: the task goes back in line and carries on from its saved
