@@ -92,16 +92,25 @@ export const findMachine = (c, s) => { const t = String(s || "").trim().toLowerC
 
 // ── His Claude accounts ──
 // c.claudeAccounts: [{ name, token }]. The one in use is c.claudeToken ("" = the sign-in on each PC itself), so older apps and runners follow too.
+// Names: the one he typed, else the account's own name as Claude gives it (c.claudeWho[id] = { org, email, plan }; for the sign-in on a PC: runners[id].who).
 // c.claudeOuts: account id → { why, until, at } while its limit is reached. He changes accounts himself; nothing changes them by itself.
 export const accountId = (token) => (token ? String(token).slice(-12) : "pc");
-export function claudeAccounts(c) {
-  const saved = (c.claudeAccounts || []).filter((a) => a?.token), now = c.claudeToken || "";
-  if (now && !saved.some((a) => a.token === now)) saved.unshift({ name: c.claudeAccount || "My Claude account", token: now }); // saved with the older app
-  return [...saved, { name: "Sign-in on the PC", token: "", pc: true }].map((a) => { const id = accountId(a.token), active = a.token === now;
-    const out = [c.claudeOuts?.[id], active && c.planOut].find((x) => x && Date.parse(x.until) > Date.now()); return { ...a, id, active, out: out || null }; });
+const ownName = (w) => w?.org || w?.email || "";
+function pcWho(c) { // who is signed in on the PCs: the ones that are on, else the last one seen
+  const l = Object.values(c.runners || {}).filter((r) => r.who && r.login).sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))), on = l.filter((r) => fresh(r.at, Date.now()));
+  return on.length ? on.map((r) => r.who) : l.slice(0, 1).map((r) => r.who);
 }
+export function claudeAccounts(c) {
+  const saved = (c.claudeAccounts || []).filter((a) => a?.token), now = c.claudeToken || "", pcs = pcWho(c);
+  if (now && !saved.some((a) => a.token === now)) saved.unshift({ name: c.claudeAccount || "", token: now }); // saved with the older app
+  const pcName = [...new Set(pcs.map(ownName).filter(Boolean))].join(" / ");
+  return [...saved, { name: c.claudePcName || "", token: "", pc: true }].map((a, i) => { const id = accountId(a.token), active = a.token === now, who = a.pc ? pcs[0] : c.claudeWho?.[id], own = a.pc ? pcName : ownName(who);
+    const out = [c.claudeOuts?.[id], active && c.planOut].find((x) => x && Date.parse(x.until) > Date.now()); return { ...a, typed: a.name || "", own, email: who?.email || "", plan: who?.plan || "", name: a.name || own || (a.pc ? "Sign-in on the PC" : `Account ${i + 1}`), id, active, out: out || null }; });
+}
+// Saved tokens whose own name is not known yet.
+export const lacksName = (c) => claudeAccounts(c).filter((a) => !a.pc && !a.own).map((a) => a.token);
 export const activeAccount = (c) => claudeAccounts(c).find((a) => a.active);
-const keepList = (c) => claudeAccounts(c).filter((a) => !a.pc).map(({ name, token }) => ({ name, token }));
+const keepList = (c) => claudeAccounts(c).filter((a) => !a.pc).map(({ typed, token }) => ({ name: typed, token }));
 export const LIMIT_WAIT = /usage limit|credit is used up/i;
 // Change to this account: the next work uses it, running tasks change over, and tasks that waited for the limit start at once.
 export function useAccount(c, id) {
@@ -109,10 +118,12 @@ export function useAccount(c, id) {
   return { claudeAccounts: keepList(c), claudeToken: a.token, planOut: a.out, ...(a.out ? {} : { queue: (c.queue || []).map((q) => (isWaiting(q) && q.notBefore && LIMIT_WAIT.test(q.progress || "") ? { ...q, notBefore: null, tries: 0, progress: `Carrying on with ${a.name}`, updatedAt: new Date().toISOString() } : q)) }) };
 }
 export function addAccount(c, name, token) {
-  const list = keepList(c), i = list.findIndex((a) => a.token === token), x = { name: name || list[i]?.name || `Account ${list.length + 1}`, token };
+  const list = keepList(c), i = list.findIndex((a) => a.token === token), x = { name: name || list[i]?.name || "", token };
   if (i >= 0) list[i] = x; else list.push(x);
   return { claudeAccounts: list };
 }
+// His own name for an account; empty = the account's own name again.
+export const renameAccount = (c, id, name) => (id === "pc" ? { claudePcName: name } : { claudeAccounts: keepList(c).map((a) => (accountId(a.token) === id ? { ...a, name } : a)) });
 export const removeAccount = (c, id) => ({ claudeAccounts: keepList(c).filter((a) => accountId(a.token) !== id), ...(accountId(c.claudeToken) === id ? { claudeToken: "", claudeAccount: "", planOut: null } : {}) });
 // A limit was reached on the account with this token.
 export const noteLimit = (c, token, out) => ({ claudeOuts: { ...Object.fromEntries(Object.entries(c.claudeOuts || {}).filter(([, x]) => Date.parse(x.until) > Date.now())), [accountId(token)]: out }, ...((c.claudeToken || "") === (token || "") ? { planOut: out } : {}) });
