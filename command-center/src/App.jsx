@@ -1,5 +1,6 @@
 import { PcCard } from "./PcCard.jsx";
 import { RunCard, NewPcCard } from "./RunCard.jsx";
+import { Tasks, inLine } from "./Tasks.jsx";
 import { AccountsCard } from "./AccountsCard.jsx";
 import { JobTools, Where, StopAll, wakeCloud } from "./JobTools.jsx";
 import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly, withLive, nowLine } from "./machines.js";
@@ -243,6 +244,7 @@ export default function App() {
       <main className="body" ref={bodyRef}>
         <CertificatePop cc={cc} setCC={setCC} queue={queueCommand} notify={notify} />
         {tab === "home" && <Home book={book} cc={cc} go={setTab} setCC={setCC} talk={() => setVoice(true)} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} talkTo={(id) => setVoice(id)} />}
+        {tab === "tasks" && <Tasks cc={cc} setCC={setCC} notify={notify} back={() => setTab("home")} openAgent={(id) => { setTeamSel(id); setTab("cmd"); }} />}
         {tab === "maint" && <Maintenance book={book} persist={persist} queue={queueCommand} />}
         {tab === "cmd" && <Team cc={cc} queue={queueCommand} setCC={setCC} sel={teamSel} setSel={setTeamSel} talkTo={(id) => setVoice(id)} />}
         {tab === "desks" && <Desks book={book} cc={cc} setCC={setCC} queue={queueCommand} notify={notify} talkTo={(id) => setVoice(id)} view={desk} setView={(v) => { setDesk(v); scrollTo(0, 0); }} goAccess={() => setTab("access")} />}
@@ -331,11 +333,11 @@ function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
   const open = recs.flatMap((r) => openFindings(r).map((f) => ({ r, f })));
   const crit = open.filter(({ f }) => f.severity === "Critical" || f.severity === "High").length;
   const lastSync = recs.map((r) => r.sync?.lastSync).filter(Boolean).sort().pop();
-  const pending = (cc.queue || []).filter((q) => q.status !== "Done").length;
+  const pending = inLine(cc);
   const tiles = [
     ["Live on web", recs.filter(isLive).length, "ok"], ["Live on Play", recs.filter((r) => playState(r)?.label === "Live on Play").length, "ok"],
     ["Critical / High issues", crit, crit ? "danger" : "ok"], ["Repo only", recs.filter((r) => groupOf(r) === "Repo only").length, "neutral"],
-    ["Commands waiting", pending, pending ? "warn" : "neutral"], ["Projects", recs.length, "neutral"],
+    ["Tasks in line · see all", pending, pending ? "warn" : "neutral", () => go("tasks")], ["Projects", recs.length, "neutral"],
   ];
   return (
     <>
@@ -348,7 +350,7 @@ function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
       {(() => { const a = accessStatus(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
       <StopAll cc={cc} setCC={setCC} notify={(m) => window.dispatchEvent(new CustomEvent("cc-toast", { detail: m }))} />
       <Approvals cc={cc} setCC={setCC} />
-      <div className="tiles">{tiles.map(([l, n, t]) => <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
+      <div className="tiles">{tiles.map(([l, n, t, open]) => open ? <button key={l} className={`tile ${t}`} onClick={open}><b>{n}</b><span>{l} ›</span></button> : <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
       {!WEB && <><h3 className="sec">Your team</h3>
       <div className="team-strip">{teamNow().filter((a) => a.lead || ["security", "social", "office", "domain"].includes(a.id)).map((a) => { const busy = (cc.queue || []).some((q) => agentOfJob(q).id === a.id && q.status === "Running"); const awake = (cc.awake || []).includes(a.id); return (
         <button key={a.id} className="mini-agent" onClick={() => openAgent(a.id)}><Avatar a={a} state={busy ? "working" : awake ? "awake" : "asleep"} /><b>{a.name}</b><small>{a.role}</small></button>); })}</div></>}

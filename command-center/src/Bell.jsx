@@ -55,7 +55,7 @@ export async function changeJob(setCC, id, text) {
   });
 }
 
-function RunItem({ x, cc, setCC, notify }) {
+export function RunItem({ x, cc, setCC, notify }) {
   const a = agentOfJob(x), [edit, setEdit] = useState(null);
   return (
     <div className="bell-item">
@@ -73,7 +73,7 @@ function RunItem({ x, cc, setCC, notify }) {
   );
 }
 
-function UpdItem({ x }) {
+export function UpdItem({ x, open }) {
   const a = agentOfJob(x), icon = x.status === "Done" ? "✅" : x.status === "Stopped" ? "■" : x.status === "Cancelled" ? "↩" : "⚠️";
   return (
     <div className="bell-item">
@@ -81,6 +81,7 @@ function UpdItem({ x }) {
       <p className="small">{String(x.title || x.text).slice(0, 160)}</p>
       {x.result && <p className="small muted">{String(x.result).slice(0, 400)}</p>}
       {x.outputs?.length > 0 && <p className="small">📎 {x.outputs.map((o) => o.name).join(", ")} (in the member's page)</p>}
+      {open && <button className="link small" onClick={open}>Open {a?.name}'s page</button>}
     </div>
   );
 }
