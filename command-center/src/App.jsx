@@ -1,5 +1,6 @@
 import { PcCard } from "./PcCard.jsx";
 import { RunCard, NewPcCard } from "./RunCard.jsx";
+import { AccountsCard } from "./AccountsCard.jsx";
 import { JobTools, Where, wakeCloud } from "./JobTools.jsx";
 import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly, withLive, nowLine } from "./machines.js";
 import { CloudCard } from "./CloudCard.jsx";
@@ -516,22 +517,21 @@ export function dashLink(book, which) {
 }
 
 function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
-  const [f, setF] = useState({ claudeAccount: cc.claudeAccount || "", anthropicKey: "", dp360Url: cc.dp360Url || "", growthDeskUrl: cc.growthDeskUrl || "",  });
+  const [f, setF] = useState({ anthropicKey: "", dp360Url: cc.dp360Url || "", growthDeskUrl: cc.growthDeskUrl || "",  });
   const upd = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function save() {
-    const patch = { claudeAccount: f.claudeAccount.trim(), dp360Url: f.dp360Url.trim(), growthDeskUrl: f.growthDeskUrl.trim() };
+    const patch = { dp360Url: f.dp360Url.trim(), growthDeskUrl: f.growthDeskUrl.trim() };
     if (f.anthropicKey.trim()) patch.anthropicKey = f.anthropicKey.trim();
-    if (f.claudeToken?.trim()) { if (!/^sk-ant-oat/.test(f.claudeToken.trim())) return notify("This isn't a plan token. It starts with sk-ant-oat."); patch.claudeToken = f.claudeToken.replace(/\s/g, ""); patch.noCredit = null; }
-    if (await setCC(patch)) { setF({ ...f, claudeToken: "", anthropicKey: "" }); notify("Saved (encrypted in your vault)."); }
+    if (await setCC(patch)) { setF({ ...f, anthropicKey: "" }); notify("Saved (encrypted in your vault)."); }
   }
   return (
     <>
       <h2 className="title">Settings</h2>
       <RunCard cc={cc} setCC={setCC} notify={notify} />
+      <AccountsCard cc={cc} setCC={setCC} notify={notify} />
       <NewPcCard cc={cc} web={WEB} server={globalThis.RTL_API_BASE || location.origin} />
       <div className="card form">
         <b>Claude</b>
-        <label>Account name (label)<input value={f.claudeAccount} onChange={upd("claudeAccount")} placeholder="e.g. RTL main" /></label>
         <p className="small">{cc.runner?.claude === "plan" ? <Badge tone="ok">PC logged in to your Claude plan</Badge> : <Badge tone="warn">{cc.runner?.cloud ? "Cloud server: not signed in to your plan" : "PC not logged in — run \"Log in to Claude.bat\""}</Badge>}</p>
         <label>Tasks at the same time on each computer
           <select value={String(cc.parallelJobs ?? 3)} onChange={(e) => setCC({ parallelJobs: Number(e.target.value) }).then((ok) => ok && notify("Saved."))}>
@@ -554,9 +554,6 @@ function Settings({ cc, setCC, server, onChangeServer, notify, goAccess }) {
         <p className="small"><b>Company memory</b> (every chat, task and lesson — used in future tasks): {cc.teamData?.at ? <>kept in the Record Book <Badge tone="ok">safe</Badge> — {cc.teamData.files} files, {cc.teamData.apps} apps · saved {new Date(cc.teamData.at).toLocaleString()} from {cc.teamData.host}</> : "saved to the Record Book once the PC runner has something to remember"}</p>
         <p className="muted small">Any PC can run the team: copy the small PC Runner folder, run START HERE.bat, type your username and secret code — memory, sign-ins and the apps list come from the Record Book.</p>
         <CostCompare cc={cc} setCC={setCC} notify={notify} />
-        <label>Claude plan token (so the cloud server uses your plan) {cc.claudeToken ? <Badge tone="ok">saved</Badge> : <Badge tone="warn">not set</Badge>}
-          <input type="password" value={f.claudeToken || ""} onChange={upd("claudeToken")} placeholder="sk-ant-oat…" autoComplete="off" /></label>
-        <p className="muted small">Double-click "Claude plan for the cloud.bat" in the PC Runner folder, sign in, copy the token it shows, paste it here and tap Save. Without it the cloud server uses the API key, which costs money for every job.</p>
         <label>Claude API key {cc.anthropicKey ? <Badge tone="ok">saved ••••{cc.anthropicKey.slice(-4)}</Badge> : <Badge tone="warn">not set</Badge>}
           <input type="password" value={f.anthropicKey} onChange={upd("anthropicKey")} placeholder="Paste a new key to replace" autoComplete="off" /></label>
         <p className="muted small">Kept only inside your encrypted Record Book vault. The PC runner reads it after you unlock.</p>

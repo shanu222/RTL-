@@ -32,7 +32,7 @@ export function machines(c, now = Date.now()) {
   if (cur?.id) all[cur.id] = { ...(all[cur.id] || { host: cur.host, cloud: cur.cloud }), at: [all[cur.id]?.at, cur.lastSeen].filter(Boolean).sort().pop() };
   const act = (c.queue || []).filter(isActive), clouds = Object.values(all).some((r) => r.cloud);
   const list = Object.entries(all).map(([id, r]) => ({ id, name: r.cloud ? "Cloud server" : r.host || "PC", cloud: !!r.cloud, on: fresh(r.at, now), at: r.at, ids: [id, ...Object.keys(alias).filter((k) => alias[k] === id)], lead: (alias[cur?.id] || cur?.id) === id, cpu: r.cpu ?? null, mem: r.mem ?? null,
-    ready: r.ready !== false, claude: r.claude, using: r.using, jobs: act.filter((q) => (alias[q.pc] || q.pc) === id) }));
+    ready: r.ready !== false, claude: r.claude, login: r.login, using: r.using, jobs: act.filter((q) => (alias[q.pc] || q.pc) === id) }));
   const names = {}; for (const m of list) if (!m.cloud) (names[m.name] ||= []).push(m);
   for (const same of Object.values(names)) if (same.length > 1) same.sort((a, b) => a.id.localeCompare(b.id)).forEach((m, i) => { m.name = `${m.name} (${i + 1})`; });
   if (!clouds) list.push({ id: "cloud", name: "Cloud server", cloud: true, on: false, at: null, lead: false, cpu: null, mem: null, ready: true, jobs: [] });
@@ -90,18 +90,46 @@ export const parseAt = (s) => { const t = Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(S
 // A machine as he names it: its id, "cloud", "any", or part of its name.
 export const findMachine = (c, s) => { const t = String(s || "").trim().toLowerCase(); if (!t || t === "any") return ""; const l = machines(c); return /cloud/.test(t) ? "cloud" : (l.find((m) => m.id === t) || l.find((m) => m.id.startsWith(t) && t.length > 5) || l.find((m) => !m.cloud && m.name.toLowerCase().includes(t)))?.id || null; };
 
+// ── His Claude accounts ──
+// c.claudeAccounts: [{ name, token }]. The one in use is c.claudeToken ("" = the sign-in on each PC itself), so older apps and runners follow too.
+// c.claudeOuts: account id → { why, until, at } while its limit is reached. He changes accounts himself; nothing changes them by itself.
+export const accountId = (token) => (token ? String(token).slice(-12) : "pc");
+export function claudeAccounts(c) {
+  const saved = (c.claudeAccounts || []).filter((a) => a?.token), now = c.claudeToken || "";
+  if (now && !saved.some((a) => a.token === now)) saved.unshift({ name: c.claudeAccount || "My Claude account", token: now }); // saved with the older app
+  return [...saved, { name: "Sign-in on the PC", token: "", pc: true }].map((a) => { const id = accountId(a.token), active = a.token === now;
+    const out = [c.claudeOuts?.[id], active && c.planOut].find((x) => x && Date.parse(x.until) > Date.now()); return { ...a, id, active, out: out || null }; });
+}
+export const activeAccount = (c) => claudeAccounts(c).find((a) => a.active);
+const keepList = (c) => claudeAccounts(c).filter((a) => !a.pc).map(({ name, token }) => ({ name, token }));
+export const LIMIT_WAIT = /usage limit|credit is used up/i;
+// Change to this account: the next work uses it, running tasks change over, and tasks that waited for the limit start at once.
+export function useAccount(c, id) {
+  const a = claudeAccounts(c).find((x) => x.id === id); if (!a) return {};
+  return { claudeAccounts: keepList(c), claudeToken: a.token, planOut: a.out, ...(a.out ? {} : { queue: (c.queue || []).map((q) => (isWaiting(q) && q.notBefore && LIMIT_WAIT.test(q.progress || "") ? { ...q, notBefore: null, tries: 0, progress: `Carrying on with ${a.name}`, updatedAt: new Date().toISOString() } : q)) }) };
+}
+export function addAccount(c, name, token) {
+  const list = keepList(c), i = list.findIndex((a) => a.token === token), x = { name: name || list[i]?.name || `Account ${list.length + 1}`, token };
+  if (i >= 0) list[i] = x; else list.push(x);
+  return { claudeAccounts: list };
+}
+export const removeAccount = (c, id) => ({ claudeAccounts: keepList(c).filter((a) => accountId(a.token) !== id), ...(accountId(c.claudeToken) === id ? { claudeToken: "", claudeAccount: "", planOut: null } : {}) });
+// A limit was reached on the account with this token.
+export const noteLimit = (c, token, out) => ({ claudeOuts: { ...Object.fromEntries(Object.entries(c.claudeOuts || {}).filter(([, x]) => Date.parse(x.until) > Date.now())), [accountId(token)]: out }, ...((c.claudeToken || "") === (token || "") ? { planOut: out } : {}) });
+
 // ── Which Claude can run where ──
 // plan = his own Claude plan; api = the paid API key. Each: { ok, why } for this machine ({ cloud: true } when it was never on).
+const signedIn = (m) => m.login ?? m.claude === "plan"; // signed in on that computer itself
 export function claudeOn(c, m) {
   const name = m.cloud ? "the cloud server" : m.name;
-  return { plan: c.claudeToken || m.claude === "plan" ? { ok: true } : { ok: false, why: `Your Claude plan can't run on ${name} yet: ${m.cloud ? "it needs your plan token once (the box below)" : "sign in to Claude there, or save your plan token once (the box below)"}.` },
+  return { plan: c.claudeToken || signedIn(m) ? { ok: true } : { ok: false, why: `Your Claude plan can't run on ${name} yet: ${m.cloud ? "it needs your plan token once (Claude accounts, below)" : "sign in to Claude there, or save your plan token once (Claude accounts, below)"}.` },
     api: c.anthropicKey ? { ok: true, why: Date.now() - Date.parse(c.noCredit || 0) < 86400000 ? "The API key had no credit when it was last used." : "" } : { ok: false, why: "No API key is saved." } };
 }
 // Can this choice work? "" = yes, else the reason to show.
 export function choiceProblem(c, pref, mode) {
   const list = machines(c), target = pref === "cloud" ? list.find((m) => m.cloud) : pref.startsWith("pc:") ? list.find((m) => (m.ids || [m.id]).includes(pref.slice(3))) : null;
   if (mode === "api") return c.anthropicKey ? "" : "No API key is saved. Add it below first.";
-  if (!target) return mode === "plan" && !c.claudeToken && !list.some((m) => m.claude === "plan") ? "No computer is signed in to your Claude plan yet." : "";
+  if (!target) return mode === "plan" && !c.claudeToken && !list.some(signedIn) ? "No computer is signed in to your Claude plan yet." : "";
   const o = claudeOn(c, target);
   return mode === "plan" ? (o.plan.ok ? "" : o.plan.why) : o.plan.ok || (o.api.ok && !o.api.why) ? "" : `${o.plan.why} ${o.api.why || ""}`.trim();
 }
@@ -113,5 +141,5 @@ export function nowLine(c) {
   const mode = c.claudeMode || "auto", using = mode === "api" ? "api" : mode === "plan" ? "plan" : planOutUntil(c) ? "api" : lead.using || (claudeOn(c, lead).plan.ok ? "plan" : "api");
   const names = one || c.sharePcs === false ? lead.name : on.filter((m) => !m.cloud || m.lead || c.cloudHelp !== false).map((m) => m.name).join(" + ");
   const can = on.some((m) => { const o = claudeOn(c, m); return o.plan.ok || o.api.ok; }); if (!can) return `${names || lead.name}. Claude isn't signed in there yet.`;
-  return `${names || lead.name}, with ${using === "plan" ? "your Claude plan" : `the API key${mode === "auto" && planOutUntil(c) ? ` until ${when(planOutUntil(c))} (plan limit reached)` : ""}`}`;
+  return `${names || lead.name}, with ${using === "plan" ? `your Claude plan (${activeAccount(c).name})` : `the API key${mode === "auto" && planOutUntil(c) ? ` until ${when(planOutUntil(c))} (plan limit reached)` : ""}`}`;
 }

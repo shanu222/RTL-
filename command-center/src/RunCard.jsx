@@ -36,7 +36,7 @@ export function NewPcCard({ cc, web, server }) {
       <li>Right-click the zip, choose Extract All, and open the PC Runner folder.</li>
       <li>Double-click <b>START HERE.bat</b>. It installs what it needs (a few minutes the first time).</li>
       <li>Type your Record Book username and secret code, once.</li>
-      <li>{cc.claudeToken ? "Claude: nothing to do, your plan token is saved and used there too." : "Sign in to Claude in the browser that opens. (With your plan token saved below, this step isn't needed on any PC.)"}</li>
+      <li>{cc.claudeToken ? "Claude: nothing to do, your Claude account is saved and used there too." : "Sign in to Claude in the browser that opens. (With an account saved under Claude accounts, this step isn't needed on any PC.)"}</li>
     </ol>
     <p className="small muted">The PC then shows above by itself and takes tasks. Everything else you do here in the app. It starts again with Windows.</p>
   </details>;

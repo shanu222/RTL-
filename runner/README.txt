@@ -35,6 +35,8 @@ OTHER FILES
   Start RTL Runner.bat        - start the runner by hand
   Sign in to websites.bat     - sign in to sites on this PC itself (instead of from the phone)
   Log in to Claude.bat        - redo the Claude login
+  Claude plan for the cloud.bat - makes a token to add a Claude account in the app
+                                (Settings -> Claude accounts). Add as many as you have and tap one to use it
   Forget saved code.bat       - remove the saved code and stop auto-start on this PC
 
 Your tokens, keys and settings are in your encrypted Record Book vault, so a new

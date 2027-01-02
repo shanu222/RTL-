@@ -16,16 +16,16 @@ export function planTrouble(m) {
   if (m.type === "result" && (m.subtype !== "success" || m.is_error)) { const t = String(m.result || (m.errors || []).join(" ")); if (t.length < 400) { if (LIMIT_TXT.test(t)) return new PlanDown("limit"); if (AUTH_TXT.test(t)) return new PlanDown("auth"); } }
   return null;
 }
-// Reads a Claude stream. With `plan` on, trouble ends it at once. `start` / `answer`: seconds for Claude to open / to begin answering.
-export async function* watched(q, { plan = true, start = 60, answer = 30 } = {}) {
-  if (!plan) { yield* q; return; }
-  const it = q[Symbol.asyncIterator](); let phase = "start";
+// Reads a Claude stream. With `plan` on, trouble ends it at once; with only `limit` on, just a reached limit does (so he is told, and can change accounts). `start` / `answer`: seconds for Claude to open / to begin answering.
+export async function* watched(q, { plan = true, limit = false, start = 60, answer = 30 } = {}) {
+  if (!plan && !limit) { yield* q; return; }
+  const it = q[Symbol.asyncIterator](); let phase = plan ? "start" : "on";
   try {
     for (;;) {
       let t; const next = it.next(); next.catch(() => {});
       const r = phase === "on" ? await next : await Promise.race([next, new Promise((_, no) => { t = setTimeout(() => no(new PlanDown("silent")), (phase === "start" ? start : answer) * 1000); })]).finally(() => clearTimeout(t));
       if (r.done) return;
-      const m = r.value, bad = planTrouble(m); if (bad) throw bad;
+      const m = r.value, bad = planTrouble(m); if (bad && (plan || bad.why === "limit")) throw bad;
       if (m.type === "system" && m.subtype === "init") phase = phase === "start" ? "answer" : phase; else if (m.type === "stream_event" || m.type === "assistant" || m.type === "result") phase = "on";
       if (m.type !== "stream_event") yield m;
     }
