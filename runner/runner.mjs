@@ -657,7 +657,7 @@ async function stopped(q, agent, dir, said) {
   if (!fresh.stopRequest && !change && (fresh.moveRequest || fresh.pauseRequest)) { // not ended: it goes on elsewhere or later, from its saved progress
     const names = new Set(outs.map((o) => o.name));
     await patchJob(q.id, { status: "Waiting for PC runner", resume: true, question: null, approval: null, moveRequest: null, pauseRequest: null, notBefore: fresh.pauseRequest || null, planned: !!fresh.pauseRequest || null,
-      files: [...(fresh.files || []).filter((f) => !names.has(f.name)), ...outs], checkpoint: fresh.checkpoint || { done: soFar.slice(0, 800), next: "Carry on from there" }, progress: fresh.pauseRequest ? "Paused; carries on at the chosen time" : "Moving to another computer" });
+      files: [...(fresh.files || []).filter((f) => !names.has(f.name)), ...outs], checkpoint: fresh.checkpoint || { done: soFar.slice(0, 800), next: "Carry on from there" }, progress: cc().workHold ? "Stopped with everyone; carries on when you start the work again" : fresh.pauseRequest ? "Paused; carries on at the chosen time" : "Moving to another computer" });
     log(`■ ${agent.name}: ${fresh.pauseRequest ? `paused until ${new Date(fresh.pauseRequest).toLocaleString()}` : "moving to another computer"}`); return;
   }
   const result = `Stopped${change ? " to switch to your updated instructions" : " as you asked"}. Done up to that point: ${soFar}`;
@@ -1031,11 +1031,12 @@ let mainBusy = false;
 // Two PCs may look at the same line of tasks: a task belongs to the one whose mark is saved first.
 async function claim(id) {
   let ok = false;
-  await mutate((b) => { ok = false; const x = (b.settings.commandCenter?.queue || []).find((y) => y.id === id); if (x?.status === "Waiting for PC runner" && (!x.on || x.on === cfg.runnerId || (x.on === "cloud" && IS_CLOUD)) && (!x.notBefore || Date.parse(x.notBefore) <= Date.now())) { Object.assign(x, { status: "Running", pc: cfg.runnerId, host: IS_CLOUD ? "Cloud server" : os.hostname(), moveRequest: null, pauseRequest: null, planned: null, updatedAt: new Date().toISOString() }); noteBusy(b); ok = true; } });
+  await mutate((b) => { ok = false; if (b.settings.commandCenter?.workHold) return; const x = (b.settings.commandCenter?.queue || []).find((y) => y.id === id); if (x?.status === "Waiting for PC runner" && (!x.on || x.on === cfg.runnerId || (x.on === "cloud" && IS_CLOUD)) && (!x.notBefore || Date.parse(x.notBefore) <= Date.now())) { Object.assign(x, { status: "Running", pc: cfg.runnerId, host: IS_CLOUD ? "Cloud server" : os.hostname(), moveRequest: null, pauseRequest: null, planned: null, updatedAt: new Date().toISOString() }); noteBusy(b); ok = true; } });
   return ok;
 }
 let starting = 0;
 function startJobs() {
+  if (cc().workHold) return; // he stopped all work in the app
   const all = cc().queue || [], live = { ...load, ready: claudeReady(), lead: active };
   const ready = [...all].reverse().filter((x) => isWaiting(x) && !running.has(x.id) && (!x.notBefore || Date.parse(x.notBefore) < Date.now()) &&
     (!x.continues || /Done|Stopped|Failed/.test(all.find((y) => y.id === x.continues)?.status || "Done")));
@@ -1054,7 +1055,7 @@ function startJobs() {
 let cloudAskedAt = 0;
 async function callCloud() {
   const c = cc(), q = c.queue || [], now = Date.now(), list = machines(c), cloud = list.find((m) => m.cloud);
-  if (IS_CLOUD || cloud?.on || now - cloudAskedAt < 15 * 60000) return;
+  if (c.workHold || IS_CLOUD || cloud?.on || now - cloudAskedAt < 15 * 60000) return;
   const due = q.filter((x) => isWaiting(x) && !(Date.parse(x.notBefore || 0) > now));
   const wanted = due.some((x) => x.on === "cloud") || (c.cloudHelp !== false && due.some((x) => !x.on && !x.slow && now - Math.max(Date.parse(x.updatedAt || x.createdAt), Date.parse(x.notBefore || 0) || 0) > 45000) && !list.some((m) => m.on && m.ready && m.jobs.length < perMachine(c)) && list.reduce((n, m) => n + m.jobs.length, 0) < totalCap(c));
   if (!wanted) return; cloudAskedAt = now;

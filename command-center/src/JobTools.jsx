@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "@rb/api.js";
-import { machines, whereIs, moveJob, laterJob, startNow, isActive, isWaiting, perMachine, totalCap } from "./machines.js";
+import { machines, whereIs, moveJob, laterJob, startNow, isActive, isWaiting, perMachine, totalCap, holdAll, goOn } from "./machines.js";
 import { stopJob } from "./Bell.jsx";
 
 // Where a task is, and what he can do with it: stop, start now, plan for a time, or move to another computer.
@@ -35,6 +35,16 @@ export function JobTools({ cc, setCC, notify, q, onChange }) {
     {plan && <div className="row"><input type="datetime-local" aria-label="Start time" value={at} min={pad(new Date())} onChange={(e) => setAt(e.target.value)} />
       <button className="primary xs" disabled={busy || !at || Date.parse(at) < Date.now()} onClick={() => run(() => setCC((c) => laterJob(c, q.id, new Date(at).toISOString())), isActive(q) ? "It pauses now and carries on at that time." : "Scheduled.").then(() => setPlan(false))}>Save time</button></div>}
   </div>;
+}
+
+// One button for everybody: stops all running tasks and holds the line, or starts the work again.
+export function StopAll({ cc, setCC, notify }) {
+  const [sure, setSure] = useState(false), [busy, setBusy] = useState(false), run = (cc.queue || []).filter(isActive).length, held = !!cc.workHold;
+  const save = async (patch, msg) => { setBusy(true); try { if (await setCC(patch)) notify(msg); } finally { setBusy(false); setSure(false); } };
+  if (held) return <div className="card stop-all" role="status"><b>All work is stopped</b><small>{run ? `${run} ${run === 1 ? "task is" : "tasks are"} stopping now…` : "Nobody in the team is working on a task. Nothing new starts."}</small>
+    <button className="primary sm" disabled={busy} onClick={() => save(goOn, "The team works again. Stopped tasks carry on from where they were.")}>▶ Start work again</button></div>;
+  return <div className="stop-all-line">{sure ? <><small>{run ? `Stop ${run} running ${run === 1 ? "task" : "tasks"}?` : "Nothing is running now. Keep new tasks from starting?"} Their place is saved.</small><button className="ghost sm danger" disabled={busy} onClick={() => save(holdAll, "Stopping everyone. It takes a few seconds.")}>■ Yes, stop all</button><button className="ghost sm" disabled={busy} onClick={() => setSure(false)}>No</button></>
+    : <button className="ghost sm danger" onClick={() => setSure(true)}>■ Stop all tasks{run ? ` (${run} running)` : ""}</button>}</div>;
 }
 
 // All computers in one glance: on or off, how many tasks, how busy.

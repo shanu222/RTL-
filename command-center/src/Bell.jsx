@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { agentOfJob } from "./team.js";
-import { JobTools, Where, Computers } from "./JobTools.jsx";
+import { JobTools, Where, Computers, StopAll } from "./JobTools.jsx";
 import { isActive } from "./machines.js";
 
 // 🔔 One place for everything happening: tasks running now (stop or change them), finished updates, and the
@@ -30,7 +30,7 @@ export function Bell({ cc, setCC, notify }) {
           <button className="ghost xs" aria-label="Close" onClick={() => setOpen(false)}>✕</button>
         </div>
         <div className="bell-list">
-          {tab === "run" && <Computers cc={cc} />}
+          {tab === "run" && <><Computers cc={cc} /><StopAll cc={cc} setCC={setCC} notify={notify} /></>}
           {tab === "run" && (running.length ? running.map((x) => <RunItem key={x.id} x={x} cc={cc} setCC={setCC} notify={notify} />) : <p className="muted small">Nothing running. Say or type a task and it shows here.</p>)}
           {tab === "upd" && alerts.map((x) => <div className="bell-item" key={x.id}><div className="bell-head">{x.kind === "security" ? "🛡" : x.kind === "mail" ? "📬" : "📣"} <b>{x.title}</b> <small className="muted">{ago(x.at)}</small></div><p className="small muted">{x.text}</p></div>)}
           {tab === "upd" && (updates.length ? updates.map((x) => <UpdItem key={x.id} x={x} />) : <p className="muted small">No updates yet.</p>)}

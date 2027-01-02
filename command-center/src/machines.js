@@ -52,6 +52,7 @@ const since = (q) => Math.max(Date.parse(q.createdAt || 0) || 0, Date.parse(q.no
 
 // The machine that takes this task now, or null when it has to wait.
 export function bestFor(c, q, { now = Date.now(), leadOnly = false, list = machines(c, now) } = {}) {
+  if (c.workHold) return null; // he stopped all work
   if (q.on) return list.find((m) => pinned(q, m) && m.on && m.jobs.length < perMachine(c)) || null;
   if (list.reduce((n, m) => n + m.jobs.length, 0) >= totalCap(c)) return null;
   const free = list.filter((m) => shares(c, m, list) && room(c, m) && (!leadOnly || m.lead)), pcs = free.filter((m) => !m.cloud);
@@ -59,6 +60,7 @@ export function bestFor(c, q, { now = Date.now(), leadOnly = false, list = machi
 }
 // May this runner take the task? Normally only the least busy one; after a minute any free one, so no task is left lying.
 export function mayTake(c, me, q, o = {}) {
+  if (c.workHold) return false;
   const now = o.now ?? Date.now(), list = machines(c, now).map((m) => (m.id === me ? { ...m, ...(o.live || {}), on: true } : m)), best = bestFor(c, q, { ...o, now, list }), mine = list.find((m) => m.id === me);
   if (!mine) return false;
   if (best) return best.id === me || (!q.on && !!bestFor(c, q, { ...o, now, list: list.map((m) => (m.id === best.id ? { ...m, ready: false } : m)) }) && now - since(q) > 60000 && shares(c, mine, list) && room(c, mine) && (!o.leadOnly || mine.lead));
@@ -72,6 +74,7 @@ export function whereIs(c, q, now = Date.now(), lead = false) {
   const list = machines(c, now), on = list.find((m) => m.id === q.pc || m.ids?.includes(q.pc)), to = q.on && (list.find((m) => pinned(q, m)) || { name: "the chosen PC" });
   if (isActive(q)) return q.stopRequest ? "Stopping" : q.moveRequest ? `Moving to ${to ? to.name : "another PC"}` : q.pauseRequest ? `Pausing until ${when(q.pauseRequest)}` : `${q.status === "Needs your yes" ? "Waiting for your yes" : "Running"} on ${on?.name || q.host || "the PC"}`;
   if (!isWaiting(q)) return q.pc || q.host ? `${q.status} on ${on?.name || q.host}` : q.status;
+  if (c.workHold) return "All work is stopped. It goes on when you tap Start work again";
   if (q.notBefore && Date.parse(q.notBefore) > now) return `Starts ${when(q.notBefore)}${to ? ` on ${to.name}` : ""}`;
   if (to && !to.on) return `Waits for ${to.name} (it is off)`;
   const b = bestFor(c, q, { now, list, leadOnly: lead }); if (b) return `Starts now on ${b.name}`;
@@ -84,6 +87,10 @@ export const machineLines = (c, now = Date.now()) => machines(c, now).map((m) =>
 const edit = (c, id, fn) => ({ queue: (c.queue || []).map((q) => (q.id === id ? { ...q, ...fn(q), updatedAt: new Date().toISOString() } : q)) });
 export const moveJob = (c, id, to) => edit(c, id, (q) => (isActive(q) ? (to && q.pc === to ? {} : { on: to || null, moveRequest: new Date().toISOString() }) : { on: to || null }));
 export const laterJob = (c, id, at) => edit(c, id, (q) => (isActive(q) ? { pauseRequest: at } : { notBefore: at, planned: true }));
+// Stop all: every running task stops with its place saved, and nothing new starts on any computer until he starts the work again.
+export function holdAll(c) { const at = new Date().toISOString(); return { workHold: at, queue: (c.queue || []).map((q) => (isActive(q) && !q.stopRequest ? { ...q, pauseRequest: at, updatedAt: at } : q)) }; }
+export const goOn = (c, now = Date.now()) => ({ workHold: null, // a task that waited for his yes where no computer holds it any more just keeps waiting for it
+  queue: (c.queue || []).map((q) => (q.status === "Needs your yes" && q.pauseRequest === c.workHold && now - Date.parse(c.workHold) > 60000 ? { ...q, pauseRequest: null } : q)) });
 export const startNow = (c, id) => edit(c, id, () => ({ notBefore: null, planned: null }));
 // "2027-01-02T21:00" without a zone means Pakistan time.
 export const parseAt = (s) => { const t = Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(String(s)) ? s : `${String(s).slice(0, 16)}+05:00`); return Number.isFinite(t) && t > Date.now() - 60000 ? new Date(t).toISOString() : null; };

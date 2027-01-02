@@ -1,7 +1,7 @@
 import { PcCard } from "./PcCard.jsx";
 import { RunCard, NewPcCard } from "./RunCard.jsx";
 import { AccountsCard } from "./AccountsCard.jsx";
-import { JobTools, Where, wakeCloud } from "./JobTools.jsx";
+import { JobTools, Where, StopAll, wakeCloud } from "./JobTools.jsx";
 import { machineLines, whereIs, moveJob, laterJob, startNow, parseAt, findMachine, isActive, isWaiting, leadOnly, withLive, nowLine } from "./machines.js";
 import { CloudCard } from "./CloudCard.jsx";
 import Desks, { findFiles } from "./Desks.jsx";
@@ -346,6 +346,7 @@ function Home({ book, cc, go, setCC, talk, openAgent, talkTo }) {
         <p className={`pc ${pcOnline ? "on" : ""}`}>{pcOnline ? `● ${nowLine(cc)}` : "◌ Runner offline: start it on your PC, or start the cloud server in Settings"}</p>
         <button className="talk" onClick={talk}><span className="talk-mic">🎙</span><span><b>Talk to your team</b><small>Say a name: “Hira”, “Bilal aa jao”, or “Hamza, fix the Spendly issues”</small></span></button></section>
       {(() => { const a = accessStatus(book), n = a.filter((i) => !i.ok).length; return n ? <button className="card setup-banner" onClick={() => go("access")}><b>Finish setup — {a.length - n}/{a.length} access ready</b><small>Give the team everything it needs once, so no job stops later.</small></button> : null; })()}
+      <StopAll cc={cc} setCC={setCC} notify={(m) => window.dispatchEvent(new CustomEvent("cc-toast", { detail: m }))} />
       <Approvals cc={cc} setCC={setCC} />
       <div className="tiles">{tiles.map(([l, n, t]) => <div key={l} className={`tile ${t}`}><b>{n}</b><span>{l}</span></div>)}</div>
       {!WEB && <><h3 className="sec">Your team</h3>
