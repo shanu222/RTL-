@@ -32,7 +32,7 @@ export function machines(c, now = Date.now()) {
   if (cur?.id) all[cur.id] = { ...(all[cur.id] || { host: cur.host, cloud: cur.cloud }), at: [all[cur.id]?.at, cur.lastSeen].filter(Boolean).sort().pop() };
   const act = (c.queue || []).filter(isActive), clouds = Object.values(all).some((r) => r.cloud);
   const list = Object.entries(all).map(([id, r]) => ({ id, name: r.cloud ? "Cloud server" : r.host || "PC", cloud: !!r.cloud, on: fresh(r.at, now), at: r.at, ids: [id, ...Object.keys(alias).filter((k) => alias[k] === id)], lead: (alias[cur?.id] || cur?.id) === id, cpu: r.cpu ?? null, mem: r.mem ?? null,
-    ready: r.ready !== false, claude: r.claude, login: r.login, using: r.using, jobs: act.filter((q) => (alias[q.pc] || q.pc) === id) }));
+    ready: r.ready !== false, claude: r.claude, login: r.login, canSignIn: !!r.canSignIn, using: r.using, jobs: act.filter((q) => (alias[q.pc] || q.pc) === id) }));
   const names = {}; for (const m of list) if (!m.cloud) (names[m.name] ||= []).push(m);
   for (const same of Object.values(names)) if (same.length > 1) same.sort((a, b) => a.id.localeCompare(b.id)).forEach((m, i) => { m.name = `${m.name} (${i + 1})`; });
   if (!clouds) list.push({ id: "cloud", name: "Cloud server", cloud: true, on: false, at: null, lead: false, cpu: null, mem: null, ready: true, jobs: [] });
@@ -115,8 +115,16 @@ export const LIMIT_WAIT = /usage limit|credit is used up/i;
 // Change to this account: the next work uses it, running tasks change over, and tasks that waited for the limit start at once.
 export function useAccount(c, id) {
   const a = claudeAccounts(c).find((x) => x.id === id); if (!a) return {};
-  return { claudeAccounts: keepList(c), claudeToken: a.token, planOut: a.out, ...(a.out ? {} : { queue: (c.queue || []).map((q) => (isWaiting(q) && q.notBefore && LIMIT_WAIT.test(q.progress || "") ? { ...q, notBefore: null, tries: 0, progress: `Carrying on with ${a.name}`, updatedAt: new Date().toISOString() } : q)) }) };
+  return { claudeAccounts: keepList(c), claudeToken: a.token, planOut: a.out, ...(a.out ? {} : freeWaiting(c, a.name)) };
 }
+const freeWaiting = (c, name) => ({ queue: (c.queue || []).map((q) => (isWaiting(q) && q.notBefore && LIMIT_WAIT.test(q.progress || "") ? { ...q, notBefore: null, tries: 0, progress: `Carrying on with ${name}`, updatedAt: new Date().toISOString() } : q)) });
+// The two sign-in buttons: a PC that is on opens the sign-in window. state: asked → open → done / failed.
+export const SIGNIN_ASK = 3 * 60000, SIGNIN_OPEN = 16 * 60000;
+export const signInPcs = (c) => machines(c).filter((m) => !m.cloud && m.on && m.canSignIn).sort((a, b) => b.lead - a.lead);
+export const askSignIn = (kind, pc) => ({ claudeSignIn: { id: `${Date.now()}`, kind, pc, at: new Date().toISOString(), state: "asked" } });
+export const signInBusy = (c, now = Date.now()) => { const s = c.claudeSignIn; return !!s && ((s.state === "asked" && now - Date.parse(s.at) < SIGNIN_ASK) || (s.state === "open" && now - Date.parse(s.at) < SIGNIN_OPEN)); };
+// Somebody signed in on a PC again: an old limit of the sign-in there may belong to another account.
+export function pcSignedIn(c) { const outs = { ...(c.claudeOuts || {}) }; delete outs.pc; return { claudeOuts: outs, ...(c.claudeToken ? {} : { planOut: null, ...freeWaiting(c, "the new sign-in on the PC") }) }; }
 export function addAccount(c, name, token) {
   const list = keepList(c), i = list.findIndex((a) => a.token === token), x = { name: name || list[i]?.name || "", token };
   if (i >= 0) list[i] = x; else list.push(x);

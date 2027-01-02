@@ -76,7 +76,7 @@ const { uploadFile, downloadFile } = await import("./rb/files.js"), { rawFetch }
 const { makeRecordings } = await import("./recordings.mjs"), { tally, weekly } = await import("./rb/perf.js");
 const { blankRecord } = await import("./rb/schema.js");
 const { agentOfJob, teamWith, assignManagers } = await import("./rb/team.js");
-const { machines, mayTake, perMachine, totalCap, bestFor, isWaiting, withLive, LIVE, pickedOne, oldEntries, claudeAccounts, activeAccount, accountId, noteLimit, lacksName } = await import("./rb/machines.js");
+const { machines, mayTake, perMachine, totalCap, bestFor, isWaiting, withLive, LIVE, pickedOne, oldEntries, claudeAccounts, activeAccount, accountId, noteLimit, lacksName, addAccount, pcSignedIn, signInBusy } = await import("./rb/machines.js");
 const { SCHEDULES, BACKGROUND, inboxPerson, scheduleOf, deskById, expenseTotals, costTotals, money } = await import("./rb/desks.js");
 
 // Remember the secret code on this PC (Windows DPAPI: only this Windows user account can read it back),
@@ -402,6 +402,19 @@ async function learnNames() {
     for (const token of lacksName(cc()).filter((x) => !askedWho.has(accountId(x)))) { askedWho.add(accountId(token)); const w = await whoIs(token).catch(() => null); if (w) await mutate((b) => { const c = b.settings.commandCenter; c.claudeWho = { ...(c.claudeWho || {}), [accountId(token)]: w }; }); }
   } catch (e) { log("⚠ account name:", e.message); } finally { learning = false; }
 }
+// The sign-in buttons in the app: only the PC he chose opens the window, once per tap.
+let signing = "";
+async function signInAsked() {
+  const s = cc().claudeSignIn; if (IS_CLOUD || process.platform !== "win32" || !s || s.state !== "asked" || s.pc !== cfg.runnerId || signing || !signInBusy(cc())) return;
+  signing = s.id; const mark = (state, more = () => ({}), note = "") => mutate((b) => { const c = b.settings.commandCenter; Object.assign(c, more(c)); if (c.claudeSignIn?.id === s.id) c.claudeSignIn = { ...c.claudeSignIn, state, note }; });
+  try {
+    await mark("open"); log(`🔑 Claude sign-in: a window opens on this PC (${s.kind === "pc" ? "sign-in on this PC" : "account for the cloud too"}).`);
+    const { signInWindow } = await import("./claude-login.mjs"), r = await signInWindow(s.kind);
+    if (s.kind === "token") await mark("done", (c) => addAccount(c, "", r.token));
+    else { planOutHere = null; whoHere = null; warm?.close(); warm = null; await mark("done", (c) => { const me = c.runners?.[cfg.runnerId]; if (me) me.who = null; return pcSignedIn(c); }); await beat(); }
+    log("🔑 Claude sign-in finished."); askedWho.clear(); learnNames();
+  } catch (e) { log("⚠ Claude sign-in:", e.message); await mark("failed", undefined, e.message.slice(0, 200)).catch(() => {}); } finally { signing = ""; }
+}
 // Ask with the plan, and at once again with the API key if the plan fails.
 async function withClaude(run) {
   const ce = claudeEnv(); if (ce.error) throw new Error(ce.error);
@@ -683,7 +696,7 @@ async function watchChanges() {
         await (controllers.size ? control() : refresh());
         const m = `${cc().claudeMode || "auto"}|${claudeEnv().mode}|${cc().claudeToken || ""}`; if (usedMode !== null && m !== usedMode) { warm?.close(); warm = null; beat().catch(() => {}); } usedMode = m;
         if (wakeUp) wakeUp(); else dirty = true;
-        learnNames();
+        learnNames(); signInAsked();
       }
       if (Date.now() - t0 < 1000) await sleep(1000);
     } catch (e) { if (e.status === 404) return; await sleep(Math.min(10000, 1500 * ++fails)); }
@@ -1074,7 +1087,7 @@ async function rescueJobs() {
 // Every PC with the runner open is listed in the app, with what it does now.
 function notePresence(b, role) {
   const c = b.settings.commandCenter, old = Object.entries(c.runners || {}).filter(([id, v]) => id !== cfg.runnerId && Date.now() - Date.parse(v.at) < 14 * 86400000);
-  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), who: whoHere || c.runners?.[cfg.runnerId]?.who || null, mid: MACHINE, cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, ...load, ready: claudeReady(), using: claudeEnv().mode || null, version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", login: loggedInHere(), note: updateNote } };
+  c.runners = { ...Object.fromEntries(old), [cfg.runnerId]: { host: os.hostname(), who: whoHere || c.runners?.[cfg.runnerId]?.who || null, mid: MACHINE, cloud: IS_CLOUD, at: new Date().toISOString(), role, jobs: running.size, ...load, ready: claudeReady(), using: claudeEnv().mode || null, version: updater.localVersion(HERE), claude: planLoggedIn() ? "plan" : "none", login: loggedInHere(), canSignIn: !IS_CLOUD && process.platform === "win32", note: updateNote } };
   // Older entries of this same computer: remove them, and point his choice and the tasks at this one.
   const dead = oldEntries(c, cfg.runnerId); if (!dead.length) return;
   for (const id of dead) { delete c.runners[id]; if (c.busy) delete c.busy[id]; if (c.preferRunner === `pc:${id}`) c.preferRunner = `pc:${cfg.runnerId}`; }
@@ -1092,7 +1105,7 @@ setInterval(() => { rbApi("/api/relay/ping", { method: "POST", body: { role: IS_
 let idleSince = 0;
 const hasDue = () => (cc().queue || []).some((q) => isWaiting(q) && !(Date.parse(q.notBefore || 0) > Date.now()) && bestFor(cc(), q)?.id === cfg.runnerId); // a task this machine is about to take
 // Keep the heartbeat going during long jobs too, so no other PC takes over mid-job.
-setTimeout(learnNames, 20000); setInterval(learnNames, 10 * 60000);
+setInterval(signInAsked, 5000); setTimeout(learnNames, 20000); setInterval(learnNames, 10 * 60000);
 setInterval(() => { if ((active || standing) && Date.now() - lastBeat > 110000) beat().catch(() => {}); }, 30000);
 // ── Daily update: every member reports what they did, what they're on, and how to do better ──
 // Made from the real task list and each member's memory (no invented work). Automatic at 9 pm, or when asked.
